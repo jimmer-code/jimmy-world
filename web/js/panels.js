@@ -64,10 +64,9 @@ export function createPanels({ onPick, onRegion }) {
     topEl.innerHTML = five.map((s, i) => {
       const [sv, sc] = sev(s.imp);
       return `<button class="topcard${s.id === sel ? " sel" : ""}" type="button" data-id="${s.id}" style="--card-cat:${color(s.cat)}">
-        <span class="topcard-top"><span class="topcard-num mono">${i + 1}</span><span class="topcard-sev" style="background:${sc}">${sv}</span></span>
-        <span class="topcard-title">${esc(s.title)}</span>
+        <span class="topcard-title"><span class="topcard-num mono">${i + 1}</span>${esc(s.title)}</span>
         <span class="topcard-brief">${esc(oneSentence(s.brief))}</span>
-        <span class="topcard-place mono">${esc(s.place)}</span>
+        <span class="topcard-foot"><span class="topcard-sev" style="background:${sc}">${sv}</span><span class="topcard-place mono">${esc(s.place)}</span></span>
       </button>`;
     }).join("");
   }
