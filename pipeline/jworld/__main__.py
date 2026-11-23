@@ -46,11 +46,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     for name, value in layer_data.items():
         log(f"layers: {name} = {'null' if value is None else 'ok'}")
 
+    client = LLMClient()
     layer_data["quakes"] = stories.translate_quake_places(
-        LLMClient(), layer_data.get("quakes") or []
+        client, layer_data.get("quakes") or []
     )
 
-    client = LLMClient()
     try:
         result = stories.build(client, geo, items, layer_data, prev, edition_id, generated)
     except Exception as exc:
@@ -107,6 +107,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         "主线：" + "、".join(f"{t['id']}({len(t['story_ids'])})" for t in result["threads"])
     )
     elapsed = time.time() - started
+    log(
+        f"LLM：调用 {client.stats['calls']} 次，缓存命中 {client.stats['cache_hits']} 次，"
+        f"重试 {client.stats['retries']} 次，失败 {client.stats['failures']} 次"
+    )
     summary = (
         f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/"
         f"{news_result['feeds_total']} 候选={result.get('candidates', 0)} "
