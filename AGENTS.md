@@ -29,3 +29,8 @@
 cd pipeline && uv run python -m jworld run --out ../web/data      # 跑一轮，写 web/data/latest.json 等
 cd web && python3 -m http.server 8080                               # 本地看
 ```
+
+## 运维登记
+
+- ops-hub 登记名：`jimmy-world`（`~/ops-hub/portfolio.yaml`，查看用 `ops info jimmy-world`）
+- 本项目负责流水线、网页和部署脚本；ops-hub 负责部署位置、域名、探活。改了部署方式、域名或数据路径后同步更新 ops-hub 登记，再在 ops-hub 里运行 `ops docs` 检查。
