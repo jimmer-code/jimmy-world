@@ -150,11 +150,11 @@ class Geo:
         if not (lat_min - margin <= lat <= lat_max + margin):
             return False
         if c["dateline"]:
-            # 跨 180° 的国家：把西经换算到 0-360 再比
-            lng360 = lng + 360 if lng < 0 else lng
-            lo = lng_min + 360 if lng_min < 0 else lng_min
-            hi = lng_max + 360 if lng_max < 0 else lng_max
-            return lo - margin <= lng360 <= hi + margin
+            # 跨 180° 的国家：原经度或 ±360° 后的经度任一落进范围即可
+            for shift in (-360, 0, 360):
+                if lng_min - margin <= lng + shift <= lng_max + margin:
+                    return True
+            return False
         return lng_min - margin <= lng <= lng_max + margin
 
     def point_ok(self, iso3: str, lat: float | None, lng: float | None, margin: float = 3.0) -> bool:
@@ -181,10 +181,9 @@ class Geo:
         for iso, c in self.countries.items():
             lat_min, lng_min, lat_max, lng_max = c["bbox"]
             if c["dateline"]:
-                lng360 = lng + 360 if lng < 0 else lng
-                lo = lng_min + 360 if lng_min < 0 else lng_min
-                hi = lng_max + 360 if lng_max < 0 else lng_max
-                inside = lat_min <= lat <= lat_max and lo <= lng360 <= hi
+                inside = lat_min <= lat <= lat_max and any(
+                    lng_min <= lng + shift <= lng_max for shift in (-360, 0, 360)
+                )
             else:
                 inside = lat_min <= lat <= lat_max and lng_min <= lng <= lng_max
             if inside:
