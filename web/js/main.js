@@ -100,10 +100,28 @@ lyBox.addEventListener("change", (e) => {
 document.getElementById("lyToggle").addEventListener("click", (e) => {
   const box = document.getElementById("layers");
   const open = box.classList.toggle("open");
-  e.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
-  e.currentTarget.textContent = open ? "▴" : "▾";
+  const btn = e.currentTarget;
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.innerHTML = `图层 <span class="ly-caret">${open ? "▴" : "▾"}</span>`;
   map.relabel();
 });
+
+/* ---------- 第一次访问的小提示 ---------- */
+const HINT_KEY = "jworld.hint.dots";
+function setupFirstTip() {
+  const box = document.getElementById("firstTip");
+  const close = document.getElementById("firstTipClose");
+  if (!box || !close) return;
+  let seen = false;
+  try { seen = localStorage.getItem(HINT_KEY) === "1"; } catch { seen = false; }
+  if (seen) { box.hidden = true; return; }
+  box.hidden = false;
+  close.addEventListener("click", () => {
+    box.hidden = true;
+    try { localStorage.setItem(HINT_KEY, "1"); } catch { /* 无痕模式就用不了记忆，提示照常关掉 */ }
+  });
+}
+setupFirstTip();
 
 /* ---------- 渲染 ---------- */
 function renderAll() {

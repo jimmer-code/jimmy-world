@@ -6,7 +6,7 @@ export function createDetail(el, { onPick, onClose }) {
   let lastDrag = 0;
 
   el.addEventListener("click", (e) => {
-    if (e.target.closest(".d-close")) { onClose(); return; }
+    if (e.target.closest(".d-close, .d-back")) { onClose(); return; }
     const b = e.target.closest("[data-rel]");
     if (b) onPick(Number(b.dataset.rel));
   });
@@ -26,6 +26,7 @@ export function createDetail(el, { onPick, onClose }) {
       <div class="drawer-handle" aria-hidden="true"><i></i></div>
       <button class="d-close" type="button" aria-label="关闭详情">×</button>
       <div class="d-scroll">
+        <button class="d-back" type="button">← 返回</button>
         <div class="d-kicker">
           <span class="sev" style="background:${sc}">${sv}</span>
           <span class="cat" style="color:${color(s.cat)}">${esc(CAT[s.cat] || "")}</span>
