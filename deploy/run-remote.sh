@@ -27,6 +27,6 @@ cd "$ROOT/app/pipeline"
 .venv/bin/python -m jworld validate "$OUT/latest.json"
 
 # 先传历史版次，再传 index 和 latest，网页不会读到指向不存在文件的 index
-rsync -az "$OUT/editions/" "$TENCENT_HOST:$REMOTE/editions/"
-rsync -az "$OUT/index.json" "$OUT/latest.json" "$TENCENT_HOST:$REMOTE/"
+rsync -az --chmod=D755,F644 "$OUT/editions/" "$TENCENT_HOST:$REMOTE/editions/"
+rsync -az --chmod=D755,F644 "$OUT/index.json" "$OUT/latest.json" "$TENCENT_HOST:$REMOTE/"
 echo "=== world $(date -u +%FT%TZ) done ==="

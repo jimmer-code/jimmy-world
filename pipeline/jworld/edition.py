@@ -30,6 +30,7 @@ def atomic_write_json(path: str | Path, data) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False, indent=1)
             handle.write("\n")
+        os.chmod(tmp, 0o644)  # mkstemp 默认 0600，网页服务器读不了
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
