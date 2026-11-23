@@ -1,0 +1,160 @@
+"""命令行入口：python -m jworld run|validate。"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+from . import config, edition as edition_mod, layers, news, stories, validate
+from .geo import Geo
+from .llm import LLMClient
+
+
+def log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    started = time.time()
+    out_dir = Path(args.out)
+    edition_id = args.edition or config.edition_id()
+    generated = config.utc_now_iso()
+    log(f"开始：edition={edition_id} out={out_dir} model={config.MODEL}")
+
+    geo = Geo()
+    prev = edition_mod.load_previous(out_dir)
+    log(f"上一版：{prev.get('id') if prev else '无'}")
+
+    # 新闻和数据层互不依赖，并发抓
+    news_result: dict | None = None
+    layer_data: dict | None = None
+    with cf.ThreadPoolExecutor(max_workers=2) as pool:
+        news_future = pool.submit(news.fetch_all)
+        layer_future = pool.submit(layers.fetch_layers)
+        news_result = news_future.result()
+        layer_data = layer_future.result()
+
+    items = news_result["items"]
+    log(f"news: 标题 {len(items)} 条，源 {news_result['feeds_ok']}/{news_result['feeds_total']}")
+    if not items:
+        log("没有抓到任何标题，终止（不覆盖 latest.json）")
+        return 2
+    for name, value in layer_data.items():
+        log(f"layers: {name} = {'null' if value is None else 'ok'}")
+
+    client = LLMClient()
+    layer_data["quakes"] = stories.translate_quake_places(
+        client, layer_data.get("quakes") or []
+    )
+
+    try:
+        result = stories.build(client, geo, items, layer_data, prev, edition_id, generated)
+    except Exception as exc:
+        log(f"生成事件失败：{type(exc).__name__}: {exc}")
+        return 3
+
+    edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
+    edition_mod.apply_thread_history(result["threads"], prev, edition_id)
+
+    stats = {
+        "headlines": len(items),
+        "feeds": news_result["feeds_ok"],
+        "stories": len(result["stories"]),
+        "links": len(result["links"]),
+    }
+    doc = edition_mod.build_edition(
+        edition=edition_id,
+        generated=generated,
+        headline=result["headline"],
+        top=result["top"],
+        stories=result["stories"],
+        links=result["links"],
+        threads=result["threads"],
+        data={
+            "quakes": layer_data.get("quakes"),
+            "disasters": layer_data.get("disasters"),
+            "chokepoints": layer_data.get("chokepoints"),
+            "yields": layer_data.get("yields"),
+            "fx": layer_data.get("fx"),
+        },
+        data_notes=result["data_notes"],
+        stats=stats,
+        model=config.MODEL,
+    )
+
+    warnings: list[str] = []
+    errors = validate.validate_edition(doc, geo=geo, warnings=warnings)
+    for warning in warnings:
+        log(f"校验提醒：{warning}")
+    if errors:
+        for error in errors[:40]:
+            log(f"校验错误：{error}")
+        log(f"校验未通过（{len(errors)} 个错误），不写文件")
+        return 4
+
+    paths = edition_mod.save(out_dir, doc)
+    removed = edition_mod.prune_editions(out_dir)
+    if removed:
+        log(f"清理旧版次 {len(removed)} 个")
+
+    regions = Counter(s["region"] for s in result["stories"])
+    log("各地区事件数：" + "、".join(f"{k} {v}" for k, v in sorted(regions.items())))
+    log(
+        "主线：" + "、".join(f"{t['id']}({len(t['story_ids'])})" for t in result["threads"])
+    )
+    elapsed = time.time() - started
+    log(
+        f"LLM：调用 {client.stats['calls']} 次，缓存命中 {client.stats['cache_hits']} 次，"
+        f"重试 {client.stats['retries']} 次，失败 {client.stats['failures']} 次"
+    )
+    summary = (
+        f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/"
+        f"{news_result['feeds_total']} 候选={result.get('candidates', 0)} "
+        f"事件={len(result['stories'])} 关联={len(result['links'])} "
+        f"主线={len(result['threads'])} 数据层={sum(1 for v in layer_data.values() if v is not None)}/5 "
+        f"总耗时={elapsed / 60:.1f}分钟 | {paths['latest']}"
+    )
+    log(summary)
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    errors, warnings = validate.validate_file(args.file)
+    for warning in warnings:
+        print(f"提醒：{warning}")
+    if errors:
+        for error in errors:
+            print(f"错误：{error}")
+        print(f"未通过：{len(errors)} 个错误")
+        return 1
+    print(f"通过：{args.file}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="jworld", description="今日世界数据流水线")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="跑完整一轮，写版次 JSON")
+    run.add_argument("--out", required=True, help="输出目录（写 latest.json / editions/ / index.json）")
+    run.add_argument("--edition", help="手动指定版次 id（默认按北京时间 am/pm）")
+    run.set_defaults(func=cmd_run)
+
+    val = sub.add_parser("validate", help="校验一份版次 JSON")
+    val.add_argument("file")
+    val.set_defaults(func=cmd_validate)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

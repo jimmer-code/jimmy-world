@@ -1,0 +1,174 @@
+"""组装版次 JSON、跨版次延续、原子写文件、保留策略。"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Sequence
+
+from . import config
+
+LATEST = "latest.json"
+INDEX = "index.json"
+EDITIONS = "editions"
+
+
+def _log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+def atomic_write_json(path: str | Path, data) -> None:
+    """同目录临时文件 + os.replace，写一半不会留下坏文件。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=1)
+            handle.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def load_previous(out_dir: str | Path) -> dict | None:
+    path = Path(out_dir) / LATEST
+    if not path.exists():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) and doc.get("stories") else None
+    except (OSError, ValueError) as exc:
+        _log(f"  edition: 读上一版失败（{exc}），当作没有上一版")
+        return None
+
+
+def apply_first_seen(
+    stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int], generated: str
+) -> None:
+    """同一件事沿用上一版的 first_seen；新事件用本版生成时间。"""
+    prev_stories = {s.get("id"): s for s in (prev or {}).get("stories", [])}
+    for story in stories:
+        previous = prev_stories.get(prev_map.get(story["id"]))
+        if previous:
+            story["first_seen"] = (
+                previous.get("first_seen") or (prev or {}).get("generated") or generated
+            )
+        else:
+            story["first_seen"] = generated
+
+
+def apply_thread_history(threads: Sequence[dict], prev: dict | None, edition: str) -> None:
+    """上一版同 id 主线的 note 接到 history 前面，最多 6 条，新的在前。"""
+    prev_threads = {t.get("id"): t for t in (prev or {}).get("threads", [])}
+    for thread in threads:
+        previous = prev_threads.get(thread["id"])
+        history: list[dict] = []
+        if previous and (prev or {}).get("id"):
+            if previous.get("note"):
+                history.append({"edition": prev["id"], "note": previous["note"]})
+            for item in previous.get("history", []):
+                if isinstance(item, dict) and item.get("edition") and item.get("note"):
+                    history.append({"edition": item["edition"], "note": item["note"]})
+        thread["history"] = history[: config.HISTORY_MAX]
+
+
+def build_edition(
+    *,
+    edition: str,
+    generated: str,
+    headline: str,
+    top: Sequence[int],
+    stories: Sequence[dict],
+    links: Sequence[dict],
+    threads: Sequence[dict],
+    data: dict,
+    data_notes: dict,
+    stats: dict,
+    model: str,
+    version: int = 1,
+) -> dict:
+    clean_threads = [
+        {
+            "id": thread["id"],
+            "name": thread["name"],
+            "note": thread["note"],
+            "story_ids": list(thread["story_ids"]),
+            "history": list(thread.get("history", [])),
+        }
+        for thread in threads
+    ]
+    return {
+        "version": version,
+        "id": edition,
+        "generated": generated,
+        "stats": stats,
+        "model": model,
+        "headline": headline,
+        "top": list(top),
+        "stories": [dict(story) for story in stories],
+        "links": [dict(link) for link in links],
+        "threads": clean_threads,
+        "data": data,
+        "data_notes": data_notes,
+    }
+
+
+def update_index(out_dir: str | Path, edition: dict, max_items: int = config.INDEX_MAX) -> list[dict]:
+    path = Path(out_dir) / INDEX
+    entries: list[dict] = []
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                entries = [row for row in loaded if isinstance(row, dict) and row.get("id")]
+        except (OSError, ValueError):
+            entries = []
+    entry = {
+        "id": edition["id"],
+        "generated": edition["generated"],
+        "headline": edition.get("headline") or "",
+        "stories": edition["stories"] if isinstance(edition.get("stories"), int)
+        else len(edition.get("stories") or []),
+    }
+    entries = [row for row in entries if row.get("id") != edition["id"]]
+    entries.insert(0, entry)
+    entries = entries[:max_items]
+    atomic_write_json(path, entries)
+    return entries
+
+
+def prune_editions(
+    out_dir: str | Path, days: int = config.RETENTION_DAYS, today: date | None = None
+) -> list[str]:
+    """删掉 editions/ 里 30 天前的文件（按版次日期；文件名解析不了就看修改时间）。"""
+    directory = Path(out_dir) / EDITIONS
+    if not directory.is_dir():
+        return []
+    today = today or datetime.now(config.BEIJING).date()
+    cutoff = today - timedelta(days=days)
+    removed = []
+    for path in directory.glob("*.json"):
+        try:
+            stamp = datetime.strptime(path.stem[:10], "%Y-%m-%d").date()
+        except ValueError:
+            stamp = datetime.fromtimestamp(path.stat().st_mtime, config.BEIJING).date()
+        if stamp < cutoff:
+            path.unlink(missing_ok=True)
+            removed.append(path.name)
+    return removed
+
+
+def save(out_dir: str | Path, edition: dict) -> dict:
+    """写 editions/<id>.json、latest.json、index.json。返回路径。"""
+    out_dir = Path(out_dir)
+    edition_path = out_dir / EDITIONS / f"{edition['id']}.json"
+    atomic_write_json(edition_path, edition)
+    atomic_write_json(out_dir / LATEST, edition)
+    update_index(out_dir, edition)
+    return {"edition": str(edition_path), "latest": str(out_dir / LATEST)}
