@@ -1,0 +1,4391 @@
+{
+ "version": 1,
+ "id": "2026-11-24-am",
+ "generated": "2026-11-23T18:22:44Z",
+ "stats": {
+  "headlines": 1841,
+  "feeds": 109,
+  "stories": 52,
+  "links": 33
+ },
+ "model": "opencode-go/deepseek-v4.1-flash",
+ "headline": "今天美国海上封锁伊朗，伊朗称会用一切手段回应；俄乌导弹落入波兰、欧盟加码制裁；AI股大跌又遇英伟达换帅，COP31气候谈判谈崩。",
+ "top": [
+  0,
+  1,
+  3,
+  6,
+  4
+ ],
+ "stories": [
+  {
+   "title": "伊朗称将用一切手段应对美国封锁",
+   "brief": "美国对伊朗实施海上封锁，伊朗外交部说会用一切可用手段应对，并展示导弹发射装置。伊朗法院还判美国赔偿2900亿美元。",
+   "why": "两国对抗升级，会让中东局势更危险，也会牵动全球市场。",
+   "cat": "conflict",
+   "imp": 10,
+   "place": "德黑兰，伊朗",
+   "country": "伊朗",
+   "iso3": "IRN",
+   "lat": 35.69,
+   "lng": 51.39,
+   "region": "mideast",
+   "thread": "us-iran",
+   "is_china": false,
+   "n": 33,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "伊朗油轮疑云凸显霍尔木兹海峡航运不确定性",
+     "url": "https://news.acity.me/a/2026-11-23-fake-iran-tanker-highlights-uncertainty-around-hormuz-traffic/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "特朗普称若谈判破裂 明年或重启对伊朗打击",
+     "url": "https://news.acity.me/a/2026-11-23-trump-iran-talks-continue-year-end-republican-party-midterms-middle-east-arab/",
+     "zh": true
+    },
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "伊朗在波斯湾升级袭击行动背后有何玄机？",
+     "url": "https://news.acity.me/a/whats-behind-irans-escalation-of-attacks-in-the-gulf/",
+     "zh": true
+    },
+    {
+     "name": "Reuters US",
+     "title": "Iran says it will use all its tools to confront US naval blockade - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMivwFBVV95cUxNaWxsYjRUNUVtQlVrWm1YSFE3eHduckRPNW5CN0llMTJydFI3dGJIa2ZiTENBSU9HYVYtejVzM2JVUy1nbW9wQmdOZGJhdTlMT2R6cTBYNmFUME9aZ1BhTFI2THpRdlJRY21UeW9odHdFWGZxSjlTSVQ5VlBOV2pSckFraW1JWUtOd3dqVWFDZC0yM0t4RFRKWEktV29YTFdLTlJlZ1NsNlcyZ3phdzlVcTlCQ0pTM29GODhJUDVjUQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "ABC News",
+     "title": "Iran live updates: Iranian attacks spike over past week, Trump says",
+     "url": "https://abcnews.com/International/live-updates/iran-live-updates-tehran-strait-hormuz-safe-demands/?id=138369648",
+     "zh": false
+    },
+    {
+     "name": "CBS News",
+     "title": "Iran vows to end U.S. naval blockade by \"all available means\"",
+     "url": "https://www.cbsnews.com/live-updates/iran-war-us-trump-blockade-strait-of-hormuz-ship-attacks/",
+     "zh": false
+    }
+   ],
+   "id": 0,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "英伟达请回黄仁勋当CEO",
+   "brief": "英伟达董事会改变决定，让黄仁勋重新担任首席执行官；消息一出，美国股市大涨，美元走强。特朗普公开称赞这一决定，并说政府不认为他有国家安全风险。",
+   "why": "英伟达是全球重要芯片公司，管理层变动会牵动股市和科技行业。",
+   "cat": "economy",
+   "imp": 9,
+   "place": "圣克拉拉，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 37.35,
+   "lng": -121.96,
+   "region": "americas",
+   "thread": "ai-race",
+   "is_china": false,
+   "n": 124,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "美情报主管:正调查与英伟达前CEO有关的间谍指控",
+     "url": "https://news.acity.me/a/2026-11-22-spy-chief-says-us-probing-alleged-spy-tied-to-former-nvidia-ceo/",
+     "zh": true
+    },
+    {
+     "name": "AP News",
+     "title": "Nvidia board reinstates Jensen Huang as CEO just days after rejecting his offer to return - AP News",
+     "url": "https://news.google.com/rss/articles/CBMihgFBVV95cUxNbUdPNnFZNXVRRHJqeGNYX0ptRk1oUW85OHlueHM2aW5teGxVWmViTWdKOGVTTVBYdWNVTjA3M2d4NUFfQ1Fac2g2ZzVZZ0hMdnZ6V1RQdFRmdWNfZlFzNnRYNmR0YWsxUjFIaTNYR2c5V3RQUHdVVUx4X1loaHF6dEcyNF9fQQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "AP News",
+     "title": "US stocks soar and recover more than half of last week's plunge after Jensen Huang returns to Nvidia - AP News",
+     "url": "https://news.google.com/rss/articles/CBMipwFBVV95cUxNNF9ZLU84V2VPZHBHcGx0V3p5TVVoV21zbUYyQWFOWU96ZjBmcExvQ1lpVmtFRzl5RVpXdFg3TGhUM3ZHM282MkdnMVgxZ2lwUTRkcm9KaWlHMEcyZ3R6amZIM25vMFRRM0l1OXNxMFFSQVVnR3hzY3BNb1NyUWwxa2hLMndRMkpVZ2l2X0N2Z3JFcmRVMzRMZldCbzlEZkpGZjNmTVJZdw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Reuters World",
+     "title": "Wall Street soars as Nvidia reinstates Huang, dollar jumps - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMigwFBVV95cUxNR2c4ZVNmcHBzVFctOTBkRUd2d0VHTklseUhCcEtZT2VHbU1WbWprMUk2aDZSQ2tkZHNYVE9EWUgyaEkxeWtyN0M2V2NzR2ZCTHFmMEhvbHFDeExTNUdTeDF3WkxJZ2RSdmZ2cHBxWlFjTXdoa1hXdlZQRWtyTFFKVlJjMA?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Trump - Truth Social",
+     "title": "Congratulations to NVIDIA on having made, what I consider to be, an absolutely GREAT decision! President DONALD J. TRUMP",
+     "url": "https://www.trumpstruth.org/statuses/43715",
+     "zh": false
+    },
+    {
+     "name": "Trump - Truth Social",
+     "title": "The NVIDIA Board of Directors has made the correct and proper decision to return Jensen Huang to the position of CEO. The Country needs Jensen’s leadership at NVIDIA in order to ensure the Success and Prosperity of not only the Company, but the American Economy. The United States Government has no reason to believe that Jensen’s return to NVIDIA poses any risk to National Security. The Attorney General of the United States has confirmed that the U.S. Government does not possess evidence that he has engaged in any unlawful conduct. On a personal note, I have gotten to know Jensen, and he is a Great Patriot and National Treasure. Separately, NVIDIA should continue its thorough internal investigation of the Company’s compliance with U.S. export controls in order to ensure that it is fulfilling its legal obligations and Patriotic Duty to protect U.S. National Security. Congratulations to Jensen, the NVIDIA Board, to the People of the United States — and, indeed, the World! Thank you for your attention to this matter. President DONALD J. TRUMP",
+     "url": "https://www.trumpstruth.org/statuses/43714",
+     "zh": false
+    }
+   ],
+   "id": 1,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "COP31气候谈判破裂",
+   "brief": "在土耳其安塔利亚举行的联合国气候大会最后没能达成协议，主要卡在要不要提化石燃料。这是十多年来气候谈判首次彻底谈崩。",
+   "why": "各国难再一起推进减排，应对气候变化会更难。",
+   "cat": "politics",
+   "imp": 9,
+   "place": "安塔利亚，土耳其",
+   "country": "土耳其",
+   "iso3": "TUR",
+   "lat": 36.9,
+   "lng": 30.71,
+   "region": "mideast",
+   "thread": "climate-energy",
+   "is_china": false,
+   "n": 48,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "COP31气候峰会崩盘内幕",
+     "url": "https://news.acity.me/a/2026-11-23-inside-the-collapse-of-the-cop31-climate-summit/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "COP31谈判破裂凸显气候外交分歧扩大",
+     "url": "https://news.acity.me/a/2026-11-23-failure-of-cop31-talks-shows-hard-limits-of-climate-cooperation/",
+     "zh": true
+    },
+    {
+     "name": "The Guardian（中文）",
+     "title": "分析：COP31让联合主席鲍恩夹在产油国与气候现实之间",
+     "url": "https://news.acity.me/a/cop31-left-chris-bowen-stuck-between-petrostates-and-climate-reality-but-the-fai/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "化石燃料开倒车 欧盟拒绝联合国气候协议",
+     "url": "https://news.acity.me/a/2026-11-22-eu-rejected-un-climate-deal-due-to-backsliding-on-fossil-fuels/",
+     "zh": true
+    },
+    {
+     "name": "The Guardian（中文）",
+     "title": "澳大利亚气候变化部长、COP31联合主席克里斯·鲍恩",
+     "url": "https://news.acity.me/a/cop31-climate-talks-set-to-end-in-deep-division-as-key-deal-rejected/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "气候峰会连化石燃料都不敢提，注定失败",
+     "url": "https://news.acity.me/a/2026-11-22-cop31-climate-summit-fails-when-it-can-t-even-say-fossil-fuels/",
+     "zh": true
+    }
+   ],
+   "id": 2,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "乌克兰称在利比亚附近击沉俄军舰",
+   "brief": "乌克兰安全部门说，从一艘母船放出七架海上无人机，袭击了停靠在利比亚班加西港的俄罗斯军舰，并称击沉了“水星”号。利比亚官员说疑似乌克兰无人机袭击了俄舰。",
+   "why": "这说明乌克兰的攻击范围已伸到地中海，俄乌冲突的影响在向更远地区扩散。",
+   "cat": "conflict",
+   "imp": 9,
+   "place": "班加西，利比亚",
+   "country": "利比亚",
+   "iso3": "LBY",
+   "lat": 32.12,
+   "lng": 20.07,
+   "region": "africa",
+   "thread": "russia-ukraine",
+   "is_china": false,
+   "n": 42,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "乌克兰称在利比亚击沉俄军舰 冲突范围扩大",
+     "url": "https://news.acity.me/a/2026-11-23-kyiv-confirms-strike-on-russian-ship-in-libya-as-targets-grow/",
+     "zh": true
+    },
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "泽连斯基称乌克兰无人机袭击利比亚近海俄船",
+     "url": "https://news.acity.me/a/zelenskyy-says-ukraine-behind-drone-attacks-on-russian-ships-near-libya/",
+     "zh": true
+    },
+    {
+     "name": "The Guardian（中文）",
+     "title": "俄军舰疑遭乌克兰无人机袭击后在班加西沉没",
+     "url": "https://news.acity.me/a/blast-russian-ship-suspected-drone-attack-benghazi-libya/",
+     "zh": true
+    },
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "俄船只疑遭乌克兰无人机袭击 利比亚班加西港",
+     "url": "https://news.acity.me/a/suspected-drone-strike-hits-russian-vessel-in-libya/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "利比亚东部称俄船只爆炸疑遭袭击所致",
+     "url": "https://news.acity.me/a/2026-11-22-eastern-libya-says-blast-on-russian-ship-likely-due-to-attack/",
+     "zh": true
+    },
+    {
+     "name": "Guardian World",
+     "title": "Ukraine confirms it used naval drones to strike two Russian ships off Libya",
+     "url": "https://www.theguardian.com/world/2026/nov/23/ukraine-naval-drones-strike-russian-warship-libya",
+     "zh": false
+    }
+   ],
+   "id": 3,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "俄导弹落入波兰 北约紧急开会",
+   "brief": "波兰检方说，三枚俄罗斯导弹飞入波兰境内。北约因此召开紧急会议，德国外长说现在“不是战争，但也绝不是和平”。",
+   "why": "战火逼近北约国家，一旦误判升级，欧洲安全风险会更大。",
+   "cat": "conflict",
+   "imp": 9,
+   "place": "华沙，波兰",
+   "country": "波兰",
+   "iso3": "POL",
+   "lat": 52.23,
+   "lng": 21.01,
+   "region": "europe",
+   "thread": "russia-ukraine",
+   "is_china": false,
+   "n": 4,
+   "sources": [
+    {
+     "name": "Washington Post World",
+     "title": "NATO calls urgent meeting as string of incidents escalates Russia tensions",
+     "url": "https://www.washingtonpost.com/world/2026/11/23/nato-calls-urgent-meeting-string-incidents-escalates-russia-tensions/",
+     "zh": false
+    },
+    {
+     "name": "NPR World",
+     "title": "Ukraine war spilling into NATO territory",
+     "url": "https://www.npr.org/2026/11/22/nx-s1-6050236/ukraine-war-spilling-into-nato-territory",
+     "zh": false
+    },
+    {
+     "name": "NPR News",
+     "title": "Morning news brief",
+     "url": "https://www.npr.org/2026/11/23/nx-s1-6045619/morning-news-brief",
+     "zh": false
+    },
+    {
+     "name": "Reuters Science",
+     "title": "Three Russian missiles flew into Poland Friday, prosecutors say - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMipwFBVV95cUxNM1VMUS1oUkxlYzRWaDg5WjNPbGJoV2t1LTlRNkVMWnF6a3Q3aUljXzlCal9hWmdhWnlkYzdKNjdFVGdwVk1WUFFucGdfbUlnY3RtUjBsdFBxVTdmTGNjcnJ1a0VDNnk5eFh5NDdWaGNWcjNWcFI2WkoxZnFUbkI5UHZ6YTdYZUVMa19Ldk5YTERtX3ZialpvbjI4eFVoQ0Eyd2l0NGxoVQ?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 4,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "泄露数据：俄军在乌死亡超70万",
+   "brief": "泄露的大量死亡证明显示，俄乌战争中已有超过1000名俄军自杀；有分析称俄军死亡总数超过70万。这个数字如果属实，说明战争付出的生命代价非常大。",
+   "why": "战争拖得越久，俄罗斯社会和军队的压力就越大。",
+   "cat": "conflict",
+   "imp": 9,
+   "place": "莫斯科，俄罗斯",
+   "country": "俄罗斯",
+   "iso3": "RUS",
+   "lat": 61.69,
+   "lng": 99.22,
+   "region": "europe",
+   "thread": "russia-ukraine",
+   "is_china": false,
+   "n": 2,
+   "sources": [
+    {
+     "name": "Guardian World",
+     "title": "Leaked data shows more than 1,000 Russian military suicides during Ukraine war",
+     "url": "https://www.theguardian.com/world/2026/nov/23/leaked-data-shows-more-than-1000-russian-military-suicides-during-ukraine-war",
+     "zh": false
+    },
+    {
+     "name": "New York Times World",
+     "title": "Over 700,000 Russian Soldiers Have Died in Ukraine, Analysis Indicates",
+     "url": "https://www.nytimes.com/2026/11/23/world/europe/russia-ukraine-war-deaths.html",
+     "zh": false
+    }
+   ],
+   "id": 5,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "习近平在深圳同时会见特朗普普京",
+   "brief": "法国24台的图片回顾说，习近平在深圳接待了美国总统特朗普和俄罗斯总统普京，这是一次没有先例的三方峰会。报道没有给出更多会谈细节。",
+   "why": "中美俄三国领导人同场，会影响大国关系和世界格局。",
+   "cat": "politics",
+   "imp": 9,
+   "place": "深圳，中国",
+   "country": "中华人民共和国",
+   "iso3": "CHN",
+   "lat": 22.54,
+   "lng": 114.06,
+   "region": "asia",
+   "thread": null,
+   "is_china": true,
+   "n": 1,
+   "sources": [
+    {
+     "name": "France 24 Asia Pacific",
+     "title": "The week in pictures: Xi hosts Trump and Putin, COP31 and new French protests",
+     "url": "https://www.france24.com/en/asia-pacific/20261122-the-week-in-pictures-xi-hosts-trump-and-putin-cop31-and-more-french-protests",
+     "zh": false
+    }
+   ],
+   "id": 6,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "AI概念股大跌 芯片股遭抛售",
+   "brief": "这周AI相关股票遭抛售，韩国股市一天跌了5%，台湾放松融资规则想稳住市场。博通因芯片股下跌市值蒸发约2000亿美元，还有报道说谷歌削减AI芯片计划。",
+   "why": "AI投资降温会拖累全球科技股，也会影响相关产业的钱和就业。",
+   "cat": "economy",
+   "imp": 9,
+   "place": "纽约，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 40.71,
+   "lng": -74.01,
+   "region": "americas",
+   "thread": "ai-race",
+   "is_china": true,
+   "n": 59,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "五张图解读数十年来股市最糟糕的一周",
+     "url": "https://news.acity.me/a/2026-11-23-five-charts-unpack-one-of-the-worst-weeks-for-stocks-in-decades/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "交易员逃离AI押注 台湾追缴保证金暴增200倍",
+     "url": "https://news.acity.me/a/2026-11-23-margin-calls-soared-200-fold-in-taiwan-as-traders-fled-ai-bets/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "摩根士丹利威尔逊：买入良机不容错过",
+     "url": "https://news.acity.me/a/2026-11-23-morgan-stanley-s-wilson-says-buying-opportunity-too-good-to-miss/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "摩根士丹利:对冲基金转向看空动量股",
+     "url": "https://news.acity.me/a/2026-11-23-hedge-funds-turn-bearish-on-momentum-stocks-morgan-stanley-says/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "华尔街若降温看多情绪，AI行情反而有望得救",
+     "url": "https://news.acity.me/a/2026-11-23-nvidia-ai-stocks-wall-street-needs-to-get-honest-on-forecasts/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "摩根大通资管：AI借贷热潮拖累债市涨势",
+     "url": "https://news.acity.me/a/2026-11-23-jpmorgan-am-says-ai-borrowing-binge-is-holding-back-bond-rally/",
+     "zh": true
+    }
+   ],
+   "id": 7,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "俄军夜袭基辅州，居民楼被炸",
+   "brief": "俄军无人机夜里击中基辅州一栋居民楼，楼体部分垮塌，至少两人死亡，救援人员从废墟中救出一名男孩和一位老人。同一轮打击还损坏了乌克兰多处发电站和港口设施，南部敖德萨地区断电最严重，有城市改上网课。",
+   "why": "战事还在升级，短期停火希望不大，能源和粮食价格也会跟着受影响。",
+   "cat": "conflict",
+   "imp": 8,
+   "place": "基辅州，乌克兰",
+   "country": "乌克兰",
+   "iso3": "UKR",
+   "lat": 50.45,
+   "lng": 30.52,
+   "region": "europe",
+   "thread": "russia-ukraine",
+   "is_china": false,
+   "n": 7,
+   "sources": [
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "俄罗斯加大攻势 乌克兰基辅州至少15人丧生",
+     "url": "https://news.acity.me/a/death-toll-rises-after-deadly-russian-attacks-on-ukraine/",
+     "zh": true
+    },
+    {
+     "name": "The Guardian（中文）",
+     "title": "乌克兰战争简报：俄袭公寓楼致至少9死 搜救幸存者争分夺秒",
+     "url": "https://news.acity.me/a/ukraine-war-briefing-race-to-find-survivors-after-russian-attack-on-apartment-bl/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "俄罗斯袭击乌克兰能源设施 电力供应吃紧",
+     "url": "https://news.acity.me/a/2026-11-22-russia-hits-ukrainian-energy-facilities-straining-power-supply/",
+     "zh": true
+    },
+    {
+     "name": "Reuters World",
+     "title": "Boy and elderly survivor pulled from rubble after Russian attack near Kyiv - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiqgFBVV95cUxNdlU4RTQwUF9vS2lzZ0ZWRkJiOUdrRWNUc2Y3eXlhWXBVWllFdHNwTXlnaFQ3ZXQtWmg1TlVRT3NISXhjSWd4VUZ0VV9wc01rLWFyenZRNEdrMkpVMjltM1ZSdFRmbUc2WlZpLXJLZlFMb0NMeldDdlpDRjcwb2ZadHQ0dlJGeGhJU2Q3OUNNZ2R1T1p3ODZJQ0kwdWtkdUZKazNfbEFBc1lDUQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Washington Post World",
+     "title": "Ukrainian city moves to remote learning as Russian strikes disrupt utilities",
+     "url": "https://www.washingtonpost.com/world/2026/11/22/ukrainian-city-moves-remote-learning-russian-strikes-disrupt-utilities/",
+     "zh": false
+    },
+    {
+     "name": "Al Arabiya",
+     "title": "At least two killed when Russian drone hit building in Kyiv region, officials say - Al Arabiya English",
+     "url": "https://news.google.com/rss/articles/CBMizAFBVV95cUxPUklSTzMzU09nMklvR0kxcjV4elp1enpZci16VlVpakRoN2NpUWFrc0M3UzU3RnNGLUdEYW45OEhpQU1OcEhzNkpNQXVOQjNLWFNqbVdlZGd0MXpMblNSSG1QcDNmbUFqRU9wUDlKbDlfV3lPcmpwV0pUWXIxZG1fQW5YcGxoXy1GUWN5YXdqYkUwR3Frc1ZfRkdidjlZZGswcXdhS1hsbHZoRVhMRktfOHlnUFNtTi1fQTVNNXZDZHpsc1IxNWZQUm0xTjbSAdIBQVVfeXFMTVZmOENtMmhPaFFSdHVQa3F1dlR1cnAwZDNlZm96b0EyLU03OE1pbHRmMTJfUGhrQjlhR2tuRkRSTVZFVGVfYkVudmtkN2hqdmlHU3VBbll1NV9PbUN2Njdqd0UxNVhGajV6c2Q1Y1lzekdDdWNGQW1NMU1uZUJzSjF2VzIzRmxqRExfZE1pVzFicWh4aHAtRlhoS2RaMXd4NTU5ZmxFNDRONFVhT0JtVEl3cXFZbTVUeVZIMzVTMF9kNldMOC1IaGVwcUY3YURfMU1R?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 8,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "欧盟提出新一轮对俄制裁",
+   "brief": "欧盟委员会公布第22轮对俄制裁方案，主要针对俄罗斯的银行、加密货币平台、“影子船队”油轮和炼油厂，还打算禁止俄运动员在欧盟比赛时举国旗。方案还需成员国批准才能生效。",
+   "why": "制裁一轮轮加码，会继续压缩俄罗斯的卖油收入，也牵动欧洲能源市场。",
+   "cat": "politics",
+   "imp": 8,
+   "place": "布鲁塞尔，比利时",
+   "country": "比利时",
+   "iso3": "BEL",
+   "lat": 50.85,
+   "lng": 4.35,
+   "region": "europe",
+   "thread": "russia-ukraine",
+   "is_china": false,
+   "n": 16,
+   "sources": [
+    {
+     "name": "Guardian World",
+     "title": "EU sanctions package intended to ‘keep pressure’ on Russia and ‘strike harder’ at its ability to fund Ukraine war – as it happened",
+     "url": "https://www.theguardian.com/world/live/2026/nov/23/russia-ukraine-war-zelenskyy-libya-benghazi-drone-attack-ship-merkury-un-nato-europe-latest-news-updates",
+     "zh": false
+    },
+    {
+     "name": "ABC News",
+     "title": "EU proposes sweeping new Russia sanctions targeting banks, crypto and sports events",
+     "url": "https://abcnews.com/International/wireStory/eu-proposes-sweeping-new-russia-sanctions-targeting-banks-138382150",
+     "zh": false
+    },
+    {
+     "name": "EuroNews",
+     "title": "EU goes after Russia's banks, soldiers and athletes in new sanctions package",
+     "url": "https://www.euronews.com/2026/11/23/eu-goes-after-russias-banks-soldiers-and-athletes-in-new-sanctions-package",
+     "zh": false
+    },
+    {
+     "name": "Tagesschau",
+     "title": "Sanktionspaket: Keine Athleten mehr unter russischer Flagge",
+     "url": "https://www.tagesschau.de/ausland/europa/russische-mannschaften-sportler-eu-100.html",
+     "zh": false
+    },
+    {
+     "name": "Handelsblatt",
+     "title": "Neues Sanktionspaket der EU: Russland-Flagge soll bei Sportevents in EU verboten werden",
+     "url": "https://www.handelsblatt.com/politik/international/neues-sanktionspaket-der-eu-russland-flagge-soll-bei-sportevents-in-eu-verboten-werden/100272158.html",
+     "zh": false
+    },
+    {
+     "name": "Handelsblatt",
+     "title": "+++ Ukraine-Krieg +++: EU-Kommission schlägt 22. Sanktionspaket gegen Russland vor",
+     "url": "https://www.handelsblatt.com/politik/international/ukraine-eu-kommission-schlaegt-22.-sanktionspaket-gegen-russland-vor/27982126.html",
+     "zh": false
+    }
+   ],
+   "id": 9,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "德国总理称俄太空核武报道令人震惊",
+   "brief": "德国总理默茨在柏林北约议会大会期间说，有关俄罗斯打算把核武器送上太空、装在卫星上的报道“令人震惊”，德国政府表示非常重视。北约方面同时警告俄罗斯，称会保卫北约每一寸领土，近期波兰领空被侵犯也是会上议题。",
+   "why": "大国军事摩擦增多，欧洲安全更紧张，也会影响全球市场情绪。",
+   "cat": "politics",
+   "imp": 8,
+   "place": "柏林，德国",
+   "country": "德国",
+   "iso3": "DEU",
+   "lat": 52.52,
+   "lng": 13.4,
+   "region": "europe",
+   "thread": "russia-ukraine",
+   "is_china": false,
+   "n": 10,
+   "sources": [
+    {
+     "name": "DW News",
+     "title": "NATO Parliamentary Assembly convenes amid Russian airspace violations",
+     "url": "https://www.dw.com/en/nato-parliamentary-assembly-convenes-amid-russian-airspace-violations/live-80016415?maca=en-rss-en-all-1573-xml-mrss",
+     "zh": false
+    },
+    {
+     "name": "Tagesschau",
+     "title": "NATO-Tagung: Warnungen an Russland - \"werden uns verteidigen\"",
+     "url": "https://www.tagesschau.de/ausland/europa/merz-rutte-nato-104.html",
+     "zh": false
+    },
+    {
+     "name": "Tagesschau",
+     "title": "NATO-Parlamentarier tagen zu Sicherheitspolitik in Berlin",
+     "url": "https://www.tagesschau.de/inland/nato-versammlung-berlin-100.html",
+     "zh": false
+    },
+    {
+     "name": "Handelsblatt",
+     "title": "Verteidigung: Merz warnt Russland vor „gefährlichen Provokationen“",
+     "url": "https://www.handelsblatt.com/politik/international/verteidigung-merz-warnt-russland-vor-gefaehrlichen-provokationen/100272111.html",
+     "zh": false
+    },
+    {
+     "name": "Handelsblatt",
+     "title": "Aufrüstung im All: Merz: Berichte über Moskaus Atom-Pläne im All „schockierend“",
+     "url": "https://www.handelsblatt.com/politik/international/aufruestung-im-all-merz-berichte-ueber-moskaus-atom-plaene-im-all-schockierend/100272134.html",
+     "zh": false
+    },
+    {
+     "name": "Welt",
+     "title": "„Das ist die übliche, bösartige Spielerei, die wir aus dem Kreml kennen“",
+     "url": "https://www.welt.de/videos/video6b0458fc5842ff528b9e5f77/nukleare-satelliten-im-all-das-ist-die-uebliche-boesartige-spielerei-die-wir-aus-dem-kreml-kennen.html",
+     "zh": false
+    }
+   ],
+   "id": 10,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "民主党拿下美国众议院多数",
+   "brief": "美国中期选举结果出炉，民主党靠北卡罗来纳州一个席位的胜利，把众议院多数扩大到至少258席，是1992年以来最大优势。这意味着总统接下来的立法议程会更难过。",
+   "why": "美国内政走向会影响它的对外政策、贸易和全球市场。",
+   "cat": "politics",
+   "imp": 8,
+   "place": "华盛顿，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 38.9,
+   "lng": -77.04,
+   "region": "americas",
+   "thread": null,
+   "is_china": false,
+   "n": 16,
+   "sources": [
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "2026年美国中期选举",
+     "url": "https://news.acity.me/a/democrats-win-largest-house-majority-since-1992-with-north-carolina-seat/",
+     "zh": true
+    },
+    {
+     "name": "AP News",
+     "title": "Chuck Hubbard defeats Rep. Virginia Foxx after a recount in their North Carolina House race - AP News",
+     "url": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPRjZzZ2RGU0lSUEZLLV90MW9OLVhqSThJZjd0Z3JsQ3M2VnhvMG43TFU4YUFoWXE3QTNKUk9OUGpoVUYxbDVsaDdSc01MWmVxVGx5SHZiTklObzJUXzlOVGExa3d0UmYtb2lVb3FxVTVCRnFKU2NfLVBkVE5VTUFPUG9ybUFoZ3ppc1J4OFhQT1Vrd3p6RXREa0lOb2FRVXBhenUtNw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "AP News",
+     "title": "Democrats clinch a historic House majority of at least 258 seats, the largest since 1992 - AP News",
+     "url": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxNN0ZaSUxXY2RGTWZBcXdNRjV0eWhIZUdfWjFBSmI1OHBGZy1qRWFpNnJxZDJVOC14dVFGZGdSS3NfeFNsQm1IcmJIWGs4M0l5alZQZVhDek80S1lnQ3plUkRrbm9uaE44RWtNMTBDTWRLUmdGLWVVUDRJZ1J5TmR4QU5vWW5qT2NvOHB3dklzcFZ2ZFltMy1SYVdJQnNRZFBiaURJN2t0bjExaE0?oc=5",
+     "zh": false
+    },
+    {
+     "name": "AP News",
+     "title": "North Carolina U.S. House Election Live Results 2026 - AP News",
+     "url": "https://news.google.com/rss/articles/CBMigAFBVV95cUxQZUNJT0NlakJ5a2JfTF96OEhsQWQ2Vk9tVWY4Mk9mbXJaR0hKb1JUSlJFeWxCck4xTko5cGU2LXBlRDhja25qUE5ZUEpkMWN5QnVJcFBkcmpYV1VYUE5GQllrdnZzZ2FtNjVEakZJQlk5bDM5VmhWS1I2SzctaEtGYg?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Reuters World",
+     "title": "North Carolina win gives Democrats biggest US House majority since early 1990s - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxOZzZjY0pNZnpnUmtsZ3RudXpZeDh4TnlWZDFIZHBvUk0tbVlxREhydk5zRTJhX0lYcjFXQTNNTzBtOFM4NlNhTE9DZnl3SUZiM3RpTzRzZTJ4aURMSUJCdDRGb0l2MWh5MFJmTWgwS1k4Ql9vTGh1eWVGbEw3WGVCS1UtTkNGVVoxS0EyZVl3Vmw0UThpTlVUWWN2WlNyaWR6a1FYYlJZaWl1MlAyQ01OSEcyY3hMai0zUWdfUUc3MkQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "The Economist",
+     "title": "US midterms 2026: live results - The Economist",
+     "url": "https://news.google.com/rss/articles/CBMiekFVX3lxTE5veVBJOU1BQW5yR0p6MVlhaEMxZkZCQnVqNjZQemw4M0VJMEpsdmZnWWdmLW9EbWtyUUhFNjJrNnlWU3R4NGZOLWR6blp6RGlfby1QRzQ3UFlfNGNXNG9raWw2Rm95UXctMkN0UGM1c2FLQnZ3bVJhNnNR?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 11,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "报告称加沙已成一片有毒废土",
+   "brief": "乐施会发布报告，结合科学研究和卫星图像指出，以色列的军事行动让加沙的空气、土壤和水大面积受污染，几乎整个加沙都受影响，成了一片“有毒废土”。报告警告这些污染会长期危害当地人的健康。",
+   "why": "战后的环境和健康问题会拖累重建，也让当地平民长期受害。",
+   "cat": "society",
+   "imp": 8,
+   "place": "加沙，巴勒斯坦",
+   "country": "巴勒斯坦",
+   "iso3": "PSX",
+   "lat": 31.5,
+   "lng": 34.47,
+   "region": "asia",
+   "thread": "us-iran",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "以方被指在加沙犯下“环境罪”：99%地区遭有毒污染",
+     "url": "https://news.acity.me/a/environmental-crimes-israel-blamed-for-toxic-pollution-in-99-of-gaza/",
+     "zh": true
+    },
+    {
+     "name": "Guardian World",
+     "title": "Israel’s destruction of Gaza has created a ‘toxic wasteland’, experts find",
+     "url": "https://www.theguardian.com/world/2026/nov/23/israel-gaza-destruction-created-toxic-wasteland-oxfam-report",
+     "zh": false
+    },
+    {
+     "name": "NOS Nieuws",
+     "title": "Oxfam: bijna heel Gaza mogelijk vervuild door geweld Israël",
+     "url": "https://nos.nl/l/2640694",
+     "zh": false
+    },
+    {
+     "name": "Arab News",
+     "title": "Gaza a ‘toxic wasteland’ after Israel’s war: Oxfam - Arab News",
+     "url": "https://news.google.com/rss/articles/CBMilgFBVV95cUxPX1FBajBVdXpwbWNsWUtiZjFFVjJydnN2ampSSkkyWjNUN2hpNW54S0I1UlBBZzJGWDd4WTRKZGtzV21qd0FOYWdacWtJc002azdGRkxvLVdMbDFPdDBzRFJZcVlReE1tc3BQS0V2Z3NSQlo4cllJWTRHalBid2lwQkJUQkE3MVQ4Z08yUTl6WnZhOVpfR2c?oc=5",
+     "zh": false
+    },
+    {
+     "name": "The National",
+     "title": "Gaza turned into ‘toxic wasteland with human survival under threat’",
+     "url": "https://www.thenationalnews.com/climate/environment/2026/11/23/gaza-turned-into-toxic-wasteland-with-human-survival-under-threat/",
+     "zh": false
+    }
+   ],
+   "id": 12,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "苏丹首都遇袭，联合国建筑受损",
+   "brief": "苏丹首都喀土穆周日凌晨遭无人机袭击，多处民房和一处联合国建筑受损，当时里面有联合国工作人员。苏丹军方指认邻国埃塞俄比亚发动了这次袭击。联合国表示，让救援人员身处这种危险不可接受。",
+   "why": "苏丹内战有向邻国外溢的迹象，人道危机加重，会带来更多难民。",
+   "cat": "conflict",
+   "imp": 8,
+   "place": "喀土穆，苏丹",
+   "country": "苏丹",
+   "iso3": "SDN",
+   "lat": 15.5,
+   "lng": 32.56,
+   "region": "africa",
+   "thread": "africa-security",
+   "is_china": false,
+   "n": 9,
+   "sources": [
+    {
+     "name": "DW News",
+     "title": "Sudan: Drones hit UN building, residential area in Khartoum",
+     "url": "https://www.dw.com/en/sudan-drones-hit-un-building-residential-area-in-khartoum/a-80015122?maca=en-rss-en-all-1573-xml-mrss",
+     "zh": false
+    },
+    {
+     "name": "France 24 Africa",
+     "title": "Drone strikes hit homes and UN building in Sudan's Khartoum",
+     "url": "https://www.france24.com/en/africa/20261122-drone-strikes-hit-homes-and-un-building-in-sudan-s-khartoum",
+     "zh": false
+    },
+    {
+     "name": "Africanews",
+     "title": "Drone strikes hit homes and UN premises in Sudan's capital",
+     "url": "http://www.africanews.com/2026/11/23/drone-strikes-hit-homes-and-un-premises-in-sudans-capital/",
+     "zh": false
+    },
+    {
+     "name": "CrisisWatch",
+     "title": "Mo Ibrahim: Sudan Unravelling",
+     "url": "https://www.crisisgroup.org/vid/africa/sudan/mo-ibrahim-sudan-unravelling",
+     "zh": false
+    },
+    {
+     "name": "CrisisWatch",
+     "title": "Briefing to UN Security Council: Update on the Situation in South Sudan",
+     "url": "https://www.crisisgroup.org/spc/africa/south-sudan/briefing-un-security-council-update-situation-south-sudan",
+     "zh": false
+    },
+    {
+     "name": "CrisisWatch",
+     "title": "The UAE in Sudan",
+     "url": "https://www.crisisgroup.org/pod/africa/sudan/uae-sudan",
+     "zh": false
+    }
+   ],
+   "id": 13,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "墨西哥抓获头号毒枭之一",
+   "brief": "墨西哥特种部队在美国情报配合下，在锡那罗亚州抓获被美国联邦调查局列入十大通缉犯的毒枭梅萨·弗洛雷斯，外号“小查波”。行动后当地出现烧车堵路等暴力事件，军方还缴获大批重武器，随后有多人被捕。",
+   "why": "说明墨西哥在加大打击贩毒集团，但短期内可能引发暴力反弹。",
+   "cat": "society",
+   "imp": 8,
+   "place": "锡那罗亚，墨西哥",
+   "country": "墨西哥",
+   "iso3": "MEX",
+   "lat": 24.8,
+   "lng": -107.4,
+   "region": "americas",
+   "thread": null,
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "New York Times World",
+     "title": "Is Mexico Stepping Up in the War on Drugs?",
+     "url": "https://www.nytimes.com/2026/11/22/world/americas/mexico-us-cartel-arrests.html",
+     "zh": false
+    },
+    {
+     "name": "CBS News",
+     "title": "Capture of drug lord on FBI's most wanted list leads to more arrests",
+     "url": "https://www.cbsnews.com/news/chapo-isidro-capture-violence-arrests-mexico/",
+     "zh": false
+    },
+    {
+     "name": "Channels TV",
+     "title": "Capture Of El-Chapo Isidro Triggers Violence, Arrests In Mexico",
+     "url": "https://www.channelstv.com/2026/11/23/capture-of-el-chapo-isidro-triggers-violence-arrests-in-mexico/",
+     "zh": false
+    },
+    {
+     "name": "Guardian Americas",
+     "title": "Vehicles burn on Mexican highway after capture of 'El Chapo Isidro' – video",
+     "url": "https://www.theguardian.com/world/video/2026/nov/22/vehicles-burn-on-mexican-highway-after-capture-of-el-chapo-isidro-video",
+     "zh": false
+    },
+    {
+     "name": "Mexico News Daily",
+     "title": "Inside Friday’s takedown of ‘El Chapo Isidro’: Monday’s mañanera recapped",
+     "url": "https://mexiconewsdaily.com/politics/inside-takedown-chapo-isidro-mananera-monday/",
+     "zh": false
+    }
+   ],
+   "id": 14,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "印尼糖果厂火灾至少24人死亡",
+   "brief": "印尼万丹省西冷一家糖果厂周六下午起火，已确认至少24人死亡，约30多人失踪，15人获救。救援人员在不稳定的厂房里继续搜寻，部分遇难者要靠DNA才能确认身份。",
+   "why": "工厂安全是很多发展中国家的老问题，也提醒人们关注打工者的劳动条件。",
+   "cat": "disaster",
+   "imp": 8,
+   "place": "西冷，印度尼西亚",
+   "country": "印度尼西亚",
+   "iso3": "IDN",
+   "lat": -6.11,
+   "lng": 106.15,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 11,
+   "sources": [
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "印尼工厂大火致3死 36人失踪",
+     "url": "https://news.acity.me/a/indonesia-factory-fire-kills-three-36-missing/",
+     "zh": true
+    },
+    {
+     "name": "Guardian World",
+     "title": "At least 24 killed and dozens missing in confectionery factory fire in Indonesia",
+     "url": "https://www.theguardian.com/world/2026/nov/22/fire-confectionary-factory-indonesia-jakarta",
+     "zh": false
+    },
+    {
+     "name": "AP News",
+     "title": "More remains recovered in the search for 34 workers missing after an Indonesian candy factory fire - AP News",
+     "url": "https://news.google.com/rss/articles/CBMinAFBVV95cUxQN0J5Zy1JLXlBTWc5d0o3OEg0dVBLMXQ0TktFb0ZHT196VEgzYVNfOFhlamNLVjdEMUlOWVFldmsxeUN1MUk0VGFDMlkxWmpCSTFIQzVaZndyeFZjanNQajh2Y2I0c3duUllpOWRTRWdPYzFXeFZRdmJJUndoSDlYUFlQZHV2bU02YWZzdm1vclMwenNYbmZpZkk1UGg?oc=5",
+     "zh": false
+    },
+    {
+     "name": "New York Times World",
+     "title": "Deadly Fire Rips Through Candy Factory in Indonesia",
+     "url": "https://www.nytimes.com/2026/11/23/world/asia/indonesia-factory-fire.html",
+     "zh": false
+    },
+    {
+     "name": "EuroNews",
+     "title": "At least 24 people killed in Indonesia factory fire, police say",
+     "url": "https://www.euronews.com/2026/11/23/at-least-24-people-killed-in-indonesia-factory-fire-police-say",
+     "zh": false
+    },
+    {
+     "name": "NRK",
+     "title": "Minst 24 omkom i fabrikkbrann i Indonesia",
+     "url": "https://www.nrk.no/nyheter/minst-24-omkom-i-fabrikkbrann-i-indonesia-1.18086856",
+     "zh": false
+    }
+   ],
+   "id": 15,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "两家美国网络安全公司合并",
+   "brief": "做电脑安全的CrowdStrike宣布用股票买下同行Zscaler，作价约440亿美元，是这行当里最大的一笔买卖。两家说，现在人工智能让黑客攻击更快更凶，抱团才能顶住。",
+   "why": "以后你手机、银行、公司用的网络防护，很可能都出自同一家巨头，价格和服务它说了更算。",
+   "cat": "tech",
+   "imp": 8,
+   "place": "奥斯汀，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 30.27,
+   "lng": -97.74,
+   "region": "americas",
+   "thread": "ai-race",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "CrowdStrike达成440亿美元收购Zscaler交易",
+     "url": "https://news.acity.me/a/2026-11-23-crowdstrike-reaches-44-billion-cybersecurity-deal-for-zscaler/",
+     "zh": true
+    },
+    {
+     "name": "AP News",
+     "title": "CrowdStrike to acquire Zscaler in a $44 billion deal that would create a cybersecurity giant - AP News",
+     "url": "https://news.google.com/rss/articles/CBMivAFBVV95cUxQekFodWNTV2dTaVZ6VDJScmUybjJ3QXRURFJjeVNtQVBmOEJkYUZTNnFlMnNKalRWdFdXOWVwTjg1TFU3THJIOU9hSXNtSXZCczVaT0xDYnNKUEJUYXFXbVpTUkhTNWRFb3VIa1RDcHdOMzB4ZVV4cTZ6STBQZ2RWLWNPT2U1RGRHYjIxNEZ1QlFXQXZJMDhJeHdDLUFUc2tSUjJoejc1dGhzTWtkUS1Hb3V1V1hKbXplV3J2Zw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "CNBC",
+     "title": "CrowdStrike to buy Zscaler in $44 billion deal as AI supercharges cyberattacks",
+     "url": "https://www.cnbc.com/2026/11/23/crowdstrike-zscaler-aquisition-ai-cyberattacks.html",
+     "zh": false
+    },
+    {
+     "name": "Financial Times",
+     "title": "CrowdStrike to buy Zscaler in $44bn deal as cyber threats mount",
+     "url": "https://www.ft.com/content/762bd05d-8e20-4abf-9bc5-4e6f9bf628cb?syn-25a6b1a6=1",
+     "zh": false
+    },
+    {
+     "name": "Clarín",
+     "title": "CrowdStrike compra Zscaler por 43.900 millones en la mayor operación en ciberseguridad",
+     "url": "https://www.clarin.com/estados-unidos/crowdstrike-compra-zscaler-por-43-900-millones-en-la-mayor-operacion-en-ciberseguridad_0_MsqtTsdyBS.html",
+     "zh": false
+    }
+   ],
+   "id": 16,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "美国丢掉麻疹消除资格",
+   "brief": "美国连续25年没出现本地传播的麻疹，这个成绩现在没了。调查还发现，不少人对麻疹和疫苗有很深的误解，不肯给孩子打针。",
+   "why": "麻疹传染性极强，疫苗信念一松，别的国家也可能跟着出现疫情。",
+   "cat": "science",
+   "imp": 7,
+   "place": "亚特兰大，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 33.75,
+   "lng": -84.39,
+   "region": "americas",
+   "thread": null,
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "ScienceDaily",
+     "title": "U.S. loses measles elimination status after 25 years as vaccine myths persist",
+     "url": "https://www.sciencedaily.com/releases/2026/11/261122060323.htm",
+     "zh": false
+    }
+   ],
+   "id": 17,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "以色列定居者纵火烧村",
+   "brief": "夜间，数十名以色列定居者闯进约旦河西岸好几个巴勒斯坦村庄，烧车烧房，还留下反阿拉伯人的涂鸦。以色列反对派领导人艾森科特直接把这称作“犹太恐怖主义”。",
+   "why": "这类袭击会让当地局势更紧，也让以色列内部为怎么处理吵得更凶。",
+   "cat": "conflict",
+   "imp": 7,
+   "place": "拉马拉附近，巴勒斯坦",
+   "country": "巴勒斯坦",
+   "iso3": "PSX",
+   "lat": 31.9,
+   "lng": 35.2,
+   "region": "asia",
+   "thread": "us-iran",
+   "is_china": false,
+   "n": 9,
+   "sources": [
+    {
+     "name": "The Guardian（中文）",
+     "title": "内塔尼亚胡政敌谴责定居者袭击巴勒斯坦村庄 称“犹太恐怖主义”",
+     "url": "https://news.acity.me/a/netanyahu-rival-condemns-settler-arson-attacks-palestinian-villages-west-bank/",
+     "zh": true
+    },
+    {
+     "name": "Guardian World",
+     "title": "Netanyahu rival condemns ‘Jewish terrorism’ after settler attacks on Palestinian villages",
+     "url": "https://www.theguardian.com/world/2026/nov/22/netanyahu-rival-condemns-settler-arson-attacks-palestinian-villages-west-bank",
+     "zh": false
+    },
+    {
+     "name": "New York Times World",
+     "title": "Israeli Political Leaders Denounce ‘Jewish Terrorism’ After West Bank Attacks",
+     "url": "https://www.nytimes.com/2026/11/22/world/middleeast/israeli-political-leaders-decry-jewish-terrorism-after-west-bank-attacks.html",
+     "zh": false
+    },
+    {
+     "name": "Washington Post World",
+     "title": "Arson attacks by Israeli settlers in West Bank add to tense political debate",
+     "url": "https://www.washingtonpost.com/world/2026/11/22/arson-attacks-by-israeli-settlers-west-bank-add-tense-political-debate/",
+     "zh": false
+    },
+    {
+     "name": "Al Arabiya",
+     "title": "Israel’s Eisenkot condemns arson attacks by Jewish settlers in West Bank - Al Arabiya English",
+     "url": "https://news.google.com/rss/articles/CBMiygFBVV95cUxOTHowYm5LRWRsZGxOaWRKZnlmbnIzN3dzRklHRzIxUVNTZW45a3dQbFVMbWxZZE52ZG01RF8xUnFzbXJ2RUYwc1JGVXNEVW1QYXV3Ym9JbWU4WEtjczFuU1RjWGJsV0pvbEhQbmgzSXhWb2dZLTFSVnI5Nkp5aERPZ3dYVmJkcDVMdC1UWHF5ZEI0a01YcFU3UjlEQk93S1RlbWg5U1lfNC1tYmpuQ2JxOHlCWG5tbWVpS3hFUWNlOGpHR1pmRWpOZ2RR0gHPAUFVX3lxTE1tUzhhUFdfS1RTWThibXJXUkVPRExjZnJweHh4QnYtZHFlcTRIRk5PU00zZ2tNXzJWU0x3c3hxUklHekxHRVh2X2RzRDdNczlnQm9ReURMRVc0YnVpZ3BocUkwemJYVGh6eUoxVzNFOHlOcURadGd2OUJkQkpTMmdiamdwWEZXT2VRQkJ3VW14N1dMX0RzbDBlbWVkeWdXSjV0V3hZdURrVUFQTTZVWUZVWFRUQTZUbmhUVGltVE1OWEtiRzJ1eEE4bzhueGVVUQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Haaretz",
+     "title": "Settler Arson Attacks Hit Five Palestinian Villages Across West Bank Overnight - Haaretz",
+     "url": "https://news.google.com/rss/articles/CBMiigJBVV95cUxOZmNfTWp0ZzQ3QmZoeGJzY2VoVzNYRncxUEVaakZybGhkODdjUlpDbFNRRU0zQmJSWF9oclZGWE5tUVo3Qi11b3VRZDltNWp3eEpoMnRzQ3NVS3VjbnpxZ0tyTW5YWXBnNWpJakh2ZEUzTDY0M09QajlZWXljMWZvRGNneFVxWTFoM3VjaURjOWt5RUhvaEdLZjd5ZTNvVUZIOWoza3lkTkZYYlFOZFk0YnJfMDYxdTlJOUZWcWd3Y0ZXLXBiVFplbjlFM3RLWjFHSjVndi1mdEVqYW5nTGlLQkh4VUVtSlFDYWx4SnVFWlVkTUYzLVBRT2FKNHNkQzFMTWlSSXFSN0xjdw?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 18,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "以色列组阁谈崩",
+   "brief": "内塔尼亚胡和对手艾森科特商量联合组政府，谈了一轮没谈成。两人在对伊朗要不要马上动手上分歧很大：艾森科特说伊朗眼下没到非打不可的地步，内塔尼亚胡不同意。",
+   "why": "以色列是中东关键一方，它政局乱不乱、打不打伊朗，会牵动油价和整个地区。",
+   "cat": "politics",
+   "imp": 7,
+   "place": "耶路撒冷，以色列",
+   "country": "以色列",
+   "iso3": "ISR",
+   "lat": 31.77,
+   "lng": 35.21,
+   "region": "mideast",
+   "thread": "us-iran",
+   "is_china": false,
+   "n": 11,
+   "sources": [
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "内塔尼亚胡利库德集团与埃森科特亚沙尔党组阁谈判破裂",
+     "url": "https://news.acity.me/a/netanyahus-likud-eisenkots-yashar-end-coalition-talks-without-deal/",
+     "zh": true
+    },
+    {
+     "name": "Washington Post World",
+     "title": "For Netanyahu, losing power could mean losing key shield in corruption trial",
+     "url": "https://www.washingtonpost.com/world/2026/11/23/netanyahu-fights-stay-power-charges-could-send-him-prison/",
+     "zh": false
+    },
+    {
+     "name": "Al Arabiya",
+     "title": "Eisenkot says no ‘immediate threat from Iran’ requiring action, Netanyahu disagrees - Al Arabiya English",
+     "url": "https://news.google.com/rss/articles/CBMixgFBVV95cUxOX1liWGJ1bjZHRnBoRldROXFJWlJTbWs3S3IzbUlUazlKSkQzVlVEc3Q2emNvYXZVTXRJbWlMMFZ3OFREOVZYYzNWQWNOZFp1NXJsMjBneUY4Rm9HUlVTak5WZ0oxMTI2ODNKLTBTeWMzS2xEMTRzYzZlZkhoejZFTmhUTTVVWUNWYVBqRFIxZ2Z4MWtteVE3WS1Vc0ZvcGI0cnBuSDk4X2RVaUY2Tnd5MTV1SC1nN0lvWFg3Q2R3cEE2X1pNNUHSAcsBQVVfeXFMTW5nRDVvNW1OWmw2SFFLbjFHOFlmYmE1WmVYVU42cVRfeHkxU0N4al9rTTI0WkRDMjhIeHh5b01FNHZ1Y1BudVVSbXdxbDUzY2M5Y1I3RWlpTk5wanFHTFgxOTEwbmZCV25BOTZzU2lsZmk1VmJVaHhaY21jYkxXUjNjd212STJsS0U5eUpqRmhSa1NnUjVnc2NHc3U1NTNsUExYSVRncXZyUC1OLWlrZndLVmtsYWNJNHpPZ0U2Mm5zRHZjZlJKYXBuU3M?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Al Arabiya",
+     "title": "Netanyahu, Eisenkot parties end talks without deal on forming Israel govt - Al Arabiya English",
+     "url": "https://news.google.com/rss/articles/CBMiygFBVV95cUxQdGItLWhvSEZVQnRQakxIQkVJS0M4VEtSaktZNlN4WlEyc3A2ZWgtT0puMExkWjg3VDNQLTVyN01XS0Z2Qk5Ndml0M3M4bmdLUllzRUlaUkY0MXlQbWdqYWFEeXI3ZkF1MUZjbkVTMUJNcDhadDA0SkJlbnFJclBoWk11Smo0WmUxbjRoTzFHZzh4Y05XSk5Wb3RPVERMd3prcThVM3J6QnVoTnFYN3ZDaG01Z3hQMFVqRlphVlNSQTJxVkQzRElpUDNn0gHPAUFVX3lxTE5Ialp2YmVrNnRSRlg1WHRPRDBHZXFUQ3dpRVdTTk8tNTl4Ymhia1lBaWYwbDE3aVFJdGZhS2VISTYzb3BkeXA1ZkpjSEt5OE5iZVFwWXlvWGg1amVQRXJDclRJR29qdWlxekRhWHlBejJoQ2ZPQVo2dUEyOXdkLXFSSEJuNnRDWTM2a19fOXNMVy1TWF9jdzJGR1Q1aERwZ1BoOUlXSnpaQVF1cWF3WGVZTlFSM1gwQnJHUTgzcnpNaHM4RzFhS2lxcWZxdXB2cw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Haaretz",
+     "title": "Analysis • Netanyahu wants war, Eisenkot wants power. Trump hasn't made up his mind - Haaretz",
+     "url": "https://news.google.com/rss/articles/CBMikAJBVV95cUxPR1BXX082dVRzaHRKWk9CR2JpZ2FUeTZKaFlBNW84cjNXRDJHSzlaTnNyZHpiUDhyVXJLYUVQcjIyWG5iR1pocHoyVDlSQTVaZy1OT0h2TWxQU0loWlFzczNGdm80QVRSdWZrcllPQ0xKLWtsTTRFb1dzc0pkakI5QlJJaEJvZHN0amtpSklWWERDUl9TaEdmeFFEdHpXSUZCYWFEcFlmWkRSZEFsN1c2VVhKRVhfekJYam5aZmZISDNPVFNJQzh4ZjYzOG5qeEhoQkphNHJmaHFkUnliSS02dlE4YlFIcnRsY1JwdjdKckh3ejliT2tNUFozMV9kN0xuZTRzSFIybDQzRnRTbElBNA?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Haaretz",
+     "title": "Eisenkot Refutes Netanyahu's Threats for Urgent Iran War as Unity Talks Continue - Haaretz",
+     "url": "https://news.google.com/rss/articles/CBMimAJBVV95cUxOUzJNcVdTa2tiblhDSHBPQ2VFd2E4ZGJJNldUaUNYNUhENnVYUUZkRDQ3NXFUSHZHVkgtZzYwQWZpbkpiS0xidTBQcU5WU2c0UUFsVURWV0xQSl9NTElMd0pNMC1CUTJOakRqMUJCcHRuX0otRzN1VmhXSzA5c3VoOFNRY2lPQ3VBeTE4cjNSaWhsd0NtdHZqUEdIQXpKLWVHN2xKUng5WHN5TkRLRjhIYW5NNG41Vi1kcEtRZ2hkMmVDRG13SmlkZjNmM3AyRkV5d2RaRWVyeHNnNW5zbmdNMGM4YzctYW9TamtvOGh0Ynlnd2p0VEtKUmt2Q2cwMEpFVFZxQXlLa1NpS2ZKZUZyRGZJVG5KSGFL?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 19,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "沙特拦截胡塞导弹和无人机",
+   "brief": "沙特领导的联军说拦下了一枚弹道导弹和四架无人机。也门胡塞武装则声称打了沙特拉比格的炼油厂。",
+   "why": "红海这一带的袭击没停，会威胁油厂和航道，最后可能传到油价上。",
+   "cat": "conflict",
+   "imp": 7,
+   "place": "拉比格，沙特阿拉伯",
+   "country": "沙特阿拉伯",
+   "iso3": "SAU",
+   "lat": 22.8,
+   "lng": 39.03,
+   "region": "mideast",
+   "thread": "us-iran",
+   "is_china": false,
+   "n": 3,
+   "sources": [
+    {
+     "name": "Al Arabiya",
+     "title": "Saudi-led coalition intercepts Houthi ballistic missile, four drones - Al Arabiya English",
+     "url": "https://news.google.com/rss/articles/CBMiwwFBVV95cUxQQTdQS25zTHRYUE0tSmpPTGplbzdMemktcjRydmdveEs2RkNuOUlQMFJZYmJYRUlzVEpXN1d0STA1VjlTUm9vY0NqdmFQM2lNT2RaY053OHBvdEFrUFpfVkhuaEc1WWZad2x4XzIxWWZVRGFTYkJoRE5VTEdvYVkta0ZqbUFsMUZNR0xuSkVzNEMzLURGREpDRDlYNnI2QmxWaEctUUVWd3ZaMHRrdjJhOG1ZYkRNVnI5Zmh4Vk91RVlQVjDSAcgBQVVfeXFMUHBXNEtGVXZ0aDdYb2dFVVZVc2FzZTJvczFkTmY1Y2JuQjBOZGtvNXZHWXJNVEx4Q042VWQ4eUFLci1neFA3ZVNrdURIeENkcDU5UWlXSmo2bG16X3ZpSGZleVUyQ0NhZVJlOURFSFFRZmV6LVRIdE5RS0JSRks4c3NYbVFIZDQzS0VRc3hFTEQxYVZsOFc1bG9qd3kzZUhLWXotN3BmTFpkY1hCQlhpN29yVWhQSFVJdDlVbEpNMTNjbU5DSjd5eVo?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Arab News",
+     "title": "Houthi attacks on economic facilities and Saudi Arabia’s options - Arab News",
+     "url": "https://news.google.com/rss/articles/CBMipwFBVV95cUxQQV9zd01LSVBGbG9vejF3Q2lhV1FueFMyNGttRk92X0M3YVZ5bDFyRGlhMXZRZWszUjlkUy05UFA5SDczeWVhczRlMU5yaVlxbW1KMW5wWnVrTGFFZUtTODMwV2NuZFpNaVlXVnRheDk0ODl2WVZtV192cmltY3hkUzVwYVloNWpncEY0enM2cWxOMFdmMV9WaVpTZzdJR3B1eElJb3J4MA?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Reuters Energy",
+     "title": "Yemen's Houthis say they attacked Saudi Rabigh oil refinery - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMisgFBVV95cUxQSjZLZW5ua05hQkRTLVhvZnNHZnpUM05mT3ZxNl9FUUoyMEhMN0gtTUVfT0Zhb0g2eUxaeHlvZWlIWXNTVGlSMlczMHdBUERvRjVsQVZVSW92MlFESWlmTGxVaWM2aXYwZ0NtUTlna3k4ZkV2S0k4YkhVOFRjaWRrcmhZeWg5NHpQaW9pRGIybUFpalV3U2lzdlZ5QzYteENUSWpWdm90SXNFWVU4OWxBaGx3?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 20,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "油价一天跌近4%",
+   "brief": "中东运出来的油变多、利比亚一条管道恢复，加上市场担心人工智能泡沫，国际油价跌了3%到4%。不过专家提醒，全球库存已经很低，下一波涨价可能很猛。",
+   "why": "油价跌，国内加油和运费会松一点；但库存低，随时可能反弹。",
+   "cat": "economy",
+   "imp": 7,
+   "place": "纽约，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 40.71,
+   "lng": -74.01,
+   "region": "americas",
+   "thread": "climate-energy",
+   "is_china": false,
+   "n": 15,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "利比亚最大油田管道停输 石油产量下滑",
+     "url": "https://news.acity.me/a/2026-11-23-libya-oil-output-pipeline-shutdown-biggest-sharara-field-opec/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "寒潮威胁库存 欧洲天然气价格飙升",
+     "url": "https://news.acity.me/a/2026-11-23-european-gas-surges-as-cold-snap-threatens-tight-inventories/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "油价震荡：供应充裕与中东紧张局势角力",
+     "url": "https://news.acity.me/a/2026-11-22-latest-oil-market-news-and-analysis-for-nov-23/",
+     "zh": true
+    },
+    {
+     "name": "Reuters Business",
+     "title": "Oil drops more than 3% on increased Middle East flows, Libyan pipeline restart - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxQb016TW1Rc3N2Q0h6TVJZUFBSeXZqWklRWXgwZ2QyUnRCa0tnWnI4b0Z2YkVVZlVGWTJwa0E3SEVqNnotSE4zOFpOdjJUSE5GcjB5RHJxaklsM0I2U1owemZ4aUJmYkRhUUM2VjVFd09paWhIWHhFUWxmcmhzT3Y5RWhCTENfNE00a3RaYnhnOGgweEJoNEVtNTVKS0pLTWNiY2ZfM1pvbFNieG5DbWpGcUdOM19xZFF5QXl5LWZXNVRrZw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Oil & Gas",
+     "title": "Oil Slides Nearly 4% as Returning Supply Outweighs Gulf Attacks - Crude Oil Prices Today | OilPrice.com",
+     "url": "https://news.google.com/rss/articles/CBMiugFBVV95cUxPZVBtWjAyLWxHbTRwd1dwWGlQV0xuNG0xNWdIVEE2ODVnb2tsRFRMcEhFM056cDNGSURNQnJKTzNiTGFwOFNhcm1rRzIzLVZUTDh0Rk16cTBfZGRyeGJlT1lMd0ZRZnlrNWhiZDFBcy1UZ2Rhd0VDcnZ4WFJzd2sxcXVGLVhuT1BsXzRLd24xOGVJSkRuMlRJUUg2YzR4c2x3STdpeWF2M1pDWU5mYjd4ZVlsaFZYbzFnMHfSAb8BQVVfeXFMTVhKRm5OMUl0QndwV0hkT0J2aWp5a2ZpNlNneldoekZaTlMyTjh6Q2ctS1ZOQ1ZBNjgxMVB2ZEVoakRNc3k5VHNBd2YyTFJrellkcS1veS0zT09sVC1EXy1LLVVLY2FrRG95enMyOXVhVmE5R3ktelhmRk01ZnNRWWduWTdySjBlWjRyTm9WemtSNDczbEZSOFNfS0pEVGRVbUhCcWJ3dnVmem0xYnJWSDlZQnY5b01SQUEwbG9sWGc?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Oil & Gas",
+     "title": "Global Oil Inventories Depleted, Next Price Spike Could Roil Economies, Markets - EnergyNow.com",
+     "url": "https://news.google.com/rss/articles/CBMirAFBVV95cUxQTzJ2Rmxmd19zVGUwVzJ3bzdEeHp4NTczY0tCM0MxYzlnNUU5UTRIZk45cndabTA0TnNoblRoc1FsWE12bTYtWGVHSWhkdEpBcnNYeDExZC1XWFN5SWhjS20ySEh4M1pHeFJ0RTFaSW9DT0JXYlMzNzdHS1dsWFUxWVZISjNMT045RkZoZmZDOFRHT3pFNHVDTVc0TlJEZVo5cVdMajNZSERCSmJH?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 21,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "美国航班大面积停飞",
+   "brief": "美国联邦航空部门一度全国停飞，微软Outlook邮箱也断了几天，很多公司干不了活。官员说，老系统换新、上人工智能的过程中，这类故障还会再来。",
+   "why": "现在出行、办公都靠这些系统，一出问题就是连锁的，哪个国家都躲不开。",
+   "cat": "tech",
+   "imp": 7,
+   "place": "华盛顿，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 38.91,
+   "lng": -77.04,
+   "region": "americas",
+   "thread": "ai-race",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "达美航空系统故障 亚特兰大枢纽航班延误停飞",
+     "url": "https://news.acity.me/a/2026-11-22-delta-tech-outage-triggers-delays-and-halts-at-atlanta-hub/",
+     "zh": true
+    },
+    {
+     "name": "AP News",
+     "title": "Automation system problem at Delta causes flight delays as Americans travel for Thanksgiving - AP News",
+     "url": "https://news.google.com/rss/articles/CBMikAFBVV95cUxPUFFDN0VnYTFzcXhya09Nbnl6QnVaZ2NIa1pYS1lDLW44bG5SZmM1eW4yeS03M3VaMk9kenFWRjlFejFwNW9yY3RJU0tOX01jeGhGTW1JSURvZXlZWGtSV1ZDdGJZVU84R2JSYjh2aHRreWlkZlc1YkxJZF9TdVdnMWhHaXphR1pUWHNjOHhCdHI?oc=5",
+     "zh": false
+    },
+    {
+     "name": "The Verge",
+     "title": "How one router caused the worst ground stop since 9/11",
+     "url": "https://www.theverge.com/podcast/1039215/faa-ground-stop-cause-trump-elon-musk-doge-airlines-safety",
+     "zh": false
+    },
+    {
+     "name": "The Verge AI",
+     "title": "We haven’t seen the last of the major tech outages",
+     "url": "https://www.theverge.com/tech/1039851/major-tech-outages",
+     "zh": false
+    },
+    {
+     "name": "Fox Business",
+     "title": "US intel chief warns of 'bumps in the road' amid tech upgrades of aging systems",
+     "url": "https://www.foxbusiness.com/fox-news-tech/us-intel-chief-warns-bumps-road-amid-tech-upgrades-aging-systems",
+     "zh": false
+    }
+   ],
+   "id": 22,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "中国一官员泄密被判死刑",
+   "brief": "一名部委官员因为向外国泄露一百多份国家秘密，被判处死刑。这类重判在公开报道中很少见。",
+   "why": "说明各国对“内鬼泄密”都在下重手，也提醒涉密岗位风险有多大。",
+   "cat": "politics",
+   "imp": 7,
+   "place": "北京，中国",
+   "country": "中华人民共和国",
+   "iso3": "CHN",
+   "lat": 39.9,
+   "lng": 116.41,
+   "region": "asia",
+   "thread": null,
+   "is_china": true,
+   "n": 2,
+   "sources": [
+    {
+     "name": "Reuters Asia",
+     "title": "Chinese official sentenced to death for leaking secrets to foreign country - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxPZG54YjhhX2FQNmVuZUY4X2NucHN4MGQ5ek5jOVo0eXlKUHVHblFBdVo3dnZjcFBKUmM5OFlPUTdNbWxEUlFia2VOdEpLSi1yR3ZMVWpTR20xaVZjZHhraWpHajV2WXQ1RElUa205Q1czM0lEVG5LRGJOeVk3ZkJfbUw3Mmp4blNyeXRFUkg1bHNSVlpMdGh2RXg0dDgyZm9FSjdnUy0tQ1JRX1ViSGR6YmZqWmFOVWpf?oc=5",
+     "zh": false
+    },
+    {
+     "name": "South China Morning Post",
+     "title": "China sentences ministry official to death for leaking over 100 state secrets - South China Morning Post",
+     "url": "https://news.google.com/rss/articles/CBMixgFBVV95cUxNSzdreGx5UzB2aEkwSzlwc0oxVnNDMkFTMm43bV9OV0RSaTF5QWRJN05Fd2RhUFYwVHM3LTVXajBCcUtOcHZSSUxEc3VDTm5MYzNIQ0tpR29mVnpiekk1ME5YOW0tc2NhTEF5RnlhcXpFeUN2Q0hmalJDckRzcTREWVJYbnFzTFNvSWQtWmFQSXdWSjNwaUpzVVVnUEJsS1RnZVdidW9iSDlUSDR4aGptcHBPN0RYOTZUQTltTWw3ZWU0djF1SXfSAcYBQVVfeXFMUGdFR05LTnlzTXZmenFwUXJISVR1czd2ajV5S2l1RDdiS2xYYk9oMDZKTjZYQkJBNWc5eUZkRlM0UnBDaTRYMHNBUXl6NDEzUFFYV0MtYTRDTklTX3ZUZ1ktN0JDcXRuV3N2UWdxbmZ4SkRmMTdWQmdpTlhsQWkxOXR2UGR4MExDZVJlUm5jVmxkTjJLYzFzcFRTR0FtMkxGVDJnMkRyWUVsRmVXbGxVZXhSZ2RBZnRxaDZwbUhpZTNpdE5MOHp3?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 23,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "新加坡公司被指走私AI芯片到中国",
+   "brief": "美国媒体和哥伦比亚广播公司报道，新加坡一家叫Megaspeed的公司被怀疑把英伟达的AI芯片转运进中国。报道还说，中国的情报人员早在两年前就盯上了这类芯片。美国对华芯片出口限制越来越严，这种转运生意成了焦点。",
+   "why": "芯片管制牵动全球AI产业和亚洲多国的数据中心，也影响中美关系。",
+   "cat": "tech",
+   "imp": 7,
+   "place": "北京，中国",
+   "country": "中华人民共和国",
+   "iso3": "CHN",
+   "lat": 39.9,
+   "lng": 116.41,
+   "region": "asia",
+   "thread": "ai-race",
+   "is_china": true,
+   "n": 7,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "特朗普AI芯片管制殃及亚洲多国",
+     "url": "https://news.acity.me/a/trump-s-ai-chip-crackdown-on-china-after-nvidia-crisis-squeezes-southeast-asia/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "标普500冲上5600点？打压中国AI雄心代价不小",
+     "url": "https://news.acity.me/a/2026-11-22-nvidia-s-p-500-face-risks-from-us-china-ai-chip-curbs/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "中国反对美国限制电信企业获取电话号码",
+     "url": "https://news.acity.me/a/2026-11-22-china-objects-to-us-curbs-on-telecoms-access-to-phone-numbers/",
+     "zh": true
+    },
+    {
+     "name": "New York Times World",
+     "title": "China’s Spies Set Sights on A.I. Chips Years Before Nvidia Scandal",
+     "url": "https://www.nytimes.com/2026/11/21/world/asia/china-nvidia-spy-chips-state-security.html",
+     "zh": false
+    },
+    {
+     "name": "CBS News",
+     "title": "Did Megaspeed smuggle AI chips into China amid Jensen Huang's affair with alleged spy?",
+     "url": "https://www.cbsnews.com/video/did-jensen-huang-provide-chips-to-china-via-megaspeed-in-singapore/",
+     "zh": false
+    },
+    {
+     "name": "South China Morning Post",
+     "title": "China’s memory chipmakers are catching up. What happens when they do? - South China Morning Post",
+     "url": "https://news.google.com/rss/articles/CBMiywFBVV95cUxOYlRVX200aGt5WjZNSjFQamxNTlR4d0tFRERheXRzMUdFQWV2Z0gwdDZ5UG10TFdzaU16NThTbFZQWi1lZFNPOXdWenZHbzk2RXF0TlpLaWxUMjRkd0dKNmVEWFpYbkFmdWxRQjdJQ2FxbUp0TW9UUGpaOXhLMFRIczVESUZRNXFPN1JxTE9QaVgtU2N4RHZwdl9ueWRtTktHVTF0MFF4bzZEYXUzenkzb2xpUTRqa0Y4RlM2RjAwZ0ZndDZzeV9QbUFURdIBywFBVV95cUxOOEdHNUExS29HLXVTRkZodVQxaEFZbzFLMzZaMWYwMTBuNGJ3dEZCb3IxWUgxUVFDbDljQnI4R1N0dVlBejlnYlZ2TnR6eUFQMFI4cEgweURBLTZ5QlpMMkJFWFpqLXBsZzhkVHNZbkJzSnZLcnh0VDBWOXVYYUJualo5TUJoQW5LVXZJYjNlel9WZS03WWVzakNuMlBqcFE1bG91eGtReVNiQXZJejRZMEJ4S0pGMHh0RTFnd2FHR2JNVW1QX2ktczMzSQ?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 24,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "中国扩充可打到美国的核潜艇队伍",
+   "brief": "日本媒体报道，中国正在扩充核潜艇舰队，其中一些潜艇具备打击美国本土的能力。核潜艇藏在水下很难被发现，是核威慑里最难对付的一环。",
+   "why": "大国的核力量变化会影响全球安全格局和中美关系走向。",
+   "cat": "conflict",
+   "imp": 7,
+   "place": "北京，中国",
+   "country": "中华人民共和国",
+   "iso3": "CHN",
+   "lat": 39.9,
+   "lng": 116.41,
+   "region": "asia",
+   "thread": null,
+   "is_china": true,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Nikkei Asia",
+     "title": "China expands nuclear submarine fleet with US strike capability - Nikkei Asia",
+     "url": "https://news.google.com/rss/articles/CBMipwFBVV95cUxPbnNUd193ZDBsX3o1SkRVM3BSd0xtYVR3M0huUDFZTkxWcDB3SkFMaUpRaUJNZml6T1haamlValBaaXR3aFVacHB0U3M4ZHlBNHlYa2RJZVZ1c0k0b0RwbjQ2YUlvb1V2S3RTdHlxVjNVQk54N3Q1NGpqU1ZkLXd2VnVVcnR5bVVkd2ZrSmV4cFZ5RTdjanByWVJCZV94VkJlZjhkX2Zfbw?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 25,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "武装分子袭击马里30座城市",
+   "brief": "马里多个城市遭到JNIM武装组织的袭击，国际危机组织呼吁通过谈判解决。法国方面还说，这些武装分子可能在策划到欧洲发动袭击。",
+   "why": "西非萨赫勒地区越来越乱，会影响当地百姓安全和整个地区的稳定。",
+   "cat": "conflict",
+   "imp": 7,
+   "place": "巴马科，马里",
+   "country": "马里",
+   "iso3": "MLI",
+   "lat": 12.64,
+   "lng": -8.0,
+   "region": "africa",
+   "thread": "africa-security",
+   "is_china": false,
+   "n": 3,
+   "sources": [
+    {
+     "name": "Sahel Crisis",
+     "title": "JNIM militants hit 30 Mali cities, Crisis Group urges talks - DNE Africa",
+     "url": "https://news.google.com/rss/articles/CBMid0FVX3lxTFBsbi1oTkZzVU82UGNINGhsTjBMdnl5cUxSMVFlSWVMT2Q3N1VxOERmdFpaRDI1SF9wSHRZY3B5NzY0azB6dzRwSTQ0SDl6dEpQVkgxMDlnTFFrdkZhU2tEMVozNXhONDVvMVR6OVRxU0lLb0x0QWln?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Sahel Crisis",
+     "title": "GSIM Accuses Russia Of Targeting Civilians In Mali - MEMRI | Middle East Media Research Institute",
+     "url": "https://news.google.com/rss/articles/CBMitwFBVV95cUxOM3hUcHpBRld4SGlBODQxckhCMk41TFlPOXNuRUl2MElGeWt4c0Z6MHh0cFMxTXU2d0JONU9MaVVtNm5RQUxuLWZkdnN4QmJrQlhYVXpUZldqTjFIOG9sRTJYUy0zRHR5NTlHbUl1QWFESl8wSExZQTJJakNUSmN4c3RUNVVpaThmSHdva3BLUTE5VVNfRkRnWTdhanROUmNpdkRUU21uQVJ2aUFNWkxGMXZIcG1leFk?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Sahel Crisis",
+     "title": "France says militants in Mali mulling attacks in Europe - Yeni Safak English",
+     "url": "https://news.google.com/rss/articles/CBMimgFBVV95cUxNVnN4RXBZQ3VXZ29QVzJFVlZDdV84SmdlcWJqaWo4VDZQTldkaE4ySUxkVGdQMFBlMWd5aW9hYWJHVlhBOUlLcTNVVDVpYXBaRGpVSW1mcGVCZm0zYU10YWgwSTRPVnZSeGh4LTRLOEptTUw0YkpKZVZBWHBTLUJ6OEF4czFhOEktRkQ3UEhneW9XSnRzQXF3c2hR?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 26,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "欧日探测器进入水星轨道",
+   "brief": "欧洲和日本合作的水星探测器“贝皮科伦布号”进入水星轨道，接下来要研究这颗离太阳最近的行星。报道说探测器出现了一个小故障。",
+   "why": "了解水星有助于研究太阳系是怎么形成的，是人类探索太空的一步。",
+   "cat": "science",
+   "imp": 7,
+   "place": "东京，日本",
+   "country": "日本",
+   "iso3": "JPN",
+   "lat": 35.68,
+   "lng": 139.69,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 3,
+   "sources": [
+    {
+     "name": "ANSA",
+     "title": "La sonda BepiColombo è arrivata nell'orbita di Mercurio",
+     "url": "https://www.ansa.it/canale_scienza/notizie/spazio_astronomia/2026/11/22/la-sonda-bepicolombo-e-arrivata-nellorbita-di-mercurio_f02289a1-3fd9-4cbe-bd6d-fbc3aace865b.html",
+     "zh": false
+    },
+    {
+     "name": "DR Nyheder",
+     "title": "Rumsonde er gået i kredsløb om Merkur",
+     "url": "https://www.dr.dk/nyheder/seneste/rumsonde-er-gaaet-i-kredsloeb-om-merkur",
+     "zh": false
+    },
+    {
+     "name": "Reuters Science",
+     "title": "Spacecraft begins orbit of Mercury, with a glitch reported - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMinAFBVV95cUxOY19EQkgzcWxJMDg3NUxKeFRER0NLRlRsTFN0TGJEelRLZ2xhYi10MTgtNm93R1FOblRBMDRUbTZkaUpORFl1bWVTYlh3bThiQzJDeUZLZkpaTWJ0QlpMV19HVHFzbzZzZFBtN1BzVUVsNFRZcFFka2dlRDNIZEFDMWt2TG5BNWhQZkdPUWhEUnp5UUNKbUJSeTNDd08?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 27,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "报告称AI模型证明了黎曼猜想",
+   "brief": "有报道称，Anthropic公司的Claude模型解出了数学界最难的问题之一黎曼猜想，这个消息在中国一场200周年纪念活动上引起轰动。不少人怀疑这算不算真的解出来了，也有人把它看作AI能力大跳一步的信号。",
+   "why": "如果属实，说明AI开始能做顶尖数学研究，会影响科学和技术的走向。",
+   "cat": "tech",
+   "imp": 7,
+   "place": "旧金山，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 37.77,
+   "lng": -122.42,
+   "region": "americas",
+   "thread": "ai-race",
+   "is_china": true,
+   "n": 2,
+   "sources": [
+    {
+     "name": "EuroNews",
+     "title": "AI just cracked the biggest maths problem of all time: what does it mean?",
+     "url": "https://www.euronews.com/2026/11/23/ai-just-cracked-the-biggest-maths-problem-of-all-time-what-does-it-mean",
+     "zh": false
+    },
+    {
+     "name": "South China Morning Post",
+     "title": "Has AI solved the Riemann hypothesis? Claim rocks 200th birthday event in China - South China Morning Post",
+     "url": "https://news.google.com/rss/articles/CBMizgFBVV95cUxPU2hYcVM0OW8xRWZmcjdiR3FKbS1JcVpvLThrUGowbXk5eEpreUQ2bUZvSHltN3Z2bW44QUNQZWN4dmhNemlvOEp2QVkzdzUycjFLa1BXYjBUbnY1OGdKUVR1eVByNTNQVzQwWmk3T3l5UkxXalBqd1l5dE9hRUt5OW5TN3dkVDFLbHgzNGFUcFdPOHphbVIzWG9HTGpRUjltV0F1YUpDTmJpVmFGY2kwWE5lOW9UZWJVOVk4Xzc2Y09MZUJsTUFRZUFRWjI1UdIBzgFBVV95cUxQWWJfWkUwc3BLdTlWcGJXaGhpUGQtQUs0dWlybzRHQjBqQTA1S1Izc25aWHhhNkpwT21aOHQ4SDgzc0tKN3k5em41c2g2RGdNUDRqLVhCeWY2b3BPcjZXQlNYY2M5VXZ6TjB1UzJXdmlzS1dsT09VbHlmTUQxSXhZTTRjVW9Rb0NTN2YydjV6YVRUaEZQTkFlTklOU3FDZFVFM0h1bVN0cWFRR19pWjVOQXdnZEJVaGpGUm9iazZCcm1WX0d5dWt4WEFSNGZfdw?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 28,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "两州起诉马斯克公司AI造假图",
+   "brief": "美国俄勒冈州和弗吉尼亚州的检察长分别起诉SpaceX等马斯克旗下公司，指其AI产品Grok防护太弱，生成了真人的色情图像，甚至涉及儿童。两州要求罚款，并要求禁止继续生成这类内容。",
+   "why": "AI造假图越来越难分辨，这类官司会影响各国怎么管AI。",
+   "cat": "tech",
+   "imp": 6,
+   "place": "波特兰，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 45.52,
+   "lng": -122.68,
+   "region": "americas",
+   "thread": "ai-race",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "CBS News",
+     "title": "Oregon, Virginia attorneys general sue Musk's SpaceX over Grok deepfakes",
+     "url": "https://www.cbsnews.com/video/oregon-virginia-attorneys-general-on-lawsuit-against-spacex-over-grok-deepfakes/",
+     "zh": false
+    },
+    {
+     "name": "The Hill",
+     "title": "Virginia, Oregon sue SpaceX over AI deepfake porn, child sexual abuse material",
+     "url": "https://thehill.com/regulation/court-battles/6237551-virginia-oregon-lawsuit-spacex-ai/",
+     "zh": false
+    },
+    {
+     "name": "Wired",
+     "title": "States Sue SpaceX Over Grok Deepfakes",
+     "url": "https://www.wired.com/story/states-sue-spacex-over-grok-deepfakes/",
+     "zh": false
+    },
+    {
+     "name": "CNBC",
+     "title": "SpaceX sued by Oregon and Virginia over AI deepfake porn, Grok safety claims",
+     "url": "https://www.cnbc.com/2026/11/23/oregon-virginia-spacex-grok-deepfake-lawsuits.html",
+     "zh": false
+    },
+    {
+     "name": "NDTV",
+     "title": "Child Sexual Abuse Images, Videos Made By Grok: 2 US States Sue SpaceX",
+     "url": "https://www.ndtv.com/world-news/child-sexual-abuse-images-videos-made-by-grok-2-us-states-sue-spacex-12366743#publisher=newsstand",
+     "zh": false
+    }
+   ],
+   "id": 29,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "美政府承认误驱逐公民到墨西哥",
+   "brief": "美国司法部在法庭上承认，特朗普政府把一名得克萨斯州的美国公民误当成无证移民，驱逐到了墨西哥，此人现在要求赔偿。同一时期，移民执法人员在西雅图机场登机口抓人，也引发很大争议。",
+   "why": "说明美国移民执法的尺度争议很大，会影响在美外国人和移民群体的处境。",
+   "cat": "society",
+   "imp": 6,
+   "place": "华盛顿，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 38.9,
+   "lng": -77.04,
+   "region": "americas",
+   "thread": null,
+   "is_china": false,
+   "n": 6,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "ICE机场执法行动引发官员政界强烈抗议",
+     "url": "https://news.acity.me/a/2026-11-22-ice-arrest-at-airport-prompts-outcry-from-officials-politicians/",
+     "zh": true
+    },
+    {
+     "name": "Guardian World",
+     "title": "Trump administration deported US citizen to Mexico, DoJ admits in court",
+     "url": "https://www.theguardian.com/us-news/2026/nov/23/trump-administration-deported-citizen-mexico",
+     "zh": false
+    },
+    {
+     "name": "NBC News",
+     "title": "ICE Officers Arrest 2 Passenger Boarding Flight, Sparking Outrage",
+     "url": "https://www.today.com/video/video-shows-distressing-ice-arrests-of-father-and-daughter-274005061831",
+     "zh": false
+    },
+    {
+     "name": "France 24",
+     "title": "'Out of control': ICE agents make arrests at Seattle airport in 'horrific' scene",
+     "url": "https://www.france24.com/en/video/20261123-out-of-control-ice-agents-make-arrests-at-seattle-airport-in-horrific-scene",
+     "zh": false
+    },
+    {
+     "name": "Arab News",
+     "title": "US immigration officers make arrests at Seattle airport in ‘distressing’ scene, delaying flight - Arab News",
+     "url": "https://news.google.com/rss/articles/CBMiywFBVV95cUxQR2x6eEVNT2RhX2FCVTZJOHM2blV1Z0tZSkRwdkxLNDVLN2RMREtRSmtTcS1LMGh6MjJ5eWZsMHF4bHJRX0x2LW9BVmM0TFlPVkJSOHBycFVuRlpRYVhLQjNKLUFXeUxPZWxuckNMNk5rdk5CUmVxYkJhY2Vwc2x5Zm1KWF9yRkdwWEpaV01PRWZfX0Q1eklORkgwNUNIU3dFR29xM2hJMEN3aTVMQUpRUzIyZ014aGJNNzFvaUNnOUNoODl4NXNGVElOTQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "South China Morning Post",
+     "title": "US detains Chinese Princeton student; space mining road map: 5 weekend reads - South China Morning Post",
+     "url": "https://news.google.com/rss/articles/CBMi1wFBVV95cUxNOW1ydFpreXBuM3RxMzJoc1BNODkxTkI1cS1lMmdNWGhvV0J0VkU5Y1pDRG8yV203MzJ3cUJRRnFWX0VyU0x5OWJYTWRoNHlkOFdUenhrdldFN2FfT2hFaVNFRm1lSWw4djdyMHZXb2g4U0xMbWNFaU1PQTlPZmdFTXFUeFBNY0FqMnlkamltelJrQ3JqMFhVYjZKaWdXcW54QTU4Zm5veFF3YUU4Smd0cDJra3V3ald0Mm9qVXAxNTA5LUU5UFNYeS1JQVJmOGc2Wm4xY3Z5TdIB1wFBVV95cUxPRTZCXzk5VXJ2bVVncDZJYkZ2dWxUanhWSjZiR1VIRW45d1Y4MzB4UVF5N3NWSmRmcVJhcGs2d2Z1SXktOWdSMDFYWVVZNUdUZlo4RGJaX2tRbHg4clIwVVduRTlvT0RtZ1ZkcDZ3bnRoNG1UWExPR3J2b3o2YnR6ZVNsS0xwQkFXQnQ3VmFVbXVLWnRMNXhsSm5FODF1c2RPb3hzN1lsQ3ZUSlRKSUF0Y3h6SnBrdzg3QnVabFZPenozWVJUem1wZENHQmcyQXRMbV9MVHNDcw?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 30,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "特朗普称中国或再买250架波音",
+   "brief": "特朗普说，中国可能会再向美国买250架波音飞机。不过在这次访问期间，中方并没有宣布新的波音订单，似乎把订单留着当谈判筹码。",
+   "why": "飞机订单是中美贸易谈判里的重要筹码，会影响航空业和两国关系。",
+   "cat": "economy",
+   "imp": 6,
+   "place": "华盛顿，美国",
+   "country": "美国",
+   "iso3": "USA",
+   "lat": 38.9,
+   "lng": -77.04,
+   "region": "americas",
+   "thread": null,
+   "is_china": true,
+   "n": 2,
+   "sources": [
+    {
+     "name": "Interfax RU",
+     "title": "Трамп допустил покупку Китаем у США еще 250 самолетов Boeing",
+     "url": "https://www.interfax.ru/world/1130880",
+     "zh": false
+    },
+    {
+     "name": "South China Morning Post",
+     "title": "‘Nothing came through’: China keeps Boeing orders in reserve during Trump trip - South China Morning Post",
+     "url": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxPUXphNGVfNXNoRFhuOGFqS2J2YXpXY3pkR0hSaXRKTlM3Q21tMDdZcF9EckJ1QzV5M3FlaFhVR24wUUpOMVdaVi1IRHR1MEFwaTB6UG8yZ0xhdnFUTFFDVGYwSlkyUGRwNjhseXpUTTY0YjZ5dUR5VXJ4UmJQWU9xWk9ucHlnamZETHVPSUhhcWxaVS1tb1FXUS0xclcxYlNQNFpWWktaZklXYUhjTkQ5cTQxVklMNnZKandYcjkta3NYVEdVMXVLMEx4aWFZNDhH?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 31,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "荷兰法院禁止比亚迪一款车在欧盟卖",
+   "brief": "荷兰法院裁定，比亚迪的大型SUV车型Ti7外观太像路虎卫士，禁止它在欧盟范围内销售。比亚迪表示要上诉，不过这款车明年1月还是能在英国上市。",
+   "why": "中国车企出海，光便宜不够，外观设计也可能被告；想进欧洲市场，得提前多算法律账。",
+   "cat": "economy",
+   "imp": 6,
+   "place": "海牙，荷兰",
+   "country": "荷兰",
+   "iso3": "NLD",
+   "lat": 52.08,
+   "lng": 4.31,
+   "region": "europe",
+   "thread": null,
+   "is_china": false,
+   "n": 3,
+   "sources": [
+    {
+     "name": "EuroNews",
+     "title": "Dutch court bans BYD model from EU over likeness to Land Rover's Defender",
+     "url": "https://www.euronews.com/2026/11/23/dutch-court-bans-byd-model-from-eu-over-likeness-to-land-rovers-defender",
+     "zh": false
+    },
+    {
+     "name": "Nikkei Asia",
+     "title": "Chinese automakers lead Japanese rivals in 39 markets, aided by EVs - Nikkei Asia",
+     "url": "https://news.google.com/rss/articles/CBMisAFBVV95cUxQaXhDYTQ5V0lqZU1VR0R3ZHUwTkZGV0xMY1hwZzFiU2pFZWZVblRZY0pNbWxwa2N1V1BLY2Q0akc3R3dyRnJUNlJ2Z2NxLU54M3JpSWdUSTBUSTJfWGJHbnU2VmlXeXhDQ2NxaXNoS0RTV1hXcENoc0Yxb0k3T1V1UTAzTUhQSGhud3V2RUZNNnBEUGdWMTl0NDJlczdmOUgyNkJBLTExS1FLNzBaVWRveQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "VnExpress",
+     "title": "BYD bị cấm bán xe ở châu Âu vì giống Land Rover Defender",
+     "url": "https://vnexpress.net/byd-bi-cam-ban-xe-o-chau-au-vi-giong-land-rover-defender-5147784.html",
+     "zh": false
+    }
+   ],
+   "id": 32,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "韩国换外长和情报首长",
+   "brief": "韩国总统改组内阁，提名了新的外交部长和情报部门负责人。此前韩美关系已经紧张了几个月，几天前金正恩与特朗普的会面也没能成行。",
+   "why": "韩国是美国在东北亚的关键盟友，换人可能改变它对美国和对朝鲜的态度，影响整个地区的局势。",
+   "cat": "politics",
+   "imp": 6,
+   "place": "首尔，韩国",
+   "country": "大韩民国",
+   "iso3": "KOR",
+   "lat": 37.57,
+   "lng": 126.98,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 2,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "韩美关系生变 韩国撤换外长和情报首长",
+     "url": "https://news.acity.me/a/2026-11-23-korea-replaces-foreign-minister-spy-chief-after-us-ties-sour/",
+     "zh": true
+    },
+    {
+     "name": "Reuters World",
+     "title": "South Korea president nominates new foreign minister, spy chief amid US worries - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMivAFBVV95cUxQU25qTWZidFNXLXNpRGRNajlHQlAxS0pFYzdMb2FYUnBYdlpEU1k3dE9aZG0wa282a1hwTWt4eTI2azNjdlpKLTNuRm9pSVR0RTl4SmZTMXFLVEFfdVN1Y3lLRF9uR0ZUdHU0SXlEU3FQNG5BOV8zeUpmUHphcTZ2Tk5iRklKOHZjYzlDRHpJNHZMOTYtY0Ziakg1Z0xFaDNReWdueVVwcTZuNXNvSWkyeEx6QUhLby1CdUpUMQ?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 33,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "韩国教育部长因AI作弊风波辞职",
+   "brief": "韩国高考接连曝出用AI作弊的担忧，当局临时加严安检措施又引来反弹，教育部长崔教镇因此辞职。他说自己没能准备充分，还说72岁的年纪跟不上AI这些问题。",
+   "why": "AI作弊正成为各国考试的新难题，韩国这次怎么管、管过头又怎么收场，别人都会拿来参考。",
+   "cat": "society",
+   "imp": 6,
+   "place": "首尔，韩国",
+   "country": "大韩民国",
+   "iso3": "KOR",
+   "lat": 37.57,
+   "lng": 126.98,
+   "region": "asia",
+   "thread": "ai-race",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "Guardian World",
+     "title": "South Korean minister quits after AI cheating scandal engulfs university exams",
+     "url": "https://www.theguardian.com/world/2026/nov/22/south-korea-education-minister-resigns-after-ai-cheating-scandal-engulfs-university-exams",
+     "zh": false
+    },
+    {
+     "name": "New York Times World",
+     "title": "South Korea’s Education Minister Resigns Over Anti-A.I. Cheating Rules",
+     "url": "https://www.nytimes.com/2026/11/22/world/asia/korea-csat-exam-ai-cheating.html",
+     "zh": false
+    },
+    {
+     "name": "EuroNews",
+     "title": "South Korea’s education minister resigns after backlash over AI exam cheating rules",
+     "url": "https://www.euronews.com/2026/11/23/south-koreas-education-minister-resigns-after-backlash-over-ai-exam-cheating-rules",
+     "zh": false
+    },
+    {
+     "name": "Financial Times",
+     "title": "South Korean minister says he is too old to tackle AI exam cheating",
+     "url": "https://www.ft.com/content/d97f37d0-588e-488c-b10e-035900367aa4?syn-25a6b1a6=1",
+     "zh": false
+    },
+    {
+     "name": "Reuters Asia",
+     "title": "South Korea's education minister quits over exam cheating chaos - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxNSHhGdTlDN3hOUVlXUHRLSlVmbWRGTWRQWWdQaDV0a0UyZFhjR0w1RDZtRmZMcHNvTWE1QWJhclVLaHBtVXBMVVo0cU1jemIyc2NzUmQtX2NHU0FRaklZcElORnoxYnBkVE53TEhFQkMydlpULWJFM2pVbHc2UXREal9ENG42SkFqZWg5dEM2eTZLaHVYVUg0b0gtOVpCcDNuLVhPU3cwZjdUTHdST3VHYzhmNjVCQmlI?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 34,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "印度向尼泊尔提供16亿美元援助",
+   "brief": "尼泊尔今年8月遭遇严重洪灾，印度宣布提供约16.2亿美元的救灾和重建资金。尼泊尔总理沙阿正在新德里访问，这是他上台后第一次出访。",
+   "why": "印度想借救灾拉紧与邻国尼泊尔的关系，在南亚多攒一些影响力。",
+   "cat": "disaster",
+   "imp": 6,
+   "place": "新德里，印度",
+   "country": "印度",
+   "iso3": "IND",
+   "lat": 28.61,
+   "lng": 77.21,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "NRK",
+     "title": "India tilbyr flomrammede Nepal 1,6 milliarder dollar i nødhjelp",
+     "url": "https://www.nrk.no/nyheter/india-tilbyr-flomrammede-nepal-1_6-milliarder-dollar-i-nodhjelp-1.18086939",
+     "zh": false
+    },
+    {
+     "name": "Aftenposten",
+     "title": "India med milliardbistand til Nepal etter flomkatastrofen",
+     "url": "https://www.aftenposten.no/verden/i/8Pm8Gr/india-med-milliardbistand-til-nepal-etter-flomkatastrofen?utm_medium=rss",
+     "zh": false
+    },
+    {
+     "name": "Al Jazeera",
+     "title": "India pledges $1.6bn in flood relief for Nepal as Balendra Shah visits Modi",
+     "url": "https://www.aljazeera.com/news/2026/11/23/india-pledges-1-6bn-in-flood-relief-for-nepal?traffic_source=rss",
+     "zh": false
+    },
+    {
+     "name": "Reuters Energy",
+     "title": "India announces $1.62 billion package to bolster ties with flood-hit Nepal - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMipgFBVV95cUxQSWpDakZzTzdkdDFwdmNHcHlTc0Q0SDBxWEN3Uk5ZcmZaZXJzdzV3RXNtZkUzZzk1RlJKVFdkNkp5aVI2cVNaeVBBMFRBcXZ5S00xVVRvN3JuNXJUcXpvaVdrTnZPRmVhTUhuNHNEdDZtQmF4bFEyRVB4NG93c19Ub3hsQnJZNUJURGZjcndld1ZTVGViQnFDaGFzeExYaGVxZkE0SXdR?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nikkei Asia",
+     "title": "India announces $1.6bn flood-recovery package for Nepal - Nikkei Asia",
+     "url": "https://news.google.com/rss/articles/CBMisAFBVV95cUxQbXdjY2tncU9BS2tRQ1A5cHdxeHlZd04zNnhmaEw1V2RPbnA4cFNSOFpUbUhOdkI4VVlmbWIyclVUWXMtZlFaUmw2aHVJUDZpR1VEVk12N1JwOGFFN2VCWEpDZzhVYURNVEVHNk1vTFpsTGV6LTBSU2hRamtqNGp1a3hyUkNRR3RldU5qZFVISUFMNFRlUjFrQWxjamZrelZDaHNxVVJTMkZKLWp6TmN3Tg?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 35,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "孟加拉格莱珉银行遭围攻",
+   "brief": "孟加拉国前总理哈西娜的支持者上街抗议并引发暴力，知名金融机构格莱珉银行被围，成了冲突焦点。现政府放话，哈西娜若从印度回国就逮捕她。",
+   "why": "这个南亚国家政局持续动荡，会拖累当地经济和普通人的日子。",
+   "cat": "conflict",
+   "imp": 6,
+   "place": "达卡，孟加拉国",
+   "country": "孟加拉国",
+   "iso3": "BGD",
+   "lat": 23.81,
+   "lng": 90.41,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 3,
+   "sources": [
+    {
+     "name": "Al Jazeera（中文）",
+     "title": "孟加拉格莱珉银行为何遭围攻?",
+     "url": "https://news.acity.me/a/why-is-bangladeshs-grameen-bank-under-attack/",
+     "zh": true
+    },
+    {
+     "name": "New York Times World",
+     "title": "Deadly Protests Erupt in Bangladesh Over Exiled Former Leader. What to Know.",
+     "url": "https://www.nytimes.com/2026/11/21/world/asia/bangladesh-protests-sheikh-hasina-what-to-know.html",
+     "zh": false
+    },
+    {
+     "name": "Reuters India",
+     "title": "Bangladesh vows to arrest Hasina if she returns from India - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiqAFBVV95cUxOR053eU5IYkFFMVVhR05fQnFubGh0TXVKTmh3VXZSeWVMRnBRdVhyYXZEclpsbkpYY3VvUTlUamhXaGN3ZGtFOGUzeFlGRDZiRm5pbi1NUjRsTDBVZGdtT25uRUJrNUUwMUpTdTFaMWdsSHA2VThqN1lkSHhFcHJ4TnFZZ0F4RDRkVTBoQTRtbXhYNlNmR3RLd3dFTVNsOUtHYnJldmxRaWQ?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 36,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "德国丹麦数百学校收到炸弹威胁",
+   "brief": "德国约900所学校、丹麦数百所学校和医院等机构收到炸弹威胁邮件，部分学校提前疏散。警方说目前看是虚惊一场，没有发现可信的危险。",
+   "why": "这类恐吓信正在欧洲多国同时出现，学校安全的压力越来越大。",
+   "cat": "society",
+   "imp": 6,
+   "place": "柏林，德国",
+   "country": "德国",
+   "iso3": "DEU",
+   "lat": 52.52,
+   "lng": 13.4,
+   "region": "europe",
+   "thread": "europe-politics",
+   "is_china": false,
+   "n": 8,
+   "sources": [
+    {
+     "name": "DW News",
+     "title": "German police respond to multiple school bomb threats",
+     "url": "https://www.dw.com/en/german-police-respond-to-multiple-school-bomb-threats/a-80018842?maca=en-rss-en-all-1573-xml-mrss",
+     "zh": false
+    },
+    {
+     "name": "Tagesschau",
+     "title": "Bombendrohungen an Hunderten Schulen bundesweit",
+     "url": "https://www.tagesschau.de/inland/gesellschaft/bombendrohungen-schulen-102.html",
+     "zh": false
+    },
+    {
+     "name": "ANSA",
+     "title": "'Allarmi bomba stamattina in centinaia di scuole in Germania e Danimarca'",
+     "url": "https://www.ansa.it/sito/notizie/mondo/2026/11/23/allarmi-bomba-stamattina-in-centinaia-di-scuole-in-germania-e-danimarca_f62f1019-227e-4c45-8954-e1f2d4f46b67.html",
+     "zh": false
+    },
+    {
+     "name": "NOS Nieuws",
+     "title": "Bommelding bij honderden Duitse scholen, ook meldingen in Denemarken",
+     "url": "https://nos.nl/l/2640696",
+     "zh": false
+    },
+    {
+     "name": "SVT Nyheter",
+     "title": "Bombhot mot flera skolor i Danmark och Tyskland",
+     "url": "https://www.svt.se/nyheter/utrikes/larm-om-bombhot-mot-flera-skolor-i-danmark",
+     "zh": false
+    },
+    {
+     "name": "NRK",
+     "title": "Bombetrusler ved skoler i Danmark og Tyskland",
+     "url": "https://www.nrk.no/nyheter/bombetrusler-ved-skoler-i-danmark-og-tyskland-1.18087024",
+     "zh": false
+    }
+   ],
+   "id": 37,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "比利时政府年底前谈不拢预算就散伙",
+   "brief": "比利时首相给联合政府定了新期限：年底前必须谈成削减开支的预算，否则政府就垮台。同一天全国大罢工，机场和公共交通停摆，数万人上街反对紧缩。",
+   "why": "比利时是欧盟总部所在国，政府一乱，欧盟的财政和防务议程也会跟着受影响。",
+   "cat": "politics",
+   "imp": 6,
+   "place": "布鲁塞尔，比利时",
+   "country": "比利时",
+   "iso3": "BEL",
+   "lat": 50.85,
+   "lng": 4.35,
+   "region": "europe",
+   "thread": "europe-politics",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "France 24",
+     "title": "Airports, public transport shut down amid national strike in Belgium",
+     "url": "https://www.france24.com/en/video/20261123-airports-public-transport-shut-down-amid-national-strike-in-belgium",
+     "zh": false
+    },
+    {
+     "name": "France 24",
+     "title": "Tens of thousands take to streets in Belgium in anti-austerity protests",
+     "url": "https://www.france24.com/en/video/20261123-tens-of-thousands-take-to-streets-in-belgium-in-anti-austerity-protests",
+     "zh": false
+    },
+    {
+     "name": "Handelsblatt",
+     "title": "Generalstreik: Gewerkschaften mobilisieren gegen Sparpolitik in Belgien",
+     "url": "https://www.handelsblatt.com/video/politik/generalstreik-gewerkschaften-mobilisieren-gegen-sparpolitik-in-belgien/100272144.html",
+     "zh": false
+    },
+    {
+     "name": "NOS Nieuws",
+     "title": "Premier België stelt deadline: vóór 2027 geen begroting is einde regering",
+     "url": "https://nos.nl/l/2640698",
+     "zh": false
+    },
+    {
+     "name": "Al Jazeera",
+     "title": "Anti-austerity strike spurs transport chaos across Belgium",
+     "url": "https://www.aljazeera.com/news/2026/11/23/anti-austerity-strike-spurs-transport-chaos-across-belgium?traffic_source=rss",
+     "zh": false
+    }
+   ],
+   "id": 38,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "西班牙大选民调称右翼将过半",
+   "brief": "西班牙11月29日举行大选，民调显示右翼的人民党联手极右翼Vox可能拿到过半席位。首相桑切斯所在的左翼选情吃紧，他还提议对超过1亿欧元的财富加税。",
+   "why": "西班牙是欧盟大国，右翼若上台，欧洲在移民、气候和援助乌克兰上的态度可能生变。",
+   "cat": "politics",
+   "imp": 6,
+   "place": "马德里，西班牙",
+   "country": "西班牙",
+   "iso3": "ESP",
+   "lat": 40.42,
+   "lng": -3.7,
+   "region": "europe",
+   "thread": "europe-politics",
+   "is_china": false,
+   "n": 5,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "桑切斯提议对西班牙超1亿欧元财富征税",
+     "url": "https://news.acity.me/a/2026-11-23-sanchez-proposes-tax-on-fortunes-above-100-million-in-spain/",
+     "zh": true
+    },
+    {
+     "name": "Bloomberg（中文）",
+     "title": "西班牙拟延长银行暴利税 大选前出台",
+     "url": "https://news.acity.me/a/2026-11-22-spain-to-extend-windfall-tax-on-banks-ahead-of-nov-29-election/",
+     "zh": true
+    },
+    {
+     "name": "Infobae Americas",
+     "title": "Cómo saber dónde tengo que ir a votar el 29-N: la opción sin certificado digital ni cl@ve",
+     "url": "https://www.infobae.com/espana/2026/11/23/como-saber-donde-tengo-que-ir-a-votar-el-29-n-la-opcion-sin-certificado-digital-ni-clve/",
+     "zh": false
+    },
+    {
+     "name": "Infobae Americas",
+     "title": "Última hora de las elecciones generales del 29-N, en directo | Los sondeos que desmienten al CIS dan una holgada mayoría absoluta a PP y Vox y un batacazo del Frente Amplio",
+     "url": "https://www.infobae.com/espana/2026/11/23/elecciones-generales-29-n-en-directo-ultima-hora-del-debate-a-ocho-en-rtve-la-campana-electoral-los-sondeos-definitivos/",
+     "zh": false
+    },
+    {
+     "name": "Reuters India",
+     "title": "Spain's right set to win majority despite Socialist gains, polls show - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiqgFBVV95cUxOemd4Tmk5Z2lPeWFoMHVxZ0RDNXVScWU4ZExQOGhoX0o0Rk9UdmRReHJiSzVld2pNVGpVSHF6cFVlWTU5bmpsX0pRN0dRejZiNmE0U2ZYS0tqel9mMDJReFlkMVNjamNnVE5YVUFwdWtUU1NGZWNUV3F4bF8wWUs3UHhzcllycEJhUVlZTFItZzlZV0c3ckl5Vm1xMVZVamtiUHZtZjZvSkhlZw?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 39,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "加纳将投2亿美元建核电站",
+   "brief": "加纳计划从2027年起投入约2亿美元，为建核电站做前期准备。核电站花钱多、周期长，这是加纳走向核电的第一步。",
+   "why": "越来越多国家开始搞核电，全球能源格局和核电技术出口市场都会受影响。",
+   "cat": "economy",
+   "imp": 6,
+   "place": "阿克拉，加纳",
+   "country": "加纳",
+   "iso3": "GHA",
+   "lat": 5.6,
+   "lng": -0.19,
+   "region": "africa",
+   "thread": "climate-energy",
+   "is_china": false,
+   "n": 6,
+   "sources": [
+    {
+     "name": "Nuclear Energy",
+     "title": "NASA Seeks Partners to Design First Nuclear Reactor for the Moon - NASA (.gov)",
+     "url": "https://news.google.com/rss/articles/CBMipwFBVV95cUxNZlBiaF8wc3IxMUFSd2drWUIxS2pyQUR2bWc1RVl4Mzg1M2FJN1ZSdlJyMzJ1Y1ZPVVpHcDFCS083ME4zLUpCUW1kb2tNYnZudXFHSmN4a28yU2ZkUVpYbzFWbzViSWVDUnFjVXdXbURsUmpxZW14SWN2dTRCS1RWV01lYm8tdzBLcGVQUnN5bUNLZGpseUkxMjItd2U1bVFoeUkxRmhXVQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nuclear Energy",
+     "title": "IEA’s World Energy Outlook 2026 looks at nuclear power’s future amid global turmoil - American Nuclear Society",
+     "url": "https://news.google.com/rss/articles/CBMivAFBVV95cUxQc1BNMG40d2dSQjNRaWU3bmsxUkhINllxUDVPQW1NTlVxTHRvU3h2c3ZDcmh5aXBFS1AzY0tpTWhyaGlydTIyR2pSLXVub1lOeThqWjVsSWVFMXR6WFhlMTlkS0hFOU5TRkhFZ052SVdRbjVwc3hPb1laUGNPUmZwYUlnbVFGbmR4R2N0MnowdGNZM3UxbWZ0NmdLM3NTWE1oM1ZZbTZyNHlab040RVA4WXhNdllGUlQ1MlM0VA?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nuclear Energy",
+     "title": "Iraqi Atomic Energy Commission outlines 10-year roadmap for peaceful nuclear reactor - IraqiNews",
+     "url": "https://news.google.com/rss/articles/CBMiuAFBVV95cUxQUmM3ZGpQWDl5MnREWmpuZnJJS0dDdGVGNnVIdzUzTVI3MFFrZERCZGN1V3pmRHBmWW03akNDQ0FmVEhvU2J2Mzk2WlBlbjZyMUJDREIxcGY4elJjX056SUxOUUFDVWhyb1JDdFRjOGgxUWw4ZUNDWHdlSnpkSWltVEMyWWxTYlZ1bWVENzVxOWRYWlZwbnF0RkliVHNteGxUaEw2ZVBQeG40bWRRTUF4ajE1RkQxN1Bw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nuclear Energy",
+     "title": "Nuclear power in the energy capital: How Texas is working to bring advanced reactors online - The Business Journals",
+     "url": "https://news.google.com/rss/articles/CBMiowFBVV95cUxOS3NmUm9vLWZQc3lvRG5vSGFSbXdJemx4aGZoV1VlNXFENTllNDJ4OGdhVGUwOG1RaW9uT044akZqa2V2M0JwU1kwR0tGUldaa0c1Tk9GeHEyS3F5SkozaGsyZm1xY2VFTUM0TWhGdktsLTdMR2ZwWlg3YktKc3RhdnRUdWl0Q1VCeUNNaWVrSlJ3NDVWSW1ySDd4TzJXeWFFSEU4?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nuclear Energy",
+     "title": "Ghana to invest $200 million in nuclear power plant preparations from 2027 - Businessfront",
+     "url": "https://news.google.com/rss/articles/CBMiiwFBVV95cUxPTWxwb1VnRUdPY2RFRUdlalZhSXp6WWdoTXBCdS1mVGFCVWdpYW84a291UWFxWmFUZHNuYlR5NDNlYkpzWVNVMl9sR3d0MVg1WlB4R0V6Z0NXck1mblNONG9QN0EtWjg5WUt0X3JJZVl1T2J4RVZpWGMyN3NIX3VjU01lMnZ5NDVKWC04?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nuclear Energy",
+     "title": "Decision Regarding Paks Nuclear Power Station Expected by Year-End - Hungary Today",
+     "url": "https://news.google.com/rss/articles/CBMilgFBVV95cUxOZVRtRHRDN1A4UHBNM0FMM3V0LVZoc1lMdEhoOGJXMlVQLUxrZkNWTnVrVi14MnlMbkROdERzUWI5ZmFaakNDSFZ2a1RtTHZPZm5PUzA2eURObGQyUVllVlFZVFQwM0s4Y05TSHhFdmFwM2wzMnltSk9QR1hYbVdnazZEcjFoWXhzWWxEQmRtYS03cTNCMFE?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 40,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "刚果（金）再禁钴出口保价格",
+   "brief": "刚果（金）是全球最大的钴生产国。因为钴价下跌、供应过剩，它再次暂停钴出口，总统还要直接掌管矿业稽查部门。钴是电动车电池的关键原料。",
+   "why": "钴价一变动，手机和电动车电池的成本跟着变；中国是钴的大买家，影响更直接。",
+   "cat": "economy",
+   "imp": 6,
+   "place": "金沙萨，刚果民主共和国",
+   "country": "刚果民主共和国",
+   "iso3": "COD",
+   "lat": -4.44,
+   "lng": 15.27,
+   "region": "africa",
+   "thread": "climate-energy",
+   "is_china": false,
+   "n": 4,
+   "sources": [
+    {
+     "name": "Reuters World",
+     "title": "Congo halts cobalt exports again to tackle oversupply, support prices, industry regulator says - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxOWjhmU2RxdS1CQXQ5ZnZkQTZXczg4THYzbDNLRlJFWHZTQy1yblF2Z3ZNb0ZzdWtCVW1TeW1TMlVtVVdvNHVNeFpzSklBMXpjTDk5LWZGNE5pSlB0aHV0R2dvVGRKanJtSU5fNWxXeUNNRVV0bVdMc21ESmkxMGY5TzdscVpicGxGN3AyR0E1RlVhOE9jOGVVcFRnejBrT1JGb05GTUVjUGpQc0ZadDk5RTM0VzR1WTV4QlUxZmRqSjA?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Mining & Resources",
+     "title": "Top Cobalt Producer Congo Will Ban Exports Again as Prices Slide - Bloomberg.com",
+     "url": "https://news.google.com/rss/articles/CBMitgFBVV95cUxPSUhQSnRtSTVYN2lSZTd6MjJBeWZKSEp3U3YxTUhVVWJ2dExPeE92UGVWaVhSeEszT0NJQTlsVy1WRUV5Z2Eza3pGNEZGeDE0cWpScjRmNk5qSVRqOERjeGQxYXBSZmFJZ2NvQmlNNVNJTDlKaWVGYU16LVlRSkJKVXVXb0pGODRJRkdXNGE0LVlCLU4tNlc5OWpzLWsyZTFiak50bnVQTHRBUXZsM0VUc2hRWGw5dw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Mining & Resources",
+     "title": "DR Congo reimposes cobalt export ban to shore up prices - Financial Times",
+     "url": "https://news.google.com/rss/articles/CBMihAFBVV95cUxPdDlUMkllU3dBRlJvSFNmSE1hSzZfRE9qYlM3Um0zZnE0cW4yUDlEa09MUjM4bHNhdUNWRVc4TnRvWnZSWDJkd1lTcU5KdmI1ek85MzdLcGNhampzNlhBdXFrVGJSSHpkSERiQTNPZnZLVXdFcmRic1ZIaHNLWVNfeDByNlI?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Mining & Resources",
+     "title": "DR Congo’s president to take control of mining inspectorate - Semafor",
+     "url": "https://news.google.com/rss/articles/CBMirAFBVV95cUxNNE5JVjhMNjNjUFQzeTN6SXF0Yk9pZ3o3ZmFZa1FacXFhek1VN3BhREVia21mZUJWRTJ3T1haemZFMVd1V1l2TzVGR18telFCQ296OXJoalAtZzRHLXl4dnZWRTV4Y1puNEE4YVVxTHd2NUtZdFJtOF8wWTNqSHVVSHRaNnlQZy0wLUZja0V5VXExdTRzSGlBVzkzN1ZHUHN3N0V4UzZ5R2xwUHVB?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 41,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "战火打乱刚果（金）埃博拉防控",
+   "brief": "世卫组织负责人说，刚果（金）埃博拉疫区附近的战斗让防控工作很难开展。防控受阻，病毒传播就更难控制住。",
+   "why": "疫情如果控制不住，周边国家和往来人员都会面临输入风险。",
+   "cat": "science",
+   "imp": 6,
+   "place": "刚果（金）东部，刚果民主共和国",
+   "country": "刚果民主共和国",
+   "iso3": "COD",
+   "lat": -1.68,
+   "lng": 29.23,
+   "region": "africa",
+   "thread": "africa-security",
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Reuters World",
+     "title": "WHO chief says fighting near Congo Ebola outbreak area disrupts response efforts - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMi5wFBVV95cUxOVnZjcE50YXJiLWxXZE5OQldXSndtUVlUbnNJckNPY1lQM1ZpdlExMlNJX08zNFJQbnFYd3FKT3ZZbzBqY2s4a3c0RVg0M2dELVZrLUx5R0tobENIQWk2QUdNZG9YRl95STZFUlVOVTlVcThuRG90VndEZEZhaE5jbTRVYkN1SUxoYmlteUhlempZSVNGRjJNWjhZdXlSNzMtM1Q3VExpZmFqZHJKbVdjT3lpekdsb0dXQXg0NHdsUkZwdlNzQW9CaGVhblM2b0VHSWRZTGlFVUJBSnd3LXA2SXJoUlVmV1E?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 42,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "尼日利亚政客遇袭四人死亡",
+   "brief": "尼日利亚德尔塔州，政界人士奥莫-阿格贝的车队疑似遭暗杀袭击，他本人脱险，四人死亡。有目击者说，袭击者喊着他的名字。",
+   "why": "尼日利亚是非洲人口第一大国，治安恶化会牵扯当地中国人和中资项目的安全。",
+   "cat": "conflict",
+   "imp": 6,
+   "place": "德尔塔州，尼日利亚",
+   "country": "尼日利亚",
+   "iso3": "NGA",
+   "lat": 5.7,
+   "lng": 5.9,
+   "region": "africa",
+   "thread": "africa-security",
+   "is_china": false,
+   "n": 8,
+   "sources": [
+    {
+     "name": "Africa News",
+     "title": "Dozens killed in weekend attacks in Nigeria's Niger state, residents say - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMiswFBVV95cUxObXRFZnVnX3cybUp2cXhyN0dTY09vOFo1RTVnQ3hVOVFJeG9IbHd3Slh2NUhfNm55NlFXeWRPM2E5aFB4ci1RTVhpbGRtNldGUF9XdjJoemFSUjB2ZWlmSXhEQ3NJRHh3ZE1wNURTRGZvTE1aMTRBRmZMQ1g5X1YweVdUdXVmbVBNN1VjMFVWaVJpdjlzdEI2R3dXdTByckxkZDBtd0dFcXl2djZKYnhiOENjVQ?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Sahel Crisis",
+     "title": "Niger State killings: 35 dead in reprisals, security report - DNE Africa",
+     "url": "https://news.google.com/rss/articles/CBMiZkFVX3lxTE5VamdlbUVFVlQ4My1DcHFsRTZkSjBaNnJMS1V6NkhBUHoya0swM25vOTcxQkd6cWVLTnVNbjdPM0lDOXpIMXV1T2lSYm5zVnJmSDZaSGU2MEc3MkRiQlQ0dFppZWQwdw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Vanguard Nigeria",
+     "title": "Bayelsa boat mishap death toll rises to 32, AIG visits scene",
+     "url": "https://www.vanguardngr.com/2026/11/bayelsa-boat-mishap-death-toll-rises-to-32-aig-visits-scene/",
+     "zh": false
+    },
+    {
+     "name": "Vanguard Nigeria",
+     "title": "Four die as Omo-Agege survives alleged assassination attempt in Delta",
+     "url": "https://www.vanguardngr.com/2026/11/four-killed-as-omo-agege-survives-alleged-assassination-attempt-in-delta/",
+     "zh": false
+    },
+    {
+     "name": "Vanguard Nigeria",
+     "title": "Bayelsa deploys crane to lift wreckage of capsized boat",
+     "url": "https://www.vanguardngr.com/2026/11/bayelsa-deploys-crane-to-lift-wreckage-of-capsized-boat/",
+     "zh": false
+    },
+    {
+     "name": "Channels TV",
+     "title": "Military Air Strikes Kill 37 Terrorists In North-East",
+     "url": "https://www.channelstv.com/2026/11/23/military-air-strikes-kill-37-terrorists-in-north-east/",
+     "zh": false
+    }
+   ],
+   "id": 43,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "澳一州立法放行煤矿扩建",
+   "brief": "澳大利亚新南威尔士州通过法律，允许扩建一座大型煤矿。而该国最高法院上个月已裁定这次增产审批无效，州政府等于用立法绕开了法院判决。",
+   "why": "煤炭出口和减排承诺之间的矛盾，会影响全球煤价和应对气候变化的进展。",
+   "cat": "politics",
+   "imp": 6,
+   "place": "悉尼，澳大利亚",
+   "country": "澳大利亚",
+   "iso3": "AUS",
+   "lat": -33.87,
+   "lng": 151.21,
+   "region": "oceania",
+   "thread": "climate-energy",
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "澳大利亚一州无视法院裁决 批准煤矿扩建",
+     "url": "https://news.acity.me/a/2026-11-22-australian-state-clears-coal-mine-expansion-despite-court-ruling/",
+     "zh": true
+    }
+   ],
+   "id": 44,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "经济学家称澳衰退风险上升",
+   "brief": "澳大利亚央行今年已五次加息，经济显出疲态。AMP首席经济学家奥利弗说，澳大利亚陷入衰退的风险“高企且不断上升”。",
+   "why": "澳大利亚是中国重要贸易伙伴，它经济走弱会影响铁矿石、煤炭等大宗商品的需求。",
+   "cat": "economy",
+   "imp": 5,
+   "place": "悉尼，澳大利亚",
+   "country": "澳大利亚",
+   "iso3": "AUS",
+   "lat": -33.87,
+   "lng": 151.21,
+   "region": "oceania",
+   "thread": null,
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "安保资本奥利弗：澳大利亚衰退风险“高企且不断上升”",
+     "url": "https://news.acity.me/a/2026-11-23-australia-recession-risk-is-high-and-rising-amp-s-oliver-says/",
+     "zh": true
+    }
+   ],
+   "id": 45,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "澳情报官警告数据中心和AI风险",
+   "brief": "澳大利亚情报部门负责人接受采访时说，数据中心和人工智能可能让澳大利亚更容易被外国干预，被“恶意国家行为体”盯上。",
+   "why": "各国越来越把AI和数据设施当安全问题看，这会影响AI相关的投资和技术合作。",
+   "cat": "tech",
+   "imp": 5,
+   "place": "堪培拉，澳大利亚",
+   "country": "澳大利亚",
+   "iso3": "AUS",
+   "lat": -35.28,
+   "lng": 149.13,
+   "region": "oceania",
+   "thread": "ai-race",
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "澳大利亚情报首长警告数据中心与AI风险",
+     "url": "https://news.acity.me/a/2026-11-22-australia-spy-chief-warns-of-data-center-ai-risks-age-reports/",
+     "zh": true
+    }
+   ],
+   "id": 46,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "泰议员冒犯君主罪减为三年",
+   "brief": "泰国上诉法院把反对党议员鲁差诺的刑期减半，最终判3年。她因冒犯君主罪被定罪。泰国这条法律量刑很重，一直有争议。",
+   "why": "泰国是热门旅游和投资目的地，这类案件和争议会影响当地的政治气氛。",
+   "cat": "politics",
+   "imp": 5,
+   "place": "曼谷，泰国",
+   "country": "泰国",
+   "iso3": "THA",
+   "lat": 13.76,
+   "lng": 100.5,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 3,
+   "sources": [
+    {
+     "name": "Reuters World",
+     "title": "Thai appeal court halves jail term of lawmaker convicted of royal insult - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMivgFBVV95cUxOMTBOQlNMN0xxcS1ybi1KTFk2Q2tlOFpDZGR6X3M1MzRXYnd4anpJVTZ0NEdLenZrbEJkYTRkZm00R2I4SC1tSDdoZ3Z3MGpqWVZqWVF3cHZydmZNQ2lwYTVpV3RvSDJkWG51VUZ2dmZ2VWR2RmR3dnQ4d0VROUxwY1BneU44MTdqTzBQMDhoNG1nYkRWNVcyNEthSDF4ZDV4ZDdHTUZTTTdKQUxVaFB2TGpDTU5rV1Nvd3UxMzd3?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Nikkei Asia",
+     "title": "Thai court halves jail term of lawmaker convicted of royal insult - Nikkei Asia",
+     "url": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxNamNRWEwweVNTVmxMZGRKWmxkOEhkQmF4RkpyaEdoMzVKS3pvaDd3bUFiNlBlUDU2ZWgtcHc4NFRRMHRoMTBuWV9MVUFoUU9aYnRheUlIWnI4anhPZXpCUU9obmNnN2ZEU2RoQkI2RTFhMjJNZG44eGdVWFhuTlM0TjhrT3pGUE9RVnVFVUhMaWp2cm5rcEtJRzh4aHUwM2VmWmxaT3FkRGhmbVU?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Bangkok Post",
+     "title": "Opposition MP Rukchanok's sentence reduced, 3 years for lese majeste - Bangkok Post",
+     "url": "https://news.google.com/rss/articles/CBMivAFBVV95cUxNN0JwVVduejBKa2p4ZFdGWFJ0ejllcWhCTEhqaThucVpYejB2NDc3U1M5UkRwbHBnTWRrUUFVSk5Fa0hkc3Riak5pQ2lBOG1ueHc0Z1pmZGNCSzdXcEltYUV4dVd2OEFQclk4R1JEMXJ2OVhpUF9UelBtVG40NmRvU1Zjd2Zib3RiSU53QnhvZUhHaGI3bE9zS3JFQS1RZlNOLUZqeF9JS1BJSjd1cWw2di1LOW05ZDNXQ0g4NQ?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 47,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "越南高铁选定法韩承包商",
+   "brief": "越南选了一个联合体，由8家法国、韩国和越南公司组成，负责南北高铁的勘测、可行性研究和设计，合同金额约3.97亿美元。这是越南的重点基建工程，现在只是做前期设计，还没到真正动工。",
+   "why": "越南基础设施越修越好，区域内的货运和生意往来也会跟着变。",
+   "cat": "economy",
+   "imp": 5,
+   "place": "河内，越南",
+   "country": "越南",
+   "iso3": "VNM",
+   "lat": 21.03,
+   "lng": 105.85,
+   "region": "asia",
+   "thread": null,
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "越南高铁大单花落法韩联合体",
+     "url": "https://news.acity.me/a/2026-11-23-vietnam-picks-french-korean-consortium-for-high-speed-rail-deal/",
+     "zh": true
+    }
+   ],
+   "id": 48,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "泰国要禁稀土采矿化学品出口",
+   "brief": "泰国北部几条大河检出砷等有毒物质超标，泰国认为跟邻国缅甸的稀土开采有关，打算禁止出口和转运这类采矿化学品。泰国还准备跟中国、缅甸一起治理污染。",
+   "why": "上游采矿、下游喝水，跨境河流被污染，周边国家谁也躲不开。",
+   "cat": "society",
+   "imp": 5,
+   "place": "曼谷，泰国",
+   "country": "泰国",
+   "iso3": "THA",
+   "lat": 13.76,
+   "lng": 100.5,
+   "region": "asia",
+   "thread": "climate-energy",
+   "is_china": true,
+   "n": 4,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "泰国拟禁化学品出口以治理污染",
+     "url": "https://news.acity.me/a/2026-11-22-thailand-plans-to-ban-exports-of-chemicals-as-it-tackles-pollution/",
+     "zh": true
+    },
+    {
+     "name": "Reuters Energy",
+     "title": "Thailand plans to block exports of chemicals used in Myanmar rare earth mining - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxNb1lZVWE5R0ZWWm8zemV1M1lTemZUTXhoVzFINzVZeGN2LVpCLWcxbWJ1YkNwMDVtQy1QcTdFRVp1RDA2SHhNc1FLZ0F0N0JuREl3ZnNya3Ric2VkMkVxU0c5YWxaZGI3ZE1zR2lWWEVpUDJHdmdyN1NfWWxFWnVuQXBNX0tKelF5NHJqU3V4WWhCUEYyVlVjQVhXMzFSaGtkM2RyRWQ1cjJrOW5ucHlZZ2NFem9OTkRUZUhST2VRcG1hMy1ETFBnb2VFeWtZcVgw?oc=5",
+     "zh": false
+    },
+    {
+     "name": "Mining & Resources",
+     "title": "Vietnam firm breaks ground on rare earth materials plant - Reuters",
+     "url": "https://news.google.com/rss/articles/CBMirgFBVV95cUxNeDZwQ1RpRl9DNzJaVWhhRV9aQjBWVXhBZmZxVUw0OGo0cXpXQzlYckxMSmx5WXJkMlBoMnl6bEJpd2VBbFpURlY1NVA5bC1kYmpzMHd3akdUWS1hVHhSN2xOQmlrcjh0TklTMmVkNnZwbWd1MlhwODVvTDZ3cjdEdTNCVVh0LVhSdHUzRkp5SktDdmRXVFZFTTNCYnBJRVVLeUpmbGEwMHcxdG44ZlE?oc=5",
+     "zh": false
+    },
+    {
+     "name": "The Diplomat",
+     "title": "Thailand to Ban Export of Mining Chemicals Believed Responsible For Crossborder River Contamination",
+     "url": "https://thediplomat.com/2026/11/thailand-to-ban-export-of-mining-chemicals-believed-responsible-for-crossborder-river-contamination/",
+     "zh": false
+    }
+   ],
+   "id": 49,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "加拿大要建新西海岸输油管",
+   "brief": "加拿大联邦政府和阿尔伯塔省宣布，要新建一条通到西海岸的输油管道，让石油能更多卖到海外。目前只公布了计划，具体线路和开工时间还没说。",
+   "why": "加拿大石油出口增加，会影响国际能源市场的供应和价格。",
+   "cat": "economy",
+   "imp": 5,
+   "place": "埃德蒙顿，加拿大",
+   "country": "加拿大",
+   "iso3": "CAN",
+   "lat": 53.55,
+   "lng": -113.49,
+   "region": "americas",
+   "thread": "climate-energy",
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Oil & Gas",
+     "title": "Canada, Alberta Announce New West Coast Oil Pipeline to Boost Exports - EnergyNow.com",
+     "url": "https://news.google.com/rss/articles/CBMioAFBVV95cUxQOHhycXFMMlV6czZ6UUdkWnlSTWs0cEU1cGNTSGptTlRwT0cyNDduaU1iM0ZnMjM4eEVXa3JOa2E5RENNbkU1MUxzam5EOVJva2N5WEt3VDVzSnZsd0Jkb056Ui01QTVSZVhPaFZ3X1ZpSDdxcGNTSDExSFM4aDloYXJtbUFBOUlnR01KaXlmcXhpYm80ZkxpR0YzQjY4SlpK?oc=5",
+     "zh": false
+    }
+   ],
+   "id": 50,
+   "first_seen": "2026-11-23T18:22:44Z"
+  },
+  {
+   "title": "强风暴袭击巴西南部农业区",
+   "brief": "上周五，一场强风暴袭击了巴西南部的南里奥格兰德州，摧毁了一座小镇。当地还担心持续降雨和大风会给这个重要农业产区带来更大损失。",
+   "why": "巴西是粮食出口大国，农田受灾可能推高国际粮价。",
+   "cat": "disaster",
+   "imp": 5,
+   "place": "阿雷格里港，巴西",
+   "country": "巴西",
+   "iso3": "BRA",
+   "lat": -30.03,
+   "lng": -51.23,
+   "region": "americas",
+   "thread": null,
+   "is_china": false,
+   "n": 1,
+   "sources": [
+    {
+     "name": "Bloomberg（中文）",
+     "title": "风暴重创巴西小镇 农作物与生命安全受威胁",
+     "url": "https://news.acity.me/a/2026-11-22-storm-devastates-rural-brazilian-town-in-threat-to-crops-lives/",
+     "zh": true
+    }
+   ],
+   "id": 51,
+   "first_seen": "2026-11-23T18:22:44Z"
+  }
+ ],
+ "links": [
+  {
+   "a": 0,
+   "b": 19,
+   "reason": "都围绕是否对伊朗动手",
+   "kind": "same_thread"
+  },
+  {
+   "a": 0,
+   "b": 20,
+   "reason": "伊朗与胡塞同属中东对抗线",
+   "kind": "same_thread"
+  },
+  {
+   "a": 0,
+   "b": 21,
+   "reason": "封锁伊朗牵动油市预期",
+   "kind": "market"
+  },
+  {
+   "a": 19,
+   "b": 18,
+   "reason": "以色列政局与西岸冲突相连",
+   "kind": "same_thread"
+  },
+  {
+   "a": 12,
+   "b": 18,
+   "reason": "加沙与西岸同属巴以冲突",
+   "kind": "same_thread"
+  },
+  {
+   "a": 20,
+   "b": 21,
+   "reason": "炼油厂遇袭影响油价",
+   "kind": "market"
+  },
+  {
+   "a": 3,
+   "b": 5,
+   "reason": "俄乌战场战果与伤亡同线",
+   "kind": "same_thread"
+  },
+  {
+   "a": 8,
+   "b": 9,
+   "reason": "俄袭乌促使欧盟加码制裁",
+   "kind": "cause"
+  },
+  {
+   "a": 8,
+   "b": 4,
+   "reason": "俄乌战火外溢波兰",
+   "kind": "same_thread"
+  },
+  {
+   "a": 4,
+   "b": 10,
+   "reason": "北约应对俄安全威胁",
+   "kind": "same_thread"
+  },
+  {
+   "a": 9,
+   "b": 10,
+   "reason": "欧盟北约同步对俄施压",
+   "kind": "same_thread"
+  },
+  {
+   "a": 1,
+   "b": 7,
+   "reason": "AI板块情绪大起大落",
+   "kind": "market"
+  },
+  {
+   "a": 1,
+   "b": 24,
+   "reason": "英伟达芯片成出口管制焦点",
+   "kind": "same_thread"
+  },
+  {
+   "a": 7,
+   "b": 24,
+   "reason": "芯片管制冲击市场情绪",
+   "kind": "same_thread"
+  },
+  {
+   "a": 16,
+   "b": 29,
+   "reason": "AI安全风险催生防护需求",
+   "kind": "same_thread"
+  },
+  {
+   "a": 16,
+   "b": 46,
+   "reason": "AI带来网络与干预风险",
+   "kind": "same_thread"
+  },
+  {
+   "a": 29,
+   "b": 46,
+   "reason": "AI滥用引发监管担忧",
+   "kind": "same_thread"
+  },
+  {
+   "a": 22,
+   "b": 46,
+   "reason": "AI化基础设施风险上升",
+   "kind": "same_thread"
+  },
+  {
+   "a": 33,
+   "b": 34,
+   "reason": "韩国政府人事接连震荡",
+   "kind": "same_thread"
+  },
+  {
+   "a": 6,
+   "b": 31,
+   "reason": "中美元首会晤谈订单",
+   "kind": "same_thread"
+  },
+  {
+   "a": 11,
+   "b": 30,
+   "reason": "美国政治与移民争议",
+   "kind": "same_thread"
+  },
+  {
+   "a": 2,
+   "b": 44,
+   "reason": "化石燃料分歧影响气候行动",
+   "kind": "same_thread"
+  },
+  {
+   "a": 2,
+   "b": 50,
+   "reason": "气候议程与油气扩张冲突",
+   "kind": "same_thread"
+  },
+  {
+   "a": 21,
+   "b": 50,
+   "reason": "新增供应预期压低油价",
+   "kind": "market"
+  },
+  {
+   "a": 44,
+   "b": 45,
+   "reason": "矿业扩张与澳经济压力",
+   "kind": "same_thread"
+  },
+  {
+   "a": 37,
+   "b": 38,
+   "reason": "欧洲安全与社会动荡",
+   "kind": "same_thread"
+  },
+  {
+   "a": 38,
+   "b": 39,
+   "reason": "欧洲财政与选举压力",
+   "kind": "same_thread"
+  },
+  {
+   "a": 13,
+   "b": 26,
+   "reason": "非洲多国武装袭击",
+   "kind": "same_thread"
+  },
+  {
+   "a": 26,
+   "b": 43,
+   "reason": "西非政治暴力蔓延",
+   "kind": "same_thread"
+  },
+  {
+   "a": 35,
+   "b": 36,
+   "reason": "印度与邻国关系互动",
+   "kind": "same_thread"
+  },
+  {
+   "a": 47,
+   "b": 49,
+   "reason": "泰国政治与环境政策",
+   "kind": "same_thread"
+  },
+  {
+   "a": 32,
+   "b": 24,
+   "reason": "中国科技产品遇贸易壁垒",
+   "kind": "same_thread"
+  },
+  {
+   "a": 3,
+   "b": 21,
+   "reason": "利比亚局势牵动石油供应",
+   "kind": "market"
+  }
+ ],
+ "threads": [
+  {
+   "id": "russia-ukraine",
+   "name": "俄乌与北约",
+   "note": "俄袭基辅、导弹落入波兰，欧盟推新制裁，北约警告俄罗斯。",
+   "story_ids": [
+    3,
+    4,
+    5,
+    8,
+    9,
+    10
+   ],
+   "history": []
+  },
+  {
+   "id": "us-iran",
+   "name": "美伊与中东",
+   "note": "美国封锁伊朗，以色列组阁卡在对伊动武，西岸与加沙冲突未停。",
+   "story_ids": [
+    0,
+    12,
+    18,
+    19,
+    20
+   ],
+   "history": []
+  },
+  {
+   "id": "ai-race",
+   "name": "AI竞赛风险",
+   "note": "英伟达换帅与AI股抛售同现，芯片走私、AI安全和教育争议升温。",
+   "story_ids": [
+    1,
+    7,
+    16,
+    22,
+    24,
+    28,
+    29,
+    34,
+    46
+   ],
+   "history": []
+  },
+  {
+   "id": "climate-energy",
+   "name": "气候与能源",
+   "note": "COP31谈崩，澳煤矿与加拿大油管逆势扩张，关键矿产和油价受牵动。",
+   "story_ids": [
+    2,
+    21,
+    40,
+    41,
+    44,
+    49,
+    50
+   ],
+   "history": []
+  },
+  {
+   "id": "europe-politics",
+   "name": "欧洲政坛",
+   "note": "比利时预算危机与全国罢工，西班牙大选右翼看涨，德丹学校受威胁。",
+   "story_ids": [
+    37,
+    38,
+    39
+   ],
+   "history": []
+  },
+  {
+   "id": "africa-security",
+   "name": "非洲安全",
+   "note": "苏丹、马里、尼日利亚接连遇袭，刚果（金）矿业与埃博拉防控承压。",
+   "story_ids": [
+    13,
+    26,
+    41,
+    42,
+    43
+   ],
+   "history": []
+  }
+ ],
+ "data": {
+  "quakes": [
+   {
+    "lat": -13.5846,
+    "lng": 172.2672,
+    "mag": 6.5,
+    "place": "Vanuatu region",
+    "place_zh": "瓦努阿图附近",
+    "time": "2026-11-23T02:40:58.052000Z",
+    "depth": 598
+   },
+   {
+    "lat": -60.6317,
+    "lng": 153.8482,
+    "mag": 5.5,
+    "place": "west of Macquarie Island",
+    "place_zh": "麦夸里岛以西",
+    "time": "2026-11-23T08:01:26.457000Z",
+    "depth": 10
+   },
+   {
+    "lat": -7.4408,
+    "lng": 128.2414,
+    "mag": 5.4,
+    "place": "181 km NE of Lospalos, Timor Leste",
+    "place_zh": "东帝汶洛斯帕洛斯东北181公里",
+    "time": "2026-11-23T07:36:21.052000Z",
+    "depth": 119.3
+   },
+   {
+    "lat": -10.8345,
+    "lng": -76.0169,
+    "mag": 5.4,
+    "place": "9 km N of Carhuamayo, Peru",
+    "place_zh": "秘鲁卡瓦马约以北9公里",
+    "time": "2026-11-22T21:35:31.763000Z",
+    "depth": 117.4
+   },
+   {
+    "lat": -4.7591,
+    "lng": 153.6467,
+    "mag": 5,
+    "place": "159 km ESE of Kokopo, Papua New Guinea",
+    "place_zh": "巴布亚新几内亚科科波东南偏东159公里",
+    "time": "2026-11-23T04:18:19.641000Z",
+    "depth": 98.9
+   },
+   {
+    "lat": -13.5634,
+    "lng": 172.2236,
+    "mag": 4.9,
+    "place": "Vanuatu region",
+    "place_zh": "瓦努阿图附近",
+    "time": "2026-11-23T03:07:52.031000Z",
+    "depth": 596.0
+   },
+   {
+    "lat": 41.9264,
+    "lng": 82.544,
+    "mag": 4.9,
+    "place": "39 km NW of Kuqa, China",
+    "place_zh": "中国库车西北39公里",
+    "time": "2026-11-23T02:14:59.561000Z",
+    "depth": 10
+   },
+   {
+    "lat": -14.1955,
+    "lng": 165.7555,
+    "mag": 4.9,
+    "place": "170 km WNW of Port-Olry, Vanuatu",
+    "place_zh": "瓦努阿图奥尔里港西北偏西170公里",
+    "time": "2026-11-22T21:58:15.571000Z",
+    "depth": 10
+   },
+   {
+    "lat": 1.3368,
+    "lng": 132.0172,
+    "mag": 4.8,
+    "place": "209 km SSE of Tobi Village, Palau",
+    "place_zh": "帕劳托比村东南偏南209公里",
+    "time": "2026-11-23T11:24:31.100000Z",
+    "depth": 10
+   },
+   {
+    "lat": -57.3058,
+    "lng": -25.881,
+    "mag": 4.7,
+    "place": "South Sandwich Islands region",
+    "place_zh": "南桑威奇群岛附近",
+    "time": "2026-11-23T15:10:57.877000Z",
+    "depth": 103.3
+   },
+   {
+    "lat": 49.7598,
+    "lng": 131.5672,
+    "mag": 4.7,
+    "place": "52 km SW of Tyrma, Russia",
+    "place_zh": "俄罗斯特尔马西南52公里",
+    "time": "2026-11-23T10:39:20.320000Z",
+    "depth": 14.9
+   },
+   {
+    "lat": 1.3824,
+    "lng": 126.1133,
+    "mag": 4.7,
+    "place": "109 km E of Bitung, Indonesia",
+    "place_zh": "印度尼西亚比通以东109公里",
+    "time": "2026-11-23T06:28:32.358000Z",
+    "depth": 69.1
+   },
+   {
+    "lat": 2.9773,
+    "lng": 126.4079,
+    "mag": 4.7,
+    "place": "221 km NE of Bitung, Indonesia",
+    "place_zh": "印度尼西亚比通东北221公里",
+    "time": "2026-11-23T00:08:00.906000Z",
+    "depth": 50.2
+   },
+   {
+    "lat": 3.0639,
+    "lng": 126.468,
+    "mag": 4.7,
+    "place": "226 km NW of Tobelo, Indonesia",
+    "place_zh": "印度尼西亚托贝洛西北226公里",
+    "time": "2026-11-22T23:50:44.048000Z",
+    "depth": 40.0
+   },
+   {
+    "lat": -19.6421,
+    "lng": 169.0592,
+    "mag": 4.7,
+    "place": "25 km WSW of Isangel, Vanuatu",
+    "place_zh": "瓦努阿图伊桑格尔西南偏西25公里",
+    "time": "2026-11-22T20:54:52.753000Z",
+    "depth": 115.4
+   },
+   {
+    "lat": -6.7526,
+    "lng": 147.6543,
+    "mag": 4.6,
+    "place": "30 km SW of Finschhafen, Papua New Guinea",
+    "place_zh": "巴布亚新几内亚芬什港西南30公里",
+    "time": "2026-11-23T10:39:26.056000Z",
+    "depth": 57.0
+   },
+   {
+    "lat": 49.834,
+    "lng": 157.92,
+    "mag": 4.6,
+    "place": "158 km SE of Severo-Kuril’sk, Russia",
+    "place_zh": "俄罗斯北库里尔斯克东南158公里",
+    "time": "2026-11-23T05:22:28.689000Z",
+    "depth": 18.6
+   },
+   {
+    "lat": -13.7025,
+    "lng": 170.8708,
+    "mag": 4.5,
+    "place": "Vanuatu region",
+    "place_zh": "瓦努阿图附近",
+    "time": "2026-11-23T09:35:10.713000Z",
+    "depth": 651.7
+   },
+   {
+    "lat": -7.035,
+    "lng": 129.4851,
+    "mag": 4.5,
+    "place": "Kepulauan Babar, Indonesia",
+    "place_zh": "印度尼西亚巴巴群岛",
+    "time": "2026-11-23T06:47:36.803000Z",
+    "depth": 117.7
+   },
+   {
+    "lat": -21.9972,
+    "lng": -68.7311,
+    "mag": 4.5,
+    "place": "54 km NNE of Calama, Chile",
+    "place_zh": "智利卡拉马东北偏北54公里",
+    "time": "2026-11-22T21:47:32.112000Z",
+    "depth": 123.3
+   },
+   {
+    "lat": -22.0776,
+    "lng": -178.1773,
+    "mag": 4.5,
+    "place": "south of the Fiji Islands",
+    "place_zh": "斐济群岛以南",
+    "time": "2026-11-22T20:59:41.943000Z",
+    "depth": 381.8
+   }
+  ],
+  "disasters": [
+   {
+    "lat": 4.3685,
+    "lng": 97.0253,
+    "type": "FL",
+    "name": "Flood in Indonesia",
+    "level": "Green",
+    "country": "Indonesia"
+   },
+   {
+    "lat": 51.6798,
+    "lng": -9.4524,
+    "type": "FL",
+    "name": "Flood in Ireland",
+    "level": "Green",
+    "country": "Ireland"
+   },
+   {
+    "lat": 7.5435,
+    "lng": 99.9972,
+    "type": "FL",
+    "name": "Flood in Thailand",
+    "level": "Green",
+    "country": "Thailand"
+   },
+   {
+    "lat": -11.8,
+    "lng": -168.8,
+    "type": "TC",
+    "name": "Tropical Cyclone XAVIER-26",
+    "level": "Green",
+    "country": "Cook Islands"
+   },
+   {
+    "lat": -33.1046,
+    "lng": -71.6676,
+    "type": "FL",
+    "name": "Flood in Chile",
+    "level": "Green",
+    "country": "Chile"
+   }
+  ],
+  "chokepoints": [
+   {
+    "name": "Suez Canal",
+    "name_zh": "苏伊士运河",
+    "lat": 30.59334599,
+    "lng": 32.43688221,
+    "week": 46.1,
+    "base": 43.2,
+    "tanker": 15.0,
+    "container": 13.9,
+    "asof": "2026-11-15",
+    "spark": [
+     50,
+     36,
+     54,
+     42,
+     43,
+     42,
+     43,
+     36,
+     39,
+     40,
+     43,
+     44,
+     41,
+     46,
+     40,
+     51,
+     45,
+     28,
+     47,
+     44,
+     46,
+     39,
+     39,
+     37,
+     52,
+     49,
+     52,
+     43,
+     43,
+     50,
+     43,
+     59,
+     48,
+     36,
+     44
+    ]
+   },
+   {
+    "name": "Panama Canal",
+    "name_zh": "巴拿马运河",
+    "lat": 9.120512367,
+    "lng": -79.76723825,
+    "week": 28.1,
+    "base": 27.8,
+    "tanker": 13.3,
+    "container": 8.0,
+    "asof": "2026-11-15",
+    "spark": [
+     23,
+     25,
+     31,
+     26,
+     30,
+     30,
+     29,
+     28,
+     29,
+     27,
+     28,
+     28,
+     33,
+     28,
+     28,
+     27,
+     32,
+     23,
+     27,
+     27,
+     27,
+     30,
+     24,
+     32,
+     27,
+     25,
+     31,
+     22,
+     25,
+     28,
+     27,
+     26,
+     32,
+     29,
+     30
+    ]
+   },
+   {
+    "name": "Bosporus Strait",
+    "name_zh": "博斯普鲁斯海峡",
+    "lat": 41.16928167,
+    "lng": 29.09150126,
+    "week": 48.6,
+    "base": 47.5,
+    "tanker": 15.0,
+    "container": 5.0,
+    "asof": "2026-11-15",
+    "spark": [
+     65,
+     48,
+     16,
+     20,
+     68,
+     51,
+     58,
+     53,
+     56,
+     57,
+     51,
+     48,
+     49,
+     62,
+     48,
+     49,
+     41,
+     46,
+     44,
+     33,
+     50,
+     56,
+     39,
+     30,
+     43,
+     47,
+     45,
+     58,
+     52,
+     70,
+     52,
+     47,
+     41,
+     21,
+     57
+    ]
+   },
+   {
+    "name": "Bab el-Mandeb Strait",
+    "name_zh": "曼德海峡",
+    "lat": 12.78859715,
+    "lng": 43.34954476,
+    "week": 25.6,
+    "base": 27.2,
+    "tanker": 8.9,
+    "container": 4.4,
+    "asof": "2026-11-15",
+    "spark": [
+     34,
+     17,
+     24,
+     24,
+     25,
+     29,
+     32,
+     36,
+     33,
+     21,
+     23,
+     32,
+     21,
+     36,
+     29,
+     27,
+     19,
+     22,
+     26,
+     38,
+     30,
+     30,
+     25,
+     27,
+     34,
+     25,
+     19,
+     24,
+     29,
+     25,
+     19,
+     24,
+     28,
+     20,
+     34
+    ]
+   },
+   {
+    "name": "Malacca Strait",
+    "name_zh": "马六甲海峡",
+    "lat": 1.516954817,
+    "lng": 102.6651061,
+    "week": 229.9,
+    "base": 220.4,
+    "tanker": 78.1,
+    "container": 61.9,
+    "asof": "2026-11-15",
+    "spark": [
+     214,
+     220,
+     211,
+     208,
+     221,
+     205,
+     227,
+     208,
+     232,
+     228,
+     238,
+     250,
+     228,
+     212,
+     199,
+     236,
+     207,
+     196,
+     186,
+     201,
+     194,
+     244,
+     239,
+     238,
+     218,
+     238,
+     243,
+     231,
+     207,
+     220,
+     233,
+     242,
+     221,
+     228,
+     258
+    ]
+   },
+   {
+    "name": "Strait of Hormuz",
+    "name_zh": "霍尔木兹海峡",
+    "lat": 26.29685349,
+    "lng": 56.85984844,
+    "week": 2.3,
+    "base": 3.8,
+    "tanker": 0.4,
+    "container": 0.3,
+    "asof": "2026-11-15",
+    "spark": [
+     3,
+     7,
+     3,
+     2,
+     7,
+     0,
+     4,
+     4,
+     3,
+     3,
+     4,
+     5,
+     2,
+     2,
+     5,
+     4,
+     3,
+     3,
+     7,
+     8,
+     1,
+     2,
+     4,
+     5,
+     5,
+     6,
+     2,
+     3,
+     6,
+     1,
+     4,
+     1,
+     1,
+     1,
+     2
+    ]
+   },
+   {
+    "name": "Cape of Good Hope",
+    "name_zh": "好望角",
+    "lat": -34.92728556,
+    "lng": 20.88273666,
+    "week": 75.0,
+    "base": 85.7,
+    "tanker": 17.3,
+    "container": 11.9,
+    "asof": "2026-11-15",
+    "spark": [
+     93,
+     81,
+     93,
+     98,
+     88,
+     69,
+     78,
+     90,
+     88,
+     73,
+     89,
+     80,
+     90,
+     100,
+     104,
+     95,
+     88,
+     93,
+     82,
+     92,
+     90,
+     90,
+     80,
+     84,
+     70,
+     65,
+     79,
+     77,
+     77,
+     70,
+     64,
+     79,
+     80,
+     68,
+     87
+    ]
+   },
+   {
+    "name": "Gibraltar Strait",
+    "name_zh": "直布罗陀海峡",
+    "lat": 35.94227416,
+    "lng": -5.754895722,
+    "week": 123.7,
+    "base": 127.1,
+    "tanker": 37.4,
+    "container": 28.9,
+    "asof": "2026-11-15",
+    "spark": [
+     138,
+     109,
+     113,
+     121,
+     137,
+     111,
+     142,
+     120,
+     122,
+     129,
+     133,
+     92,
+     116,
+     103,
+     117,
+     110,
+     141,
+     137,
+     139,
+     155,
+     122,
+     132,
+     155,
+     145,
+     138,
+     121,
+     127,
+     134,
+     127,
+     107,
+     110,
+     127,
+     139,
+     126,
+     130
+    ]
+   },
+   {
+    "name": "Dover Strait",
+    "name_zh": "多佛尔海峡",
+    "lat": 51.03022414,
+    "lng": 1.505839717,
+    "week": 159.0,
+    "base": 166.4,
+    "tanker": 54.0,
+    "container": 38.1,
+    "asof": "2026-11-15",
+    "spark": [
+     185,
+     159,
+     169,
+     202,
+     146,
+     191,
+     173,
+     145,
+     148,
+     154,
+     117,
+     109,
+     93,
+     135,
+     187,
+     195,
+     158,
+     207,
+     167,
+     183,
+     195,
+     161,
+     157,
+     176,
+     171,
+     193,
+     215,
+     168,
+     157,
+     150,
+     163,
+     162,
+     147,
+     170,
+     164
+    ]
+   },
+   {
+    "name": "Oresund Strait",
+    "name_zh": "厄勒海峡",
+    "lat": 55.50784043,
+    "lng": 12.85079477,
+    "week": 38.7,
+    "base": 41.7,
+    "tanker": 9.9,
+    "container": 4.7,
+    "asof": "2026-11-15",
+    "spark": [
+     39,
+     39,
+     46,
+     48,
+     41,
+     35,
+     42,
+     40,
+     47,
+     41,
+     39,
+     53,
+     49,
+     31,
+     27,
+     34,
+     49,
+     45,
+     39,
+     37,
+     40,
+     30,
+     49,
+     60,
+     42,
+     41,
+     40,
+     44,
+     38,
+     41,
+     37,
+     40,
+     34,
+     40,
+     41
+    ]
+   },
+   {
+    "name": "Taiwan Strait",
+    "name_zh": "台湾海峡",
+    "lat": 24.72350972,
+    "lng": 119.8313644,
+    "week": 220.9,
+    "base": 223.5,
+    "tanker": 47.0,
+    "container": 85.4,
+    "asof": "2026-11-15",
+    "spark": [
+     261,
+     222,
+     224,
+     232,
+     218,
+     204,
+     230,
+     234,
+     264,
+     164,
+     80,
+     24,
+     324,
+     240,
+     259,
+     292,
+     274,
+     232,
+     210,
+     217,
+     245,
+     243,
+     226,
+     254,
+     237,
+     223,
+     189,
+     237,
+     203,
+     181,
+     226,
+     214,
+     246,
+     253,
+     223
+    ]
+   },
+   {
+    "name": "Korea Strait",
+    "name_zh": "朝鲜海峡",
+    "lat": 34.13076811,
+    "lng": 129.209206,
+    "week": 202.1,
+    "base": 202.0,
+    "tanker": 54.7,
+    "container": 50.4,
+    "asof": "2026-11-15",
+    "spark": [
+     183,
+     203,
+     185,
+     209,
+     224,
+     193,
+     174,
+     199,
+     212,
+     236,
+     226,
+     203,
+     178,
+     135,
+     215,
+     227,
+     237,
+     212,
+     232,
+     198,
+     187,
+     202,
+     181,
+     219,
+     213,
+     179,
+     203,
+     191,
+     183,
+     210,
+     240,
+     201,
+     206,
+     191,
+     184
+    ]
+   },
+   {
+    "name": "Tsugaru Strait",
+    "name_zh": "津轻海峡",
+    "lat": 41.32803599,
+    "lng": 140.3532743,
+    "week": 41.9,
+    "base": 39.4,
+    "tanker": 14.7,
+    "container": 8.1,
+    "asof": "2026-11-15",
+    "spark": [
+     36,
+     46,
+     25,
+     45,
+     52,
+     51,
+     53,
+     41,
+     48,
+     27,
+     38,
+     66,
+     48,
+     58,
+     27,
+     26,
+     22,
+     37,
+     42,
+     19,
+     37,
+     56,
+     43,
+     56,
+     42,
+     11,
+     4,
+     48,
+     45,
+     47,
+     47,
+     37,
+     41,
+     45,
+     31
+    ]
+   },
+   {
+    "name": "Luzon Strait",
+    "name_zh": "吕宋海峡",
+    "lat": 20.488890710794,
+    "lng": 121.352295045579,
+    "week": 106.1,
+    "base": 93.8,
+    "tanker": 34.7,
+    "container": 12.7,
+    "asof": "2026-11-15",
+    "spark": [
+     115,
+     100,
+     102,
+     114,
+     106,
+     108,
+     79,
+     88,
+     51,
+     7,
+     6,
+     28,
+     158,
+     98,
+     99,
+     114,
+     108,
+     132,
+     107,
+     102,
+     128,
+     99,
+     94,
+     107,
+     96,
+     100,
+     93,
+     88,
+     75,
+     96,
+     120,
+     108,
+     115,
+     121,
+     108
+    ]
+   },
+   {
+    "name": "Lombok Strait",
+    "name_zh": "龙目海峡",
+    "lat": -8.41914514129252,
+    "lng": 115.801433044024,
+    "week": 37.0,
+    "base": 38.1,
+    "tanker": 6.6,
+    "container": 0.3,
+    "asof": "2026-11-15",
+    "spark": [
+     40,
+     30,
+     37,
+     34,
+     40,
+     40,
+     48,
+     38,
+     46,
+     39,
+     40,
+     40,
+     36,
+     41,
+     38,
+     28,
+     32,
+     43,
+     26,
+     27,
+     39,
+     50,
+     43,
+     42,
+     34,
+     39,
+     45,
+     33,
+     31,
+     40,
+     37,
+     30,
+     47,
+     35,
+     39
+    ]
+   },
+   {
+    "name": "Ombai Strait",
+    "name_zh": "翁拜海峡",
+    "lat": -8.39854120024364,
+    "lng": 125.090981399512,
+    "week": 11.1,
+    "base": 7.4,
+    "tanker": 3.1,
+    "container": 1.3,
+    "asof": "2026-11-15",
+    "spark": [
+     9,
+     3,
+     3,
+     8,
+     9,
+     12,
+     10,
+     6,
+     7,
+     5,
+     6,
+     9,
+     10,
+     8,
+     2,
+     3,
+     9,
+     7,
+     9,
+     10,
+     8,
+     9,
+     7,
+     10,
+     12,
+     10,
+     5,
+     1,
+     12,
+     12,
+     12,
+     13,
+     9,
+     7,
+     13
+    ]
+   },
+   {
+    "name": "Bohai Strait",
+    "name_zh": "渤海海峡",
+    "lat": 38.373044249766,
+    "lng": 120.900049176636,
+    "week": 150.4,
+    "base": 154.9,
+    "tanker": 32.6,
+    "container": 18.7,
+    "asof": "2026-11-15",
+    "spark": [
+     157,
+     134,
+     158,
+     160,
+     174,
+     115,
+     135,
+     156,
+     145,
+     178,
+     162,
+     188,
+     163,
+     156,
+     132,
+     101,
+     170,
+     165,
+     144,
+     155,
+     194,
+     164,
+     176,
+     180,
+     146,
+     184,
+     140,
+     106,
+     132,
+     144,
+     173,
+     155,
+     178,
+     123,
+     148
+    ]
+   },
+   {
+    "name": "Torres Strait",
+    "name_zh": "托雷斯海峡",
+    "lat": -9.86253413199954,
+    "lng": 142.247528743501,
+    "week": 11.0,
+    "base": 8.3,
+    "tanker": 1.3,
+    "container": 1.3,
+    "asof": "2026-11-15",
+    "spark": [
+     11,
+     10,
+     10,
+     5,
+     4,
+     15,
+     2,
+     6,
+     8,
+     9,
+     13,
+     7,
+     4,
+     9,
+     7,
+     9,
+     13,
+     7,
+     6,
+     14,
+     8,
+     9,
+     8,
+     6,
+     4,
+     11,
+     9,
+     9,
+     9,
+     12,
+     14,
+     6,
+     8,
+     13,
+     15
+    ]
+   },
+   {
+    "name": "Sunda Strait",
+    "name_zh": "巽他海峡",
+    "lat": -5.96684057041462,
+    "lng": 105.775219888066,
+    "week": 29.7,
+    "base": 32.0,
+    "tanker": 12.4,
+    "container": 2.4,
+    "asof": "2026-11-15",
+    "spark": [
+     37,
+     30,
+     39,
+     34,
+     34,
+     29,
+     32,
+     34,
+     27,
+     27,
+     33,
+     35,
+     30,
+     30,
+     24,
+     37,
+     22,
+     32,
+     31,
+     41,
+     21,
+     36,
+     30,
+     31,
+     29,
+     35,
+     35,
+     41,
+     35,
+     27,
+     31,
+     32,
+     27,
+     29,
+     27
+    ]
+   },
+   {
+    "name": "Makassar Strait",
+    "name_zh": "望加锡海峡",
+    "lat": 0.352280586988657,
+    "lng": 119.257065444388,
+    "week": 47.9,
+    "base": 53.4,
+    "tanker": 5.1,
+    "container": 2.3,
+    "asof": "2026-11-15",
+    "spark": [
+     60,
+     43,
+     58,
+     62,
+     49,
+     52,
+     66,
+     55,
+     68,
+     64,
+     49,
+     56,
+     70,
+     48,
+     46,
+     49,
+     34,
+     35,
+     34,
+     49,
+     60,
+     52,
+     64,
+     46,
+     61,
+     63,
+     48,
+     54,
+     42,
+     59,
+     54,
+     40,
+     40,
+     43,
+     57
+    ]
+   },
+   {
+    "name": "Magellan Strait",
+    "name_zh": "麦哲伦海峡",
+    "lat": -52.6403396677892,
+    "lng": -69.5948324606974,
+    "week": 5.6,
+    "base": 4.0,
+    "tanker": 1.7,
+    "container": 0.3,
+    "asof": "2026-11-15",
+    "spark": [
+     4,
+     4,
+     5,
+     2,
+     5,
+     4,
+     6,
+     5,
+     4,
+     2,
+     4,
+     3,
+     7,
+     5,
+     2,
+     7,
+     5,
+     4,
+     4,
+     3,
+     3,
+     2,
+     6,
+     3,
+     4,
+     7,
+     2,
+     1,
+     3,
+     9,
+     5,
+     6,
+     5,
+     6,
+     5
+    ]
+   },
+   {
+    "name": "Yucatan Channel",
+    "name_zh": "尤卡坦海峡",
+    "lat": 21.8152541926988,
+    "lng": -85.6472792223515,
+    "week": 50.6,
+    "base": 50.9,
+    "tanker": 28.6,
+    "container": 10.6,
+    "asof": "2026-11-15",
+    "spark": [
+     67,
+     51,
+     48,
+     45,
+     50,
+     48,
+     47,
+     55,
+     55,
+     71,
+     48,
+     52,
+     50,
+     58,
+     38,
+     46,
+     42,
+     47,
+     56,
+     47,
+     48,
+     59,
+     38,
+     58,
+     50,
+     47,
+     53,
+     52,
+     46,
+     59,
+     56,
+     42,
+     49,
+     42,
+     60
+    ]
+   },
+   {
+    "name": "Windward Passage",
+    "name_zh": "向风海峡",
+    "lat": 19.9861871932071,
+    "lng": -73.6975398964955,
+    "week": 16.3,
+    "base": 14.7,
+    "tanker": 1.3,
+    "container": 9.0,
+    "asof": "2026-11-15",
+    "spark": [
+     13,
+     15,
+     9,
+     16,
+     11,
+     13,
+     16,
+     15,
+     13,
+     15,
+     14,
+     17,
+     16,
+     16,
+     21,
+     13,
+     9,
+     22,
+     12,
+     18,
+     16,
+     17,
+     15,
+     9,
+     17,
+     14,
+     18,
+     11,
+     20,
+     17,
+     9,
+     13,
+     16,
+     19,
+     20
+    ]
+   },
+   {
+    "name": "Mona Passage",
+    "name_zh": "莫纳海峡",
+    "lat": 18.4487355684237,
+    "lng": -67.7113544869163,
+    "week": 12.3,
+    "base": 11.5,
+    "tanker": 3.4,
+    "container": 3.4,
+    "asof": "2026-11-15",
+    "spark": [
+     10,
+     8,
+     16,
+     10,
+     7,
+     13,
+     15,
+     15,
+     14,
+     13,
+     15,
+     10,
+     12,
+     16,
+     15,
+     8,
+     8,
+     6,
+     17,
+     13,
+     14,
+     11,
+     10,
+     8,
+     8,
+     12,
+     12,
+     6,
+     17,
+     12,
+     9,
+     12,
+     9,
+     16,
+     11
+    ]
+   },
+   {
+    "name": "Balabac Strait",
+    "name_zh": "巴拉巴克海峡",
+    "lat": 7.413614993177675,
+    "lng": 117.11462168266297,
+    "week": 9.7,
+    "base": 12.0,
+    "tanker": 3.4,
+    "container": 1.0,
+    "asof": "2026-11-15",
+    "spark": [
+     7,
+     10,
+     8,
+     8,
+     11,
+     13,
+     15,
+     19,
+     14,
+     15,
+     14,
+     11,
+     5,
+     9,
+     20,
+     26,
+     6,
+     10,
+     20,
+     13,
+     17,
+     7,
+     8,
+     4,
+     14,
+     4,
+     13,
+     14,
+     7,
+     14,
+     7,
+     15,
+     6,
+     13,
+     6
+    ]
+   },
+   {
+    "name": "Bering Strait",
+    "name_zh": "白令海峡",
+    "lat": 65.96648859155934,
+    "lng": -165.54982861145731,
+    "week": 1.7,
+    "base": 2.0,
+    "tanker": 0.4,
+    "container": 0.1,
+    "asof": "2026-11-15",
+    "spark": [
+     2,
+     4,
+     1,
+     3,
+     7,
+     4,
+     1,
+     0,
+     0,
+     4,
+     3,
+     2,
+     3,
+     2,
+     1,
+     1,
+     3,
+     3,
+     0,
+     2,
+     3,
+     1,
+     0,
+     2,
+     2,
+     0,
+     0,
+     2,
+     1,
+     5,
+     1,
+     0,
+     0,
+     5,
+     0
+    ]
+   },
+   {
+    "name": "Mindoro Strait",
+    "name_zh": "民都洛海峡",
+    "lat": 12.468315371959248,
+    "lng": 120.40342787801248,
+    "week": 48.0,
+    "base": 52.9,
+    "tanker": 4.7,
+    "container": 2.9,
+    "asof": "2026-11-15",
+    "spark": [
+     44,
+     63,
+     62,
+     56,
+     52,
+     67,
+     52,
+     60,
+     53,
+     48,
+     70,
+     57,
+     53,
+     42,
+     46,
+     45,
+     35,
+     59,
+     61,
+     46,
+     42,
+     51,
+     55,
+     53,
+     46,
+     50,
+     64,
+     50,
+     55,
+     45,
+     50,
+     46,
+     49,
+     53,
+     38
+    ]
+   },
+   {
+    "name": "Kerch Strait",
+    "name_zh": "刻赤海峡",
+    "lat": 45.26676309041701,
+    "lng": 36.54390169965004,
+    "week": 0.4,
+    "base": 0.0,
+    "tanker": 0.4,
+    "container": 0.0,
+    "asof": "2026-11-15",
+    "spark": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     1,
+     0,
+     1
+    ]
+   }
+  ],
+  "yields": {
+   "US": {
+    "date": "2026-11-20",
+    "curve": [
+     [
+      "3M",
+      0.25,
+      4.32
+     ],
+     [
+      "1Y",
+      1,
+      4.51
+     ],
+     [
+      "2Y",
+      2,
+      4.63
+     ],
+     [
+      "5Y",
+      5,
+      4.71
+     ],
+     [
+      "10Y",
+      10,
+      4.92
+     ],
+     [
+      "20Y",
+      20,
+      5.34
+     ],
+     [
+      "30Y",
+      30,
+      5.31
+     ]
+    ]
+   },
+   "DE": {
+    "date": "2026-11-23",
+    "curve": [
+     [
+      "1Y",
+      1,
+      2.98
+     ],
+     [
+      "2Y",
+      2,
+      3.08
+     ],
+     [
+      "3Y",
+      3,
+      3.08
+     ],
+     [
+      "5Y",
+      5,
+      3.12
+     ],
+     [
+      "7Y",
+      7,
+      3.2
+     ],
+     [
+      "10Y",
+      10,
+      3.35
+     ],
+     [
+      "15Y",
+      15,
+      3.51
+     ],
+     [
+      "20Y",
+      20,
+      3.59
+     ],
+     [
+      "30Y",
+      30,
+      3.68
+     ]
+    ]
+   },
+   "JP": {
+    "date": "2026-11-19",
+    "curve": [
+     [
+      "1Y",
+      1,
+      1.659
+     ],
+     [
+      "2Y",
+      2,
+      1.853
+     ],
+     [
+      "3Y",
+      3,
+      1.954
+     ],
+     [
+      "5Y",
+      5,
+      2.235
+     ],
+     [
+      "7Y",
+      7,
+      2.448
+     ],
+     [
+      "10Y",
+      10,
+      2.87
+     ],
+     [
+      "20Y",
+      20,
+      3.745
+     ],
+     [
+      "30Y",
+      30,
+      4.03
+     ]
+    ]
+   }
+  },
+  "fx": {
+   "from": "2026-11-13",
+   "to": "2026-11-23",
+   "change": {
+    "AUD": -2.48,
+    "BRL": -5.57,
+    "CAD": -0.72,
+    "CHF": -0.16,
+    "CNY": 0.11,
+    "CZK": -1.15,
+    "DKK": -1.01,
+    "EUR": -1.02,
+    "GBP": -1.16,
+    "HKD": 0.07,
+    "HUF": -2.8,
+    "IDR": 0.13,
+    "ILS": -4.15,
+    "INR": 1.43,
+    "ISK": -1.45,
+    "JPY": 0.58,
+    "KRW": -0.87,
+    "MXN": -3.39,
+    "MYR": -0.86,
+    "NOK": -2.49,
+    "NZD": -1.52,
+    "PHP": -0.07,
+    "PLN": -2.08,
+    "RON": -1.0,
+    "SEK": -2.17,
+    "SGD": -0.24,
+    "THB": -0.38,
+    "TRY": -0.44,
+    "ZAR": -3.11
+   },
+   "rate": {
+    "AUD": 1.5113,
+    "BRL": 5.9979,
+    "CAD": 1.4362,
+    "CHF": 0.83975,
+    "CNY": 6.6647,
+    "CZK": 22.356,
+    "DKK": 6.833,
+    "EUR": 0.91416,
+    "GBP": 0.76491,
+    "HKD": 7.8409,
+    "HUF": 340.32,
+    "IDR": 18222,
+    "ILS": 3.3498,
+    "INR": 92.92,
+    "ISK": 125.42,
+    "JPY": 159.07,
+    "KRW": 1348.85,
+    "MXN": 19.2458,
+    "MYR": 4.123,
+    "NOK": 9.8076,
+    "NZD": 1.8355,
+    "PHP": 63.855,
+    "PLN": 4.0761,
+    "RON": 4.8892,
+    "SEK": 10.2729,
+    "SGD": 1.2912,
+    "THB": 34.045,
+    "TRY": 50.59,
+    "ZAR": 17.5074
+   }
+  }
+ },
+ "data_notes": {
+  "chokepoints": "霍尔木兹日均船数从3.8降到2.3，其他几条海峡变忙，说明航运在绕路、中东更紧张。",
+  "yields": "美国30年国债收益率5.31%，长期借钱成本仍高，房贷和企业融资不会轻松。",
+  "fx": "这十天美元偏强，巴西雷亚尔、以色列谢克尔、墨西哥比索跌得较多，人民币和日元相对稳。",
+  "quakes": "今天记录到几次5级以上地震，瓦努阿图6.5级最强，多数在海上或偏远地区。"
+ }
+}
