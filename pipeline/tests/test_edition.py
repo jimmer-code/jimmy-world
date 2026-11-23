@@ -75,7 +75,7 @@ def test_thread_history_new_thread_empty():
 
 
 def test_first_seen_carried_over():
-    stories = [{"id": 0}, {"id": 1}]
+    stories = [{"id": 0}, {"id": 1}, {"id": 2}]
     prev = {
         "id": "2026-11-23-pm",
         "generated": "2026-11-23T11:00:00Z",
@@ -84,6 +84,13 @@ def test_first_seen_carried_over():
     ed.apply_first_seen(stories, prev, {0: 3, 1: 4}, "2026-11-24T00:00:00Z")
     assert stories[0]["first_seen"] == "2026-11-20T01:00:00Z"
     assert stories[1]["first_seen"] == "2026-11-23T11:00:00Z"
+    assert stories[2]["first_seen"] == "2026-11-24T00:00:00Z"  # 没对上上一版就是本版时间
+
+
+def test_first_seen_without_previous_edition():
+    stories = [{"id": 0}]
+    ed.apply_first_seen(stories, None, {}, "2026-11-24T00:00:00Z")
+    assert stories[0]["first_seen"] == "2026-11-24T00:00:00Z"
 
 
 def test_load_previous_tolerates_bad_file(tmp_path: Path):
