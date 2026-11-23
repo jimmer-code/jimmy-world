@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# 今日世界：在 InstaBox 上跑一轮流水线，把数据同步到腾讯云首尔的静态站。
+# cron（UTC）：20 22,10 * * *  → 北京 06:20 / 18:20，和 news 爬虫（23/05/11 点）错开，避免同时压 Magpie。
+set -euo pipefail
+
+ROOT=/data/home/world
+OUT=$ROOT/data
+TENCENT_HOST="ubuntu@100.95.230.77"
+REMOTE=/var/www/world/data
+
+exec 9>/tmp/jimmy-world.lock
+flock -n 9 || { echo "=== skipped: previous run still active ==="; exit 0; }
+
+set -a; . "$ROOT/.env"; set +a          # MAGPIE_API_KEY、NTFY_TOPIC（不进 git）
+
+notify() {
+  [[ -n "${NTFY_TOPIC:-}" ]] || return 0
+  curl -fsS --max-time 8 -H "Title: jimmy-world 失败" -H "Priority: high" -d "$1" "https://ntfy.sh/$NTFY_TOPIC" >/dev/null || true
+}
+trap 'notify "流水线失败 exit=$? @ $(date -u +%FT%TZ)"' ERR
+
+echo "=== world $(date -u +%FT%TZ) start ==="
+mkdir -p "$OUT"
+# 上一版从线上拉回来（主线延续要用），本地有就用本地
+cd "$ROOT/app/pipeline"
+.venv/bin/python -m jworld run --out "$OUT"
+.venv/bin/python -m jworld validate "$OUT/latest.json"
+
+# 先传历史版次，再传 index 和 latest，网页不会读到指向不存在文件的 index
+rsync -az "$OUT/editions/" "$TENCENT_HOST:$REMOTE/editions/"
+rsync -az "$OUT/index.json" "$OUT/latest.json" "$TENCENT_HOST:$REMOTE/"
+echo "=== world $(date -u +%FT%TZ) done ==="
