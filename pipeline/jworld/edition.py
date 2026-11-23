@@ -54,10 +54,13 @@ def apply_first_seen(
     """同一件事沿用上一版的 first_seen；新事件用本版生成时间。"""
     prev_stories = {s.get("id"): s for s in (prev or {}).get("stories", [])}
     for story in stories:
-        previous_id = prev_map.get(story["id"])
-        previous = prev_stories.get(previous_id)
-        first_seen = (previous or {}).get("first_seen") or (prev or {}).get("generated")
-        story["first_seen"] = first_seen or generated
+        previous = prev_stories.get(prev_map.get(story["id"]))
+        if previous:
+            story["first_seen"] = (
+                previous.get("first_seen") or (prev or {}).get("generated") or generated
+            )
+        else:
+            story["first_seen"] = generated
 
 
 def apply_thread_history(threads: Sequence[dict], prev: dict | None, edition: str) -> None:
