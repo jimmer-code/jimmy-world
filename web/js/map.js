@@ -7,8 +7,8 @@ const YIELD_AT = {
   JP: { zh: "日本", lat: 36.2, lng: 138.2 },
 };
 const MAJOR_CP = new Set([
-  "Suez Canal", "Panama Canal", "Bab el-Mandeb Strait", "Malacca Strait", "Strait of Hormuz",
-  "Cape of Good Hope", "Gibraltar Strait", "Taiwan Strait", "Bosporus Strait",
+  "Strait of Hormuz", "Suez Canal", "Bab el-Mandeb Strait", "Malacca Strait",
+  "Panama Canal", "Taiwan Strait",
 ]);
 const COUNTRY_LABELS = ["CHN", "USA", "RUS", "BRA", "IND", "AUS", "CAN", "DZA", "KAZ", "COD", "MNG", "SAU", "IRN", "IDN", "MEX", "ARG", "SDN", "LBY", "EGY", "NER", "MLI", "TCD", "AGO", "GRL", "NZL", "PER"];
 // 地区包围盒（西经, 南纬, 东经, 北纬）；只用来决定飞到哪儿
@@ -75,32 +75,83 @@ export function createMap({ el, onSelect }) {
     H = el.clientHeight || 500;
     svg.attr("viewBox", `0 0 ${W} ${H}`);
     const pad = 10;
-    proj.rotate([-150, 0]).scale(100).translate([0, 0]);
+    const narrow = isNarrow();
+    // 旋转中心：桌面固定 150°E；手机按五件大事的经度范围取弧中点，必要时把亚洲一起带进画面
+    let rot = 150;
+    const pts = topStories(5);
+    if (narrow && pts.length) {
+      const lngs = pts.map((s) => s.lng);
+      const arc = lngArc(lngs);
+      const off = ((ASIA_LNG - arc.center + 540) % 360) - 180;
+      if (Math.abs(off) > arc.span / 2) lngs.push(ASIA_LNG);
+      rot = lngArc(lngs).center;
+    } else if (narrow) {
+      rot = ASIA_LNG;
+    }
+    proj.rotate([-rot, 0]).scale(100).translate([0, 0]);
     path = d3.geoPath(proj);
     const b = bandBox();
     const bw = b.x1 - b.x0;
     const bh = b.y1 - b.y0;
     const kw = (W - pad * 2) / bw;
     const kh = (H - pad * 2) / bh;
-    // 桌面：保住 -58°～84° 整条纬度带，宁可两侧留一点海；手机：铺满，横着裁海
-    const k = W <= 760 ? Math.max(kw, kh) : Math.min(kw, kh);
+    // 基准比例：整条纬度带都放进视野（手机再用五件大事的包围盒换初始视野）
+    const k = Math.min(kw, kh);
     const bw2 = bw * k;
     const bh2 = bh * k;
     const tx = pad + (W - pad * 2 - bw2) / 2 - b.x0 * k;
-    const ty = W <= 760 ? pad - b.y0 * k : pad + (H - pad * 2 - bh2) / 2 - b.y0 * k;
+    const ty = pad + (H - pad * 2 - bh2) / 2 - b.y0 * k;
     proj.scale(100 * k).translate([tx, ty]);
     path = d3.geoPath(proj);
     zoom.translateExtent([[b.x0 * k + tx, b.y0 * k + ty], [b.x1 * k + tx, b.y1 * k + ty]]);
-    // 手机上一屏只能看到约 120° 经度：初始视野落在亚洲（中国在中间），事件不会被裁掉
     homeT = d3.zoomIdentity;
-    if (W <= 760) {
-      const c = proj([95, 22]);
-      if (Number.isFinite(c[0])) homeT = d3.zoomIdentity.translate(W / 2 - c[0], 0);
+    if (narrow) {
+      // 初始视野：五件大事 + 亚洲锚点的投影包围盒，四周留边距，保证都在画面里
+      const anchors = pts.map((s) => proj([s.lng, s.lat])).filter((p) => Number.isFinite(p[0]));
+      anchors.push(proj([ASIA_LNG, 22]));
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of anchors) {
+        if (!Number.isFinite(p[0])) continue;
+        x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]);
+        y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
+      }
+      if (Number.isFinite(x0)) {
+        const m = 24;
+        const bk = clamp(Math.min(
+          (W - m * 2) / Math.max(x1 - x0, 1),
+          (H - m * 2) / Math.max(y1 - y0, 1),
+        ), 1, 2.6);
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        homeT = d3.zoomIdentity.translate(W / 2 - cx * bk, H / 2 - cy * bk).scale(bk);
+      }
     }
   }
 
   const P = (s) => proj([s.lng, s.lat]);
-  const isNarrow = () => W <= 760;
+  const isNarrow = () => window.matchMedia("(max-width: 760px)").matches;
+
+  const ASIA_LNG = 105;
+  function topStories(n = 5) {
+    return (edition?.top || []).slice(0, n)
+      .map((id) => byId.get(id))
+      .filter((s) => s && Number.isFinite(s.lng) && Number.isFinite(s.lat));
+  }
+  // 几个经度里最短的一段弧：弧中点和弧宽（0～360°）
+  function lngArc(lngs) {
+    const a = [...new Set(lngs.map((v) => (((v % 360) + 540) % 360) - 180))].sort((x, y) => x - y);
+    if (!a.length) return { center: 150, span: 0 };
+    if (a.length === 1) return { center: a[0], span: 0 };
+    let gap = -1, idx = 0;
+    for (let i = 0; i < a.length; i++) {
+      const next = i + 1 < a.length ? a[i + 1] : a[0] + 360;
+      if (next - a[i] > gap) { gap = next - a[i]; idx = (i + 1) % a.length; }
+    }
+    const span = 360 - gap;
+    let center = a[idx] + span / 2;
+    center = (((center % 360) + 540) % 360) - 180;
+    return { center, span };
+  }
 
   /* ---------- 屏幕大小恒定的标记 ---------- */
   function setPos(node, x, y) {
@@ -231,8 +282,7 @@ export function createMap({ el, onSelect }) {
 
   function drawShips() {
     const all = edition.data?.chokepoints || [];
-    const cps = all.filter((c) => MAJOR_CP.has(c.name) ||
-      (Math.abs((c.week - c.base) / Math.max(c.base, 1)) > 0.25 && c.base > 5));
+    const cps = all.filter((c) => c.base >= 2 || MAJOR_CP.has(c.name));
     const sel = gShip.selectAll("g.ship")
       .data(cps, (c) => c.name)
       .join((enter) => {
@@ -246,14 +296,17 @@ export function createMap({ el, onSelect }) {
       const ch = ((c.week - c.base) / Math.max(c.base, 1)) * 100;
       const col = Math.abs(ch) < 8 ? "#949ba6" : ch < 0 ? "#ff7a6b" : "#36d6c3";
       const label = `◆ ${name} ${ch >= 0 ? "+" : ""}${ch.toFixed(0)}%`;
-      const w = textW(label, 10.5) + 16;
       const p = proj([c.lng, c.lat]);
+      this.__w = textW(label, 11) + 16;
+      this.__h = 20;
+      // 分级：六个主要通道常在；其余通道变化 ≥20% 且日均 ≥5 艘的也常在，其余放大后才出现
+      this.__base = MAJOR_CP.has(c.name) || (Math.abs(ch) >= 20 && c.base >= 5);
+      this.__rank = MAJOR_CP.has(c.name) ? 0 : 1;
+      this.__abs = Math.abs(ch);
       setPos(this, p[0], p[1]);
       const n = d3.select(this);
-      n.select("rect").attr("x", 0).attr("y", -10).attr("width", w).attr("height", 20).attr("rx", 3).attr("stroke", col);
-      n.select("text").attr("x", 6).attr("y", 4).attr("fill", col).text(label);
-      this.__w = w;
-      this.__h = 20;
+      n.select("rect").attr("stroke", col);
+      n.select("text").attr("fill", col).text(label);
       n.attr("aria-label", `${CP_ZH[c.name] || c.name_zh || c.name}，近 7 天日均 ${c.week} 艘`);
     })
       .on("pointermove", (ev, c) => {
@@ -274,6 +327,35 @@ export function createMap({ el, onSelect }) {
             `<b>${esc(c.name_zh || CP_ZH[c.name] || c.name)}</b><span class="tip-m">近 7 天日均 ${c.week} 艘，前 4 周 ${c.base} 艘</span>`, true);
         }
       });
+  }
+
+  // 芯片的候选位置：左右上下 + 四个斜角，事件点/标题优先，芯片换着放
+  const CHIP_SIDES = [
+    ["right", 4, 0], ["left", -4, 0], ["below", 0, 4], ["above", 0, -4],
+    ["right-up", 4, -14], ["right-down", 4, 14], ["left-up", -4, -14], ["left-down", -4, 14],
+    ["right-up", 4, -30], ["right-down", 4, 30], ["left-up", -4, -30], ["left-down", -4, 30],
+  ];
+  function chipLayout(node, side) {
+    const w = node.__w;
+    const h = node.__h;
+    const mode = side[0], dx = side[1], dy = side[2];
+    const n = d3.select(node);
+    const rect = n.select("rect");
+    const text = n.select("text");
+    let x, y, tx, ty;
+    if (mode === "left") { x = dx - w; y = dy - h / 2; tx = x + 6; ty = dy + 4; }
+    else if (mode === "right") { x = dx; y = dy - h / 2; tx = x + 6; ty = dy + 4; }
+    else if (mode === "above") { x = dx - w / 2; y = dy - h; tx = x + 6; ty = y + 14; }
+    else { x = dx - w / 2; y = dy; tx = x + 6; ty = y + 14; }
+    rect.attr("x", x).attr("y", y).attr("width", w).attr("height", h).attr("rx", 3);
+    text.attr("x", tx).attr("y", ty).attr("text-anchor", "start");
+  }
+  function chipBox(p, w, h, side, k) {
+    const ow = w / k, oh = h / k, ox = side[1] / k, oy = side[2] / k;
+    if (side[0] === "left") return { x1: p[0] + ox - ow, y1: p[1] + oy - oh / 2, x2: p[0] + ox, y2: p[1] + oy + oh / 2 };
+    if (side[0] === "right") return { x1: p[0] + ox, y1: p[1] + oy - oh / 2, x2: p[0] + ox + ow, y2: p[1] + oy + oh / 2 };
+    if (side[0] === "above") return { x1: p[0] + ox - ow / 2, y1: p[1] + oy - oh, x2: p[0] + ox + ow / 2, y2: p[1] + oy };
+    return { x1: p[0] + ox - ow / 2, y1: p[1] + oy, x2: p[0] + ox + ow / 2, y2: p[1] + oy + oh };
   }
 
   function curveD(curve, x0, y0, w, h) {
@@ -311,13 +393,13 @@ export function createMap({ el, onSelect }) {
       const ten = v.curve.find((x) => x[0] === "10Y") || v.curve[v.curve.length - 1];
       const inv = inverted(v);
       const n = d3.select(this);
-      n.select(".inner").attr("transform", "translate(-47,-62)");
       n.select("rect").attr("width", 94).attr("height", 50).attr("stroke", inv ? "#ff4d4f" : "#4a515c");
       n.select("text.t1")
         .attr("x", 7).attr("y", 13)
         .text(`${at.zh} 10年 ${ten[2].toFixed(2)}%`);
       n.select("path").attr("d", curveD(v.curve, 7, 20, 80, 22));
-      this.__box = [-47, -62, 94, 50];
+      this.__w = 94;
+      this.__h = 50;
       n.attr("aria-label", `${at.zh}国债收益率曲线，10 年期 ${ten[2].toFixed(2)}%`);
     })
       .on("pointermove", (ev, [key, v]) => {
@@ -423,8 +505,13 @@ export function createMap({ el, onSelect }) {
       if (b.width < 1 || b.height < 1) return true;
       return b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1;
     };
-    gShip.selectAll("g.ship").each(function () { this.style.visibility = inside(this) ? "" : "hidden"; });
-    gYield.selectAll("g.yieldcard").each(function () { this.style.visibility = inside(this) ? "" : "hidden"; });
+    gShip.selectAll("g.ship").each(function () {
+      if (this.style.display === "none") return;
+      this.style.visibility = inside(this) ? "" : "hidden";
+    });
+    gYield.selectAll("g.yieldcard").each(function () {
+      this.style.visibility = this.__placed === false ? "hidden" : (inside(this) ? "" : "hidden");
+    });
     gCLab.selectAll("g.clab").each(function () { this.style.visibility = inside(this) ? "" : "hidden"; });
     gLab.selectAll("g.ev-label").each(function () {
       if (this.style.display === "none") return;
@@ -432,12 +519,11 @@ export function createMap({ el, onSelect }) {
     });
   }
 
-  /* ---------- 标签防重叠 ---------- */
+  /* ---------- 标签、芯片、国债卡的防重叠 ---------- */
   function overlayBlocks() {
     const r = el.getBoundingClientRect();
     const out = [];
-    for (const id of ["layers", "zoombox", "legend"]) {
-      const node = document.getElementById(id) || document.querySelector(".zoombox");
+    for (const node of [document.getElementById("layers"), document.querySelector(".zoombox")]) {
       if (!node) continue;
       const b = node.getBoundingClientRect();
       if (b.width < 8 || b.height < 8) continue;
@@ -451,44 +537,35 @@ export function createMap({ el, onSelect }) {
     const t = d3.zoomTransform(svg.node());
     const k = t.k || 1;
     const vis = { x1: (0 - t.x) / k, y1: (0 - t.y) / k, x2: (W - t.x) / k, y2: (H - t.y) / k };
-    // 地图上浮着的 HTML 控件，标签不要藏到后面去（屏幕坐标换算到地图坐标）
+    // 地图上浮着的 HTML 控件，标签/芯片都不要藏到后面去（屏幕坐标换算到地图坐标）
     const screenBlocks = overlayBlocks();
     if (rightInset > 0 && !isNarrow()) screenBlocks.push({ x1: W - rightInset - 14, y1: 0, x2: W, y2: H });
     const blocks = screenBlocks.map((b) => ({
       x1: (b.x1 - t.x) / k, y1: (b.y1 - t.y) / k, x2: (b.x2 - t.x) / k, y2: (b.y2 - t.y) / k,
     }));
+    const hit = (a, b) => !(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2);
+    const inView = (b, m = 3) => b.x1 >= vis.x1 + m && b.x2 <= vis.x2 - m && b.y1 >= vis.y1 + m && b.y2 <= vis.y2 - m;
 
-    const shown = new Set();
-    const boxes = [];
-    const seen = new Set();
+    // 事件点先占位：标题和芯片都要让开
     const pointBoxes = [];
+    const seen = new Set();
     for (const s of stories) {
       const p = P(s);
+      if (!Number.isFinite(p[0])) continue;
       const key = `${Math.round(p[0] / 10)},${Math.round(p[1] / 10)}`;
       if (seen.has(key)) continue;
       seen.add(key);
       const r = 3 + (3 + (Number(s.imp) || 5) * 0.5) / k;
       pointBoxes.push({ id: s.id, cx: p[0], cy: p[1], x1: p[0] - r, y1: p[1] - r, x2: p[0] + r, y2: p[1] + r });
     }
-    const fixedBoxes = [];
-    gShip.selectAll("g.ship").each(function () {
-      const p = this.__p;
-      if (!p || !this.getClientRects().length) return;
-      const w = (this.__w || 90) / k;
-      const h = (this.__h || 20) / k;
-      fixedBoxes.push({ x1: p[0], y1: p[1] - h / 2, x2: p[0] + w, y2: p[1] + h / 2 });
-    });
-    gYield.selectAll("g.yieldcard").each(function () {
-      const p = this.__p;
-      const b = this.__box;
-      if (!p || !b || !this.getClientRects().length) return;
-      fixedBoxes.push({ x1: p[0] + b[0] / k, y1: p[1] + b[1] / k, x2: p[0] + (b[0] + b[2]) / k, y2: p[1] + (b[1] + b[3]) / k });
-    });
+
+    // 事件标题（五件大事优先；芯片和曲线卡后放，让位给标题）
+    const shown = new Set();
+    const boxes = [];
     const order = [...stories].sort((a, b) =>
       (b.id === selId ? 1 : 0) - (a.id === selId ? 1 : 0) || (Number(b.imp) || 0) - (Number(a.imp) || 0));
     const cap = k >= 2 ? stories.length : 20;
-    const hit = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
-    const fs = 12.5;
+    const fs = 13.5;
     const topIds = new Set((edition?.top || []).slice(0, 5));
     const titled = new Set(); // 同一件事被流水线拆成多条时，地图上只标一次
     const spots = new Set();  // 同一地点（几像素内）也只标一次，免得几条标签叠在一起
@@ -508,8 +585,8 @@ export function createMap({ el, onSelect }) {
       }
       const p = P(s);
       const title = k < 2 && isNarrow() && s.title.length > 11 ? `${s.title.slice(0, 10)}…` : s.title;
-      const tw = (title.length * fs + 12) / k;
-      const th = 15 / k;
+      const tw = (textW(title, fs) + 14) / k;
+      const th = 19 / k;
       const cands = [
         { x1: p[0] + 8 / k, y1: p[1] - th / 2, x2: p[0] + 8 / k + tw, y2: p[1] + th / 2, a: { x: 8, y: 4.3, anchor: "start" } },
         { x1: p[0] - 8 / k - tw, y1: p[1] - th / 2, x2: p[0] - 8 / k, y2: p[1] + th / 2, a: { x: -8, y: 4.3, anchor: "end" } },
@@ -518,11 +595,10 @@ export function createMap({ el, onSelect }) {
       ];
       let pick = null;
       for (const c of cands) {
-        if (c.x1 < vis.x1 + 3 || c.x2 > vis.x2 - 3 || c.y1 < vis.y1 + 3 || c.y2 > vis.y2 - 3) continue;
+        if (!inView(c)) continue;
         if (boxes.some((b) => hit(c, b))) continue;
         // 五件大事的标题优先：别的点可以压在下面（点照样能点），标题不能被挤掉
         if (!isTop && pointBoxes.some((b) => Math.abs(b.cx - p[0]) > 2 || Math.abs(b.cy - p[1]) > 2 ? hit(c, b) : false)) continue;
-        if (!isTop && fixedBoxes.some((b) => hit(c, b))) continue;
         if (blocks.some((b) => hit(c, b))) continue;
         pick = c;
         break;
@@ -538,22 +614,93 @@ export function createMap({ el, onSelect }) {
         .text(title);
     }
     gLab.selectAll("g.ev-label").style("display", (s) => (shown.has(s.id) ? null : "none"));
-    // 被事件标签压住的海峡芯片、国家名就不显示了（放大后会重新排）
-    gShip.selectAll("g.ship").each(function () {
+
+    // 国债曲线卡：先放在点附近，被浮层（图层面板展开时）挡住就往下挪，别被盖住
+    const yieldBoxes = [];
+    gYield.selectAll("g.yieldcard").each(function () {
       const p = this.__p;
-      this.style.display = "";
       if (!p) return;
-      const w = (this.__w || 90) / k;
-      const h = (this.__h || 20) / k;
-      const box = { x1: p[0], y1: p[1] - h / 2, x2: p[0] + w, y2: p[1] + h / 2 };
-      if (boxes.some((b) => hit(box, b))) this.style.display = "none";
+      // 国家本身不在视野里就别单独飘一张卡片
+      if (p[0] < vis.x1 || p[0] > vis.x2 || p[1] < vis.y1 || p[1] > vis.y2) {
+        this.__placed = false;
+        this.style.visibility = "hidden";
+        return;
+      }
+      const w = this.__w || 94, h = this.__h || 50;
+      const cols = [-47, 10, -104, 64, -152, 122, 180];
+      const rows = [-62, -80, -104, 16, 48, 62, 86, 110];
+      const cands = [];
+      for (const oy of rows) for (const ox of cols) cands.push([ox, oy]);
+      let pick = null;
+      for (let [ox, oy] of cands) {
+        let box = { x1: p[0] + ox / k, y1: p[1] + oy / k, x2: p[0] + (ox + w) / k, y2: p[1] + (oy + h) / k };
+        if (!inView(box)) continue;
+        for (let i = 0; i < 3; i++) {
+          const b = blocks.find((x) => hit(box, x));
+          if (!b) break;
+          const dy = (b.y2 - box.y1) + 6 / k;
+          box = { x1: box.x1, y1: box.y1 + dy, x2: box.x2, y2: box.y2 + dy };
+          oy += dy * k;
+        }
+        if (!inView(box)) continue;
+        if (blocks.some((b) => hit(box, b))) continue;
+        if (boxes.some((b) => hit(box, b))) continue;
+        if (pointBoxes.some((b) => hit(box, b))) continue;
+        if (yieldBoxes.some((b) => hit(box, b))) continue;
+        pick = { box, ox, oy };
+        break;
+      }
+      if (!pick) { this.__placed = false; this.style.visibility = "hidden"; return; }
+      this.__placed = true;
+      this.style.visibility = "";
+      d3.select(this).select(".inner").attr("transform", `translate(${pick.ox},${pick.oy})`);
+      yieldBoxes.push(pick.box);
     });
+
+    // 咽喉芯片：事件点、事件标题、曲线卡、浮层都优先；换个方向放，放不下就不显示（放大后再排）
+    const chipBoxes = [];
+    const chipNodes = gShip.selectAll("g.ship").nodes();
+    for (const n of chipNodes) {
+      if (!n.__show) { n.style.display = "none"; continue; }
+      n.style.display = "";
+    }
+    const chips = chipNodes
+      .filter((n) => n.__show && n.__p)
+      .sort((a, b) => (a.__rank - b.__rank) || (b.__abs - a.__abs));
+    const sides = CHIP_SIDES;
+    for (const n of chips) {
+      const p = n.__p;
+      if (p[0] < vis.x1 || p[0] > vis.x2 || p[1] < vis.y1 || p[1] > vis.y2) { n.style.display = "none"; continue; }
+      let pick = null;
+      for (const side of sides) {
+        const box = chipBox(p, n.__w, n.__h, side, k);
+        if (!inView(box)) continue;
+        if (blocks.some((b) => hit(box, b))) continue;
+        if (boxes.some((b) => hit(box, b))) continue;
+        if (pointBoxes.some((b) => hit(box, b))) continue;
+        if (yieldBoxes.some((b) => hit(box, b))) continue;
+        if (chipBoxes.some((b) => hit(box, b))) continue;
+        pick = { box, side };
+        break;
+      }
+      if (!pick) { n.style.display = "none"; continue; }
+      n.style.display = "";
+      chipLayout(n, pick.side);
+      chipBoxes.push(pick.box);
+    }
+
+    // 国家名最后放，和上面任何东西撞上就不显示
+    const clabBoxes = [];
     gCLab.selectAll("g.clab").each(function (f) {
       const p = this.__p;
       if (!p) return;
       const w = ((f.properties.zh || "").length * 10) / k;
       const box = { x1: p[0] - w / 2 - 2, y1: p[1] - 7 / k, x2: p[0] + w / 2 + 2, y2: p[1] + 7 / k };
-      this.style.display = boxes.some((b) => hit(box, b)) ? "none" : "";
+      const blocked = boxes.some((b) => hit(box, b)) || pointBoxes.some((b) => hit(box, b)) ||
+        chipBoxes.some((b) => hit(box, b)) || yieldBoxes.some((b) => hit(box, b)) ||
+        clabBoxes.some((b) => hit(box, b)) || blocks.some((b) => hit(box, b));
+      this.style.display = blocked ? "none" : "";
+      if (!blocked) clabBoxes.push(box);
     });
   }
 
@@ -588,15 +735,25 @@ export function createMap({ el, onSelect }) {
       `<span><i style="background:${c}"></i>${t}</span>`).join("");
   }
 
-  // 手机上的小屏幕先不放海峡芯片和曲线卡，放大后再出现，免得糊成一团
+  // 手机上的小屏幕先不放曲线卡，放大后再出现，免得糊成一团
+  let lastTier = "";
   function applyVisibility() {
     const roomy = !isNarrow() || K >= 1.6;
+    const tier = K < 2 ? "main" : "all";
     gEv.style("display", layer.story ? null : "none");
     gLab.style("display", layer.story ? null : "none");
     gArc.style("display", layer.links ? null : "none");
-    gShip.style("display", layer.ships && roomy ? null : "none");
+    gShip.style("display", layer.ships ? null : "none");
+    // 咽喉芯片分级：k<2 只留六个主要通道和变化大的，放大后其余才出来
+    gShip.selectAll("g.ship").each(function () {
+      this.__show = layer.ships && (tier === "all" || this.__base);
+    });
     gYield.style("display", layer.yields && roomy ? null : "none");
     gQuake.style("display", layer.quake ? null : "none");
+    if (tier !== lastTier) {
+      lastTier = tier;
+      if (stories.length) placeLabels();
+    }
   }
 
   function applyLayers() {
@@ -788,6 +945,7 @@ export function createMap({ el, onSelect }) {
       if (Number.isFinite(p[0])) setPos(this, p[0], p[1]);
     });
     resetNow();
+    applyVisibility();
     placeLabels();
     rescale();
     cull();
