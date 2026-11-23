@@ -79,7 +79,7 @@ SYS_C = """你为家庭版「今日世界」地图写事件卡片，读者是不
 - cat：conflict(冲突战争) politics(政治外交) economy(经济市场) tech(科技AI) disaster(灾害事故) society(社会民生) science(科学健康)
 - place：中文「城市，国家」；country：中文国名
 - iso3：国家三字代码，必须从下面这份真实列表里选，不要自造：
-{iso_list}
+__ISO_LIST__
 - lat/lng：该事件主要发生地的经纬度（小数，东经为正、西经为负）
 输出 JSON：{"cards":[{"id":事件编号,"title":"","brief":"","why":"","cat":"","place":"","country":"","iso3":"","lat":0,"lng":0}]}
 每件事一张卡，id 用给你的事件编号，不要漏。"""
@@ -354,7 +354,7 @@ def step_c(
     items: Sequence[dict],
     groups: Sequence[dict],
 ) -> list[dict]:
-    system = SYS_C.format(iso_list=_iso_list(geo))
+    system = SYS_C.replace("__ISO_LIST__", _iso_list(geo))
 
     def render(chunk: list[int]) -> str:
         parts = []
@@ -419,7 +419,7 @@ def _sources(source_ids: Iterable[int], items: Sequence[dict]) -> list[dict]:
                 "zh": bool(item.get("zh")),
             }
         )
-    out.sort(key=lambda s: s["zh"])  # 中文源排前面
+    out.sort(key=lambda s: not s["zh"])  # 中文源排前面
     return out[:6]
 
 
