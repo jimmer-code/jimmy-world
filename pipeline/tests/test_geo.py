@@ -42,6 +42,13 @@ def test_country_at():
     assert GEO.country_at(35.0, 138.0) == "JPN"
 
 
+def test_dateline_country_bbox():
+    # 俄罗斯横跨 180°，西伯利亚内陆点不应被当成越界
+    assert GEO.point_ok("RUS", 61.69, 99.22)
+    assert GEO.point_ok("RUS", 55.75, 37.62)
+    assert GEO.point_ok("FJI", -17.7, 178.1)
+
+
 def test_is_china():
     assert is_china("CHN", "")
     assert is_china("TWN", "")
