@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+pipeline/.cache/
+pipeline/.env
+.DS_Store
