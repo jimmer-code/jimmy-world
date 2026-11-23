@@ -38,6 +38,11 @@
     <button class="btn" type="button" id="retryBtn">点这里重试</button>
   </div>
 
+  <div class="firsttip" id="firstTip" hidden>
+    <span>点地图上的圆点，看这件事是怎么回事</span>
+    <button class="firsttip-x" type="button" id="firstTipClose" aria-label="知道了，不再显示这条提示">知道了</button>
+  </div>
+
   <section class="mapbox" id="mapbox" aria-label="世界地图">
     <div class="maphead">
       <div class="regions" id="regions" role="group" aria-label="地区快捷"></div>
@@ -45,7 +50,7 @@
     </div>
     <div class="map" id="map">
       <div class="float layers" id="layers">
-        <h4><span>图层</span><button type="button" id="lyToggle" aria-expanded="false" aria-controls="lyItems" aria-label="展开或收起图层">▾</button></h4>
+        <button class="ly-btn" type="button" id="lyToggle" aria-expanded="false" aria-controls="lyItems">图层 <span class="ly-caret">▾</span></button>
         <div class="ly-items" id="lyItems"></div>
       </div>
       <div class="float zoombox">
@@ -53,11 +58,11 @@
         <button type="button" id="zoomOut" aria-label="缩小">−</button>
         <button type="button" id="zoomReset" aria-label="回到全球">⌂</button>
       </div>
-      <div class="float legend" id="legend" aria-hidden="true"></div>
       <div class="tip" id="tip" hidden></div>
       <div class="detail" id="detail" role="dialog" aria-label="事件详情" hidden></div>
       <div class="map-skeleton" id="mapSkeleton"><span class="mono">地图准备中…</span></div>
     </div>
+    <div class="legendbar" id="legend" aria-label="图例"></div>
   </section>
 
   <section class="top5" id="top5" aria-label="今日五件大事"></section>
