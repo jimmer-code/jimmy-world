@@ -1,0 +1,31 @@
+# 今日世界 — 静态站，公开访问
+# 安装：cp 到 /etc/caddy/world.caddy，主 Caddyfile 里 `import /etc/caddy/world.caddy`，然后 caddy validate + reload
+
+world.acity.me {
+    root * /var/www/world
+    encode gzip zstd
+    file_server
+
+    header {
+        X-Robots-Tag "noindex, nofollow"
+        X-Content-Type-Options "nosniff"
+        -Server
+    }
+
+    @healthz path /healthz
+    handle @healthz {
+        respond "ok" 200
+    }
+
+    # 数据每天更新两次：不缓存，保证打开就是最新一版
+    @data path /data/latest.json /data/index.json
+    header @data Cache-Control "no-cache"
+
+    # 历史版次不会再变
+    @editions path /data/editions/*
+    header @editions Cache-Control "public, max-age=86400"
+
+    # 代码和字体：短缓存，改版后最多 10 分钟生效
+    @assets path /js/* /css/* /vendor/* /fonts/*
+    header @assets Cache-Control "public, max-age=600"
+}
