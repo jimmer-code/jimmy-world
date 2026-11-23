@@ -12,7 +12,7 @@ if [[ $what == web || $what == all ]]; then
   echo "web 已发布"
 fi
 if [[ $what == pipeline || $what == all ]]; then
-  ssh "$BOX" 'mkdir -p /data/home/world/app /data/home/world/log'
+  ssh "$BOX" 'mkdir -p /data/home/world/app/web/data /data/home/world/log'
   rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:/data/home/world/app/pipeline/"
   rsync -az web/data/countries.json "$BOX:/data/home/world/app/web/data/countries.json"
   rsync -az deploy/run-remote.sh "$BOX:/data/home/world/run-remote.sh"
