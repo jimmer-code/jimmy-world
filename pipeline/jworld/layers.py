@@ -122,6 +122,9 @@ def arcgis(path: str, timeout: float = 90, **params) -> list[dict]:
             {**params, "resultOffset": offset, "resultRecordCount": 2000}
         )
         body = json.loads(get(f"{ARC}/{path}/FeatureServer/0/query?{query}", timeout=timeout))
+        if body.get("error"):
+            message = (body["error"] or {}).get("message") or body["error"]
+            raise RuntimeError(f"ArcGIS {path}: {message}")
         features = body.get("features", [])
         rows += [feature["attributes"] for feature in features]
         if not body.get("exceededTransferLimit") or not features:
@@ -138,12 +141,16 @@ def _asof(value) -> str:
 def chokepoints(now: datetime | None = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     ref = arcgis("PortWatch_chokepoints_database", where="1=1", outFields="portid,portname,lat,lon")
+    if not ref:
+        raise RuntimeError("PortWatch 咽喉要道参考表为空")
     since = (now - timedelta(days=42)).strftime("%Y-%m-%d")
     daily = arcgis(
         "Daily_Chokepoints_Data",
         where=f"date >= timestamp '{since} 00:00:00'",
         outFields="portid,portname,date,n_total,n_tanker,n_container",
     )
+    if not daily:
+        raise RuntimeError("PortWatch 日数据为空")
     by_port: dict = {}
     for row in daily:
         by_port.setdefault(row["portid"], []).append(row)
