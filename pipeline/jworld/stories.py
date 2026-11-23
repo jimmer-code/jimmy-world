@@ -593,6 +593,7 @@ def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
         best = max(
             remaining,
             key=lambda s: s.get("imp", 0) * 10
+            - (30 if (s.get("n") or 0) <= 1 else 0)  # 只有一篇报道的不当头条
             - (25 if s.get("region") in regions else 0)
             - (12 if s.get("thread") and s["thread"] in threads else 0),
         )
