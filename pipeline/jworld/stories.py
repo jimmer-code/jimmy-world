@@ -604,6 +604,19 @@ def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
     return [s["id"] for s in chosen]
 
 
+def fit_headline(text: str, low: int = 40, high: int = 70) -> str:
+    """超过 70 字时在标点处收尾，不把句子拦腰截断。"""
+    text = norm_text(text)
+    if len(text) <= high:
+        return text
+    cut = text[:high]
+    for separator in ("；", "。", "！", "？", "，", "、", " "):
+        position = cut.rfind(separator)
+        if low <= position <= high:
+            return cut[:position].strip("，、； ")
+    return cut
+
+
 def ensure_headline(client: LLMClient, headline: str, stories: Sequence[dict]) -> str:
     headline = norm_text(headline)
     if 40 <= len(headline) <= 70:
@@ -621,8 +634,7 @@ def ensure_headline(client: LLMClient, headline: str, stories: Sequence[dict]) -
             headline = text
     except LLMError as exc:
         _log(f"  stories: 改写 headline 失败（{exc}）")
-    if len(headline) > 70:
-        headline = headline[:70]
+    headline = fit_headline(headline)
     _log(f"  stories: headline {len(headline)} 字")
     return headline
 

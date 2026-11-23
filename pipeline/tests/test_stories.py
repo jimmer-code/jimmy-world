@@ -125,3 +125,36 @@ def test_data_summary_handles_null_layers():
     assert summary["quakes"] == ["M5.1 某地"]
     assert "霍尔木兹海峡" in summary["chokepoints"][0]
     assert "yields" not in summary and "fx" not in summary
+
+
+def test_fit_headline_cuts_at_punctuation():
+    long = (
+        "今天，黄仁勋回英伟达当CEO，AI芯片股先跌后涨；美国封锁伊朗，德黑兰放话反击，气田遇袭推高油价；"
+        "俄乌在利比亚海域交手，基辅州遇袭至少15人死亡，北约召开紧急会议讨论下一步。"
+    )
+    assert len(long) > 70
+    out = stories.fit_headline(long)
+    assert len(out) <= 70
+    assert out.endswith("推高油价")
+
+
+def test_fit_headline_keeps_short_text():
+    assert stories.fit_headline("今天世界比较平静。") == "今天世界比较平静。"
+
+
+class FakeClient:
+    def __init__(self, text: str):
+        self.text = text
+
+    def chat_json(self, *args, **kwargs):
+        return {"headline": self.text}
+
+
+def test_ensure_headline_fits_rewrite():
+    long = (
+        "今天，黄仁勋回英伟达当CEO，AI芯片股先跌后涨；美国封锁伊朗，德黑兰放话反击，气田遇袭推高油价；"
+        "俄乌在利比亚海域交手，基辅州遇袭至少15人死亡，北约召开紧急会议讨论下一步。"
+    )
+    out = stories.ensure_headline(FakeClient(long), "太短", [{"title": "测试", "imp": 5}])
+    assert len(out) <= 70
+    assert out.endswith("推高油价")
