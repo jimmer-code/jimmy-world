@@ -1,0 +1,31 @@
+# jimmy-world · 今日世界
+
+给 Jimmy 和家人看的「今天世界上发生了什么」网站：一张以亚洲为中心的平面世界地图，标出今天的大事、事件之间的关联，再加几组好懂的世界数据（海上咽喉、国债收益率、汇率、地震）。全部中文。线上地址 https://world.acity.me（规划中）。
+
+设计参考开源项目 WorldMonitor 的态势控制台风格，但代码自己写：WorldMonitor 是 AGPL，本仓库不拷它的代码和数据文件。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `pipeline/` | Python 数据流水线：抓新闻（`feeds.json` 自选源 + news.acity.me 中文稿）、抓数据层、用 Magpie 上的 `opencode-go/deepseek-v4.1-flash` 归并成事件并写中文卡片、找关联和主线，输出版次 JSON |
+| `web/` | 纯静态网站（无构建步骤）：`index.html` + ES modules + 自带 d3（`web/vendor/`）和字体；读 `data/latest.json` |
+| `web/reference/prototype-flat.html` | 已认可的原型（2026-11-24），视觉方向以它为准 |
+| `docs/data-contract.md` | pipeline → web 的数据格式，两边都以它为准，改格式先改这里 |
+| `docs/ux.md` | 界面规范：给谁用、页面结构、交互 |
+| `deploy/` | 部署脚本、cron、Caddy 片段 |
+
+## 规则
+
+- 网站上所有给人看的文字都是简体中文；读者包括不太会用电脑的长辈，大字、大白话。
+- 生成内容只用付费模型 `opencode-go/deepseek-v4.1-flash`（经 Magpie 网关 `http://100.75.5.101:3425/v1`），key 从环境变量 `MAGPIE_API_KEY` 读，不进仓库。这个模型会先思考，`max_tokens` 至少给 32000，否则正文为空。
+- 数据源只用免费、不用注册的；要注册的先问 Jimmy。
+- 网站不引用外部 CDN 和 Google Fonts（国内访问），所有资源放本站。
+- Python 用项目自己的 `.venv`（`uv venv && uv pip install -e pipeline`）；不往系统或 Homebrew Python 装包。
+
+## 运行
+
+```bash
+cd pipeline && uv run python -m jworld run --out ../web/data      # 跑一轮，写 web/data/latest.json 等
+cd web && python3 -m http.server 8080                               # 本地看
+```
