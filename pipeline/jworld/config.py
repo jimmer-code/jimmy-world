@@ -93,6 +93,9 @@ LLM_CONCURRENCY = int(os.environ.get("JW_CONCURRENCY", "4"))
 LLM_TIMEOUT = float(os.environ.get("JW_LLM_TIMEOUT", "300"))
 LLM_BACKOFF = (10, 30, 60, 120)  # 429/5xx/连接失败/空正文的等待秒数
 
+PANEL_BASE_URL = os.environ.get("JW_PANEL_BASE", "https://panel.kangupiao.cn")
+PANEL_TIMEOUT = float(os.environ.get("JW_PANEL_TIMEOUT", "15"))
+
 NEWS_HOURS = int(os.environ.get("JW_NEWS_HOURS", "24"))
 NEWS_TIMEOUT = float(os.environ.get("JW_NEWS_TIMEOUT", "20"))
 NEWS_WORKERS = int(os.environ.get("JW_NEWS_WORKERS", "24"))
