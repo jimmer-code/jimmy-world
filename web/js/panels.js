@@ -1,319 +1,181 @@
-// 五件大事、要闻、主线、事件关联、数据面板。
-import {
-  CAT, CAT_KEYS, REGIONS, color, esc, sev, oneSentence,
-  CP_ZH, CUR_ZH, DISASTER_ZH, fmtClock, editionLabel,
-} from "./util.js";
+// 右侧栏三个页签（五件大事 / 主线 / 全部）、下方「主线脉络」和「全部要闻」。
+// 故事和主线的点击（data-story / data-thread）由 main.js 统一处理；这里只管筛选控件。
+import { CAT, CAT_KEYS, REGIONS, esc, color, catOf, editionLabel, oneSentence, STATUS } from "./util.js";
+import { storyRow, topCard } from "./detail.js";
 
-const YIELD_ZH = { US: "美国", DE: "德国", JP: "日本" };
+const TABS = [["top", "五件大事"], ["threads", "主线"], ["all", "全部"]];
+const CATALOG_FIRST = 16;
 
-function curveD(curve, w, h, pad = 6) {
-  const vs = curve.map((p) => p[2]);
-  const lo = Math.min(...vs) - 0.05;
-  const hi = Math.max(...vs) + 0.05;
-  const X = (t) => pad + (Math.log(t + 1) / Math.log(31)) * (w - pad * 2);
-  const Y = (v) => h - pad - ((v - lo) / (hi - lo || 1)) * (h - pad * 2);
-  return curve.map((p, i) => `${i ? "L" : "M"}${X(p[1]).toFixed(1)},${Y(p[2]).toFixed(1)}`).join("");
+function filterStories(stories, f) {
+  const q = f.q.trim().toLowerCase();
+  return stories.filter((s) =>
+    (!f.china || s.is_china) &&
+    (f.cat === "all" || catOf(s.cat) === f.cat) &&
+    (f.region === "all" || s.region === f.region) &&
+    (!q || `${s.title} ${s.brief} ${s.place} ${s.country}`.toLowerCase().includes(q)));
 }
-const inverted = (v) => {
-  const g2 = v.curve.find((p) => p[0] === "2Y")?.[2];
-  const g10 = v.curve.find((p) => p[0] === "10Y")?.[2];
-  return g2 != null && g10 != null && g2 > g10;
-};
 
-export function createPanels({ onPick, onRegion }) {
-  const topEl = document.getElementById("top5");
-  const panelsEl = document.getElementById("panels");
-  const regionsEl = document.getElementById("regions");
+export function createPanels({ railEl, threadsEl, catalogEl }) {
+  let ctx = null;
+  let sorted = [];
+  const railF = { china: false, cat: "all", region: "all", q: "" };
+  const catF = { china: false, cat: "all", region: "all", q: "", all: false };
 
-  let ed = null;
-  let byId = new Map();
-  let links = [];
-  let threads = [];
-  let region = "global";
-  let cat = "all";
-  let sel = null;
+  const cats = () => CAT_KEYS.filter((c) => sorted.some((s) => catOf(s.cat) === c));
+  const regs = () => REGIONS.filter((r) => r.id !== "global" && sorted.some((s) => s.region === r.id));
+  const hasChina = () => sorted.some((s) => s.is_china);
 
-  /* ---------- 地区 / 类别 ---------- */
-  const regionChips = () => REGIONS.map((r) =>
-    `<button type="button" data-region="${r.id}" aria-pressed="${r.id === region}">${r.zh}</button>`).join("");
-
-  function setRegion(id, { notify = true } = {}) {
-    region = REGIONS.some((r) => r.id === id) ? id : "global";
-    syncChips();
-    renderNews();
-    if (notify) onRegion(region);
+  /* ---------- 右侧栏页签 ---------- */
+  function railTabs(tab) {
+    const body = tab === "threads" ? threadTab() : tab === "all" ? allTab() : topTab();
+    return `
+    <div class="tabs" role="tablist">${TABS.map(([id, zh]) =>
+      `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === tab}">${zh}${id === "all" ? `<span class="tab-n">${sorted.length}</span>` : ""}</button>`).join("")}</div>
+    <h2 class="rail-mtitle">今日五件大事</h2>
+    <div class="v-body tab-body">${body}</div>`;
   }
 
-  function syncChips() {
-    if (regionsEl) regionsEl.innerHTML = regionChips();
-    const nr = document.getElementById("newsRegions");
-    if (nr) nr.innerHTML = REGIONS.map((r) =>
-      `<button type="button" data-region="${r.id}" aria-pressed="${r.id === region}">${r.zh}</button>`).join("");
-    const cc = document.getElementById("catChips");
-    if (cc) {
-      const cats = ["all", ...CAT_KEYS.filter((c) => (ed.stories || []).some((s) => s.cat === c))];
-      cc.innerHTML = cats.map((c) =>
-        `<button type="button" data-cat="${c}" aria-pressed="${c === cat}">${c === "all" ? "全部" : CAT[c]}</button>`).join("");
-    }
+  function topTab() {
+    const tops = ctx.top.map((id) => ctx.byId.get(id)).filter(Boolean);
+    if (!tops.length) return `<p class="empty">这一版没有排出五件大事。</p>`;
+    return `<ol class="tcards">${tops.map((s, i) => topCard(s, i, ctx)).join("")}</ol>`;
   }
 
-  /* ---------- 五件大事 ---------- */
-  function renderTop5() {
-    const list = (ed.top || []).map((id) => byId.get(id)).filter(Boolean);
-    const five = list.length ? list.slice(0, 5) : [...(ed.stories || [])].sort((a, b) => (b.imp || 0) - (a.imp || 0)).slice(0, 5);
-    topEl.innerHTML = five.map((s, i) => {
-      const [sv, sc] = sev(s.imp);
-      return `<button class="topcard${s.id === sel ? " sel" : ""}" type="button" data-id="${s.id}" style="--card-cat:${color(s.cat)}">
-        <span class="topcard-title"><span class="topcard-num mono">${i + 1}</span>${esc(s.title)}</span>
-        <span class="topcard-brief">${esc(oneSentence(s.brief))}</span>
-        <span class="topcard-foot"><span class="topcard-sev" style="background:${sc}">${sv}</span><span class="topcard-place mono">${esc(s.place)}</span></span>
-      </button>`;
-    }).join("");
+  function threadTab() {
+    const ts = ctx.threads;
+    if (!ts.length) return `<p class="empty">这一版没有主线。</p>`;
+    return `<ul class="tlist">${ts.map((t) => {
+      const ids = (t.story_ids || []).filter((id) => ctx.byId.has(id));
+      const lead = ctx.byId.get(ids[0]);
+      return `<li><button type="button" class="titem" data-thread="${esc(t.id)}" style="--cc:${lead ? color(lead.cat) : "var(--ink-3)"}">
+        <span class="ti-h"><b>${esc(t.name)}</b><span class="ti-n mono">${ids.length} 件</span></span>
+        <span class="ti-note">${esc(t.note || "")}</span>
+      </button></li>`;
+    }).join("")}</ul>`;
   }
 
-  /* ---------- 要闻 ---------- */
-  function row(s, extra = false) {
-    const [sv, sc] = sev(s.imp);
-    return `<button class="row${s.id === sel ? " sel" : ""}${extra ? " extra" : ""}" type="button" data-id="${s.id}">
-      <span class="bar" style="background:${color(s.cat)}"></span>
-      <span class="row-main"><span class="row-title">${esc(s.title)}</span>
-      <span class="row-meta">${esc(s.place)} · ${s.n || 0} 篇报道</span></span>
-      <span class="sev" style="background:${sc}">${sv}</span>
-    </button>`;
+  function toolbar(f, scope) {
+    return `<div class="tools" data-scope="${scope}">
+      ${hasChina() ? `<button type="button" class="chip" data-f="china" aria-pressed="${f.china}">涉华</button>` : ""}
+      <select data-f="cat" aria-label="类别"><option value="all">全部类别</option>${cats().map((c) =>
+        `<option value="${c}"${f.cat === c ? " selected" : ""}>${CAT[c]}</option>`).join("")}</select>
+      <select data-f="region" aria-label="地区"><option value="all">全部地区</option>${regs().map((r) =>
+        `<option value="${r.id}"${f.region === r.id ? " selected" : ""}>${r.zh}</option>`).join("")}</select>
+      <input type="search" data-f="q" placeholder="搜索" value="${esc(f.q)}" aria-label="搜索要闻">
+    </div>`;
   }
 
-  function renderNews() {
-    if (!ed) return;
-    const list = (ed.stories || [])
-      .filter((s) => (cat === "all" || s.cat === cat) && (region === "global" || s.region === region))
-      .sort((a, b) => (b.imp || 0) - (a.imp || 0) || a.id - b.id);
-    const n = document.getElementById("newsN");
-    if (n) n.textContent = `${list.length} 件`;
-    const body = document.getElementById("newsList");
-    const panel = document.getElementById("p-news");
-    if (panel) panel.classList.remove("more-open");
-    if (body) {
-      if (!list.length) {
-        body.innerHTML = `<p class="muted-note">这个筛选下今天没有事件，换一个地区或类别看看。</p>`;
-        return;
-      }
-      const cap = 12;
-      const rows = list.map((s, i) => row(s, i >= cap)).join("");
-      const more = list.length > cap
-        ? `<button class="more" type="button" data-more="news">还有 ${list.length - cap} 件，点开看全部</button>`
-        : "";
-      body.innerHTML = rows + more;
-    }
+  function allTab() {
+    return `${toolbar(railF, "rail")}<ul class="rows" id="railAll">${allRows()}</ul>`;
+  }
+  function allRows() {
+    const list = filterStories(sorted, railF);
+    return list.length ? list.map((s) => storyRow(s, ctx)).join("") : `<li class="empty">没有符合条件的事。</li>`;
   }
 
-  /* ---------- 面板 ---------- */
-  function threadPanel() {
-    if (!threads.length) return "";
-    return `<article class="panel">
-      <header><h3>主线</h3><span class="tag">${threads.length} 条</span></header>
-      <div class="body">${threads.map((t) => {
-        const ids = (t.story_ids || []).map((id) => byId.get(id)).filter(Boolean);
-        const hist = (t.history || []).map((h) =>
-          `<div>${esc(editionLabel(h.edition))}：${esc(h.note)}</div>`).join("");
-        return `<div class="thread">
-          <div class="thread-h"><b>${esc(t.name)}</b><span>${ids.length} 件事</span></div>
-          <p>${esc(t.note)}</p>
-          <div class="th-ids">${ids.map((s) =>
-            `<button class="mini" type="button" data-id="${s.id}">${esc(s.title)}</button>`).join("")}</div>
-          ${hist ? `<div class="th-hist">前几版：${hist}</div>` : ""}
-        </div>`;
-      }).join("")}</div>
-    </article>`;
-  }
-
-  function linkPanel() {
-    if (!links.length) return "";
-    const cap = 8;
-    return `<article class="panel" id="p-links">
-      <header><h3>事件关联</h3><span class="tag">${links.length} 条</span></header>
-      <div class="body">${links.map((l, i) => {
-        const A = byId.get(l.a);
-        const B = byId.get(l.b);
-        if (!A || !B) return "";
-        return `<button class="link${i >= cap ? " extra" : ""}" type="button" data-id="${A.id}">
-          <span class="link-r">${esc(l.reason)}</span>
-          <span class="link-ab">${esc(A.title)}<i>↔</i>${esc(B.title)}</span>
-        </button>`;
-      }).join("")}${links.length > cap
-        ? `<button class="more" type="button" data-more="links">还有 ${links.length - cap} 条，点开看全部</button>` : ""}</div>
-    </article>`;
-  }
-
-  function cpPanel() {
-    const cps = (ed.data?.chokepoints || []).filter((c) => c.base >= 2)
-      .sort((a, b) => Math.abs((b.week - b.base) / b.base) - Math.abs((a.week - a.base) / a.base));
-    if (!cps.length) return "";
-    const rows = cps.slice(0, 16).map((c, i) => {
-      const ch = ((c.week - c.base) / Math.max(c.base, 1)) * 100;
-      const col = Math.abs(ch) < 8 ? "inherit" : ch < 0 ? "#ff7a6b" : "#36d6c3";
-      const sp = c.spark || [];
-      const mx = Math.max(...sp, 1);
-      const pts = sp.map((v, i) =>
-        `${((i / Math.max(sp.length - 1, 1)) * 76).toFixed(1)},${(16 - (v / mx) * 14).toFixed(1)}`).join(" ");
-      return `<tr class="${i >= 10 ? "extra" : ""}">
-        <td class="zh">${esc(c.name_zh || CP_ZH[c.name] || c.name)}</td>
-        <td class="n">${c.week}</td>
-        <td class="n" style="color:${col}">${ch >= 0 ? "+" : ""}${ch.toFixed(0)}%</td>
-        <td><svg width="76" height="18" viewBox="0 0 76 18" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${col === "inherit" ? "#6b727d" : col}" stroke-width="1.2"/></svg></td>
-      </tr>`;
-    }).join("");
-    return `<article class="panel">
-      <header><h3>海上咽喉</h3><span class="tag">PORTWATCH</span></header>
-      <p class="note">${esc(ed.data_notes?.chokepoints || "")}</p>
-      <div class="body"><table class="d">
-        <thead><tr><th>通道</th><th>日均</th><th>变化</th><th>六周走势</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>${cps.length > 10 ? `<button class="more" type="button" data-more="cp">还有 ${cps.length - 10} 条通道</button>` : ""}</div>
-      <div class="panel-foot">近 7 天日均船舶通过量 vs 前 4 周 · IMF PortWatch</div>
-    </article>`;
-  }
-
-  function yieldPanel() {
-    const ys = Object.entries(ed.data?.yields || {}).filter(([k]) => YIELD_ZH[k]);
-    if (!ys.length) return "";
-    const cards = ys.map(([k, v]) => {
-      const inv = inverted(v);
-      const d = curveD(v.curve, 200, 84, 8);
-      const pts = v.curve.map((p) => {
-        const vs = v.curve.map((x) => x[2]);
-        const lo = Math.min(...vs) - 0.05;
-        const hi = Math.max(...vs) + 0.05;
-        const x = 8 + (Math.log(p[1] + 1) / Math.log(31)) * (200 - 16);
-        const y = 84 - 8 - ((p[2] - lo) / (hi - lo || 1)) * (84 - 16);
-        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.1" fill="#e8eaed"/>`;
-      }).join("");
-      const picks = v.curve.filter((p) => ["2Y", "10Y", "30Y"].includes(p[0]));
-      return `<div><b>${YIELD_ZH[k]}国债</b>
-        <div class="v">${esc(v.date)} · ${inv ? '<span style="color:var(--crit)">倒挂</span>' : "正常"}</div>
-        <svg viewBox="0 0 200 84" preserveAspectRatio="none" aria-hidden="true">
-          <path d="${d}" fill="none" stroke="${inv ? "#ff4d4f" : "#ffc53d"}" stroke-width="2" vector-effect="non-scaling-stroke"/>${pts}
-        </svg>
-        <div class="v">${picks.map((p) => `${p[0]} ${p[2].toFixed(2)}%`).join(" · ")}</div></div>`;
-    }).join("");
-    return `<article class="panel">
-      <header><h3>国债收益率曲线</h3><span class="tag">RATES</span></header>
-      <p class="note">${esc(ed.data_notes?.yields || "")}</p>
-      <div class="body"><div class="curves">${cards}</div></div>
-      <div class="panel-foot">美国财政部 · 德国联邦银行 · 日本财务省</div>
-    </article>`;
-  }
-
-  function fxPanel() {
-    const fx = ed.data?.fx;
-    const change = fx?.change || {};
-    const rows = Object.entries(change).filter(([c]) => CUR_ZH[c]).sort((a, b) => b[1] - a[1]);
-    if (!rows.length) return "";
-    const max = Math.max(...rows.map(([, v]) => Math.abs(v)), 0.5);
-    const bars = rows.map(([c, v], i) => {
-      const w = Math.max((Math.abs(v) / max) * 50, 0.8);
-      return `<div class="fxbar${i >= 12 ? " extra" : ""}"><span>${CUR_ZH[c]}</span>
-        <span class="track"><span class="fill" style="${v >= 0 ? "left:50%" : `left:${50 - w}%`};width:${w}%;background:${v >= 0 ? "var(--up)" : "var(--down)"}"></span></span>
-        <span class="n" style="color:${v >= 0 ? "var(--up)" : "var(--down)"}">${v > 0 ? "+" : ""}${v.toFixed(2)}%</span></div>`;
-    }).join("");
-    return `<article class="panel">
-      <header><h3>汇率一周（对美元）</h3><span class="tag">FX</span></header>
-      <p class="note">${esc(ed.data_notes?.fx || "")}</p>
-      <div class="body" style="padding-block:6px">${bars}${rows.length > 12 ? `<button class="more" type="button" data-more="fx">还有 ${rows.length - 12} 种货币</button>` : ""}</div>
-      <div class="panel-foot">${esc(fx.from)} → ${esc(fx.to)} · 欧洲央行参考汇率</div>
-    </article>`;
-  }
-
-  function dangerPanel() {
-    const quakes = [...(ed.data?.quakes || [])].sort((a, b) => b.mag - a.mag).slice(0, 12);
-    const disasters = (ed.data?.disasters || []).slice(0, 8);
-    if (!quakes.length && !disasters.length) return "";
-    const qItems = quakes.map((q, i) => `<div class="danger-item${i >= 6 ? " extra" : ""}">
-      <span class="mag" style="color:var(--high)">${q.mag.toFixed(1)}</span>
-      <span class="nm">${esc(q.place_zh || q.place)}</span>
-      <span class="mt">${fmtClock(q.time)} 北京 · 深 ${Math.round(q.depth)} 公里</span>
-    </div>`).join("");
-    const dItems = disasters.map((d, i) => `<div class="danger-item${i >= 4 ? " extra" : ""}">
-      <span class="mag" style="color:var(--c-society)">${esc(DISASTER_ZH[d.type] || d.type)}</span>
-      <span class="nm">${esc(d.name)}</span>
-      <span class="mt">${esc(d.country)} · ${esc(d.level)}</span>
-    </div>`).join("");
-    return `<article class="panel">
-      <header><h3>地震与灾害</h3><span class="tag">USGS · GDACS</span></header>
-      <p class="note">${esc(ed.data_notes?.quakes || "")}</p>
-      <div class="body danger-list">
-        ${quakes.length ? `<div class="danger-head">地震（按震级）</div>${qItems}` : ""}
-        ${disasters.length ? `<div class="danger-head">灾害预警</div>${dItems}` : ""}
-        ${quakes.length + disasters.length > 10 ? `<button class="more" type="button" data-more="danger">还有 ${quakes.length + disasters.length - 10} 条</button>` : ""}
-      </div>
-    </article>`;
-  }
-
-  function renderPanels() {
-    const parts = [
-      `<article class="panel wide" id="p-news">
-        <header><h3>全部要闻</h3><span class="tag" id="newsN"></span></header>
-        <div class="chips" id="catChips"></div>
-        <div class="chips regions-row" id="newsRegions"></div>
-        <div class="body" id="newsList"></div>
-        <div class="panel-foot">按重要程度排 · 标题来自各家媒体的公开报道</div>
-      </article>`,
-      threadPanel(),
-      linkPanel(),
-      cpPanel(),
-      yieldPanel(),
-      fxPanel(),
-      dangerPanel(),
-    ].filter(Boolean);
-    panelsEl.innerHTML = parts.join("");
-  }
-
-  /* ---------- 交互 ---------- */
-  topEl.addEventListener("click", (e) => {
-    const c = e.target.closest("[data-id]");
-    if (c) onPick(Number(c.dataset.id), { fromCard: true });
+  railEl.addEventListener("input", (e) => {
+    const k = e.target.dataset?.f;
+    if (!k || !e.target.closest('[data-scope="rail"]')) return;
+    railF[k] = e.target.value;
+    const ul = railEl.querySelector("#railAll");
+    if (ul) ul.innerHTML = allRows();
+  });
+  railEl.addEventListener("click", (e) => {
+    const b = e.target.closest('[data-scope="rail"] [data-f="china"]');
+    if (!b) return;
+    railF.china = !railF.china;
+    b.setAttribute("aria-pressed", String(railF.china));
+    const ul = railEl.querySelector("#railAll");
+    if (ul) ul.innerHTML = allRows();
   });
 
-  panelsEl.addEventListener("click", (e) => {
-    const more = e.target.closest("[data-more]");
-    if (more) {
-      const panel = more.closest(".panel");
-      if (panel) panel.classList.add("more-open");
-      return;
-    }
-    const r = e.target.closest("[data-region]");
-    if (r) { setRegion(r.dataset.region); return; }
-    const c = e.target.closest("[data-cat]");
-    if (c) { cat = c.dataset.cat; syncChips(); renderNews(); return; }
-    const b = e.target.closest("[data-id]");
-    if (b) onPick(Number(b.dataset.id));
+  /* ---------- 主线脉络 ---------- */
+  function renderThreads() {
+    const ts = ctx.threads;
+    threadsEl.closest(".sec").hidden = !ts.length;
+    threadsEl.innerHTML = ts.map((t) => {
+      const ids = (t.story_ids || []).filter((id) => ctx.byId.has(id));
+      const items = ids.map((id) => ctx.byId.get(id)).sort((a, b) => (b.imp || 0) - (a.imp || 0));
+      const lead = items[0];
+      const seen = new Set([String(t.note || "").trim()]);
+      const hist = (t.history || []).filter((h) => {
+        const n = String(h?.note || "").trim();
+        if (!n || seen.has(n)) return false;
+        seen.add(n);
+        return true;
+      });
+      return `<article class="thread" style="--cc:${lead ? color(lead.cat) : "var(--ink-3)"}">
+        <button type="button" class="th-h" data-thread="${esc(t.id)}"><b>${esc(t.name)}</b><span class="mono">${ids.length} 件 · 看地图</span></button>
+        <p class="th-note">${esc(t.note || "")}</p>
+        <ul class="th-chips">${items.slice(0, 8).map((s) =>
+          `<li><button type="button" class="schip" data-story="${s.id}" style="--cc:${color(s.cat)}">${esc(s.title)}</button></li>`).join("")}
+          ${items.length > 8 ? `<li><button type="button" class="schip more" data-thread="${esc(t.id)}">+${items.length - 8}</button></li>` : ""}</ul>
+        ${hist.length ? `<ol class="th-hist">${hist.map((h) =>
+          `<li><span class="mono">${esc(editionLabel(h.edition))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol>` : ""}
+      </article>`;
+    }).join("");
+  }
+
+  /* ---------- 全部要闻 ---------- */
+  function catalogTools() {
+    const chip = (k, v, label, on) => `<button type="button" class="chip" data-cf="${k}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
+    return `<div class="ctools">
+      <div class="seg">${chip("china", "0", "全部", !catF.china)}${hasChina() ? chip("china", "1", "涉华", catF.china) : ""}</div>
+      <div class="chips">${chip("cat", "all", "全部类别", catF.cat === "all")}${cats().map((c) => chip("cat", c, CAT[c], catF.cat === c)).join("")}</div>
+      <div class="chips">${chip("region", "all", "全部地区", catF.region === "all")}${regs().map((r) => chip("region", r.id, r.zh, catF.region === r.id)).join("")}</div>
+      <input type="search" data-cf="q" placeholder="搜索标题、地点" value="${esc(catF.q)}" aria-label="搜索要闻">
+    </div>`;
+  }
+  function catalogList() {
+    const list = filterStories(sorted, catF);
+    const shown = catF.all ? list : list.slice(0, CATALOG_FIRST);
+    return `<ul class="cgrid">${shown.map((s) => {
+      const rank = ctx.topRank.has(s.id) ? ctx.topRank.get(s.id) + 1 : null;
+      const stt = ctx.status.get(s.id);
+      return `<li><button type="button" class="ccard" data-story="${s.id}" style="--cc:${color(s.cat)}">
+        <span class="cc-meta">${rank ? `<b class="cc-rank">${rank}</b>` : ""}${esc(CAT[catOf(s.cat)])} · ${esc(s.place || "")}${stt ? ` <em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}</span>
+        <span class="cc-t">${esc(s.title)}</span>
+        <span class="cc-b">${esc(oneSentence(s.brief, 80))}</span>
+      </button></li>`;
+    }).join("") || `<li class="empty">没有符合条件的事。</li>`}</ul>
+    ${list.length > CATALOG_FIRST ? `<button type="button" class="btn more-btn" data-cf="all">${catF.all ? "收起" : `展开全部 ${list.length} 件`}</button>` : ""}`;
+  }
+  function renderCatalog() {
+    catalogEl.closest(".sec").hidden = !sorted.length;
+    catalogEl.innerHTML = `${catalogTools()}<div id="catList">${catalogList()}</div>`;
+  }
+  catalogEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-cf]");
+    if (!b) return;
+    const k = b.dataset.cf;
+    if (k === "all") catF.all = !catF.all;
+    else if (k === "china") catF.china = b.dataset.v === "1";
+    else catF[k] = b.dataset.v;
+    if (k === "all") catalogEl.querySelector("#catList").innerHTML = catalogList();
+    else renderCatalog();
+  });
+  catalogEl.addEventListener("input", (e) => {
+    if (e.target.dataset?.cf !== "q") return;
+    catF.q = e.target.value;
+    catalogEl.querySelector("#catList").innerHTML = catalogList();
   });
 
-  if (regionsEl) {
-    regionsEl.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-region]");
-      if (b) setRegion(b.dataset.region);
-    });
-  }
-
-  function render(edition) {
-    ed = edition;
-    byId = new Map((ed.stories || []).map((s) => [s.id, s]));
-    links = (ed.links || []).filter((l) => byId.has(l.a) && byId.has(l.b));
-    threads = ed.threads || [];
-    sel = null;
-    region = "global";
-    cat = "all";
-    renderTop5();
-    renderPanels();
-    syncChips();
-    renderNews();
-  }
-
-  function setSelected(id) {
-    sel = id;
-    topEl.querySelectorAll(".topcard").forEach((c) => c.classList.toggle("sel", Number(c.dataset.id) === id));
-    panelsEl.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", Number(r.dataset.id) === id));
-  }
-
-  return { render, setSelected, setRegion, getRegion: () => region };
+  return {
+    setContext(c) {
+      ctx = c;
+      sorted = [...c.stories].sort((a, b) => {
+        const ra = c.topRank.has(a.id) ? c.topRank.get(a.id) : 99;
+        const rb = c.topRank.has(b.id) ? c.topRank.get(b.id) : 99;
+        return ra - rb || (b.imp || 0) - (a.imp || 0);
+      });
+      Object.assign(railF, { china: false, cat: "all", region: "all", q: "" });
+      Object.assign(catF, { china: false, cat: "all", region: "all", q: "", all: false });
+      renderThreads();
+      renderCatalog();
+    },
+    railTabs,
+    sortedIds: () => sorted.map((s) => s.id),
+    railAllIds: () => filterStories(sorted, railF).map((s) => s.id),
+    catalogIds: () => filterStories(sorted, catF).map((s) => s.id),
+  };
 }
