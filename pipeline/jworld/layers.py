@@ -270,11 +270,13 @@ def fx(now: datetime | None = None) -> dict:
     first, last = doc["rates"][days[0]], doc["rates"][days[-1]]
     # 每 1 美元能换多少本币；本币兑美元变化 = first/last - 1（正 = 本币升值）
     cny_rates = {}
-    for currency in ("USD", "EUR", "HKD", "GBP"):
-        if currency in last and "CNY" in last:
-            cny_rates[currency] = round(last["CNY"] / last[currency], 6)
-    if "JPY" in last and "CNY" in last:
-        cny_rates["JPY100"] = round(last["CNY"] / last["JPY"] * 100, 6)
+    if "CNY" in last:
+        cny_rates["USD"] = round(last["CNY"], 4)
+        for currency in ("EUR", "HKD", "GBP"):
+            if currency in last and last[currency]:
+                cny_rates[currency] = round(last["CNY"] / last[currency], 4)
+        if "JPY" in last and last["JPY"]:
+            cny_rates["JPY100"] = round(last["CNY"] / last["JPY"] * 100, 4)
     return {
         "from": days[0],
         "to": days[-1],
@@ -325,7 +327,7 @@ def markets(now: datetime | None = None) -> dict | None:
     """抓取免费的全球市场晴雨表，单个来源或单个标的失败不影响其它标的。"""
     now = now or datetime.now(timezone.utc)
     commodities, indices = [], []
-    sina_url = "https://hq.sinajs.cn/list=hf_OIL,hf_CL,hf_GC,hf_SI,hf_NG,hf_CAD,gb_inx,gb_ixic,sh000001,b_DAX,DINIW"
+    sina_url = "https://hq.sinajs.cn/list=hf_OIL,hf_CL,hf_GC,hf_SI,hf_NG,hf_CAD,gb_inx,gb_ixic,sh000001,rt_hkHSI,b_NKY,b_DAX,DINIW"
     try:
         sina = _sina_fields(_market_get(sina_url, {"Referer": "https://finance.sina.com.cn/"}))
     except Exception as exc:
@@ -345,20 +347,31 @@ def markets(now: datetime | None = None) -> dict | None:
         previous = _number(fields[7] if len(fields) > 7 else None)
         if price is not None:
             commodities.append({"id": ident, "name": name, "price": price, "change_pct": _pct(price, previous), "unit": unit})
-    index_specs = {
-        "spx": ("gb_inx", "标普500", "americas"), "ndx": ("gb_ixic", "纳斯达克", "americas"),
-        "sse": ("sh000001", "上证指数", "asia"), "dax": ("b_DAX", "德国DAX", "europe"),
-    }
-    for ident, (symbol, name, region) in index_specs.items():
+    # 新浪股指（覆盖 6 大市场，东财成功时再补全/刷新）：
+    # gb_*:[1]=现价,[2]=涨跌幅；sh000001:[3]=现价,[2]=昨收；rt_hkHSI:[6]=现价,[8]=涨跌幅；b_*:[1]=现价,[3]=涨跌幅
+    sina_index_specs = (
+        ("spx", "gb_inx", "标普500", "americas", 1, 2, None),
+        ("ndx", "gb_ixic", "纳斯达克", "americas", 1, 2, None),
+        ("sse", "sh000001", "上证指数", "asia", 3, None, 2),
+        ("hsi", "rt_hkHSI", "恒生指数", "asia", 6, 8, None),
+        ("n225", "b_NKY", "日经225", "asia", 1, 3, None),
+        ("dax", "b_DAX", "德国DAX", "europe", 1, 3, None),
+    )
+    for ident, symbol, name, region, p_idx, pct_idx, prev_idx in sina_index_specs:
         fields = sina.get(symbol) or []
-        price = _number(fields[1] if symbol == "DINIW" and len(fields) > 1 else (fields[0] if fields else None))
-        previous = _number(fields[3] if symbol == "DINIW" and len(fields) > 3 else (fields[1] if len(fields) > 1 else None))
-        if price is not None:
-            indices.append({"id": ident, "name": name, "price": price, "change_pct": _pct(price, previous), "region": region})
+        price = _number(fields[p_idx] if len(fields) > p_idx else None)
+        if price is None or price <= 0:
+            continue
+        if pct_idx is not None:
+            change = _number(fields[pct_idx] if len(fields) > pct_idx else None)
+        else:
+            prev = _number(fields[prev_idx] if prev_idx is not None and len(fields) > prev_idx else None)
+            change = _pct(price, prev)
+        indices.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "region": region})
     dxy_fields = sina.get("DINIW") or []
     dxy_price = _number(dxy_fields[1] if len(dxy_fields) > 1 else None)
     dxy_prev = _number(dxy_fields[3] if len(dxy_fields) > 3 else None)
-    dxy = {"name": "美元指数", "price": dxy_price, "change_pct": _pct(dxy_price, dxy_prev)} if dxy_price is not None else None
+    dxy = {"name": "美元指数", "price": round(dxy_price, 2), "change_pct": _pct(dxy_price, dxy_prev)} if dxy_price is not None else None
     try:
         east_url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f4&secids=100.SPX,100.NDX,100.N225,100.HSI,1.000001,100.GDAXI,101.GC00Y,102.CL00Y"
         east = {str(row.get("f12")): row for row in _eastmoney_rows(_market_get(east_url, {"Referer": "https://quote.eastmoney.com/"}))}
@@ -376,17 +389,23 @@ def markets(now: datetime | None = None) -> dict | None:
         change = _number(row.get("f3")) if row else None
         if price is not None:
             indices = [x for x in indices if x["id"] != ident]
-            indices.append({"id": ident, "name": name, "price": price, "change_pct": change, "region": region})
+            indices.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "region": region})
+    # 东财黄金/WTI 只在对应大宗商品缺失时兜底，不覆盖新浪实时报价
+    have_commodities = {x["id"] for x in commodities}
     for code, (ident, name, unit) in (("GC00Y", ("gold", "黄金", "美元/盎司")), ("CL00Y", ("wti", "WTI原油", "美元/桶"))):
+        if ident in have_commodities:
+            continue
         row = east.get(code)
         price = _number(row.get("f2")) if row else None
+        change = _number(row.get("f3")) if row else None
         if price is not None:
-            commodities = [x for x in commodities if x["id"] != ident]
-            commodities.append({"id": ident, "name": name, "price": price, "change_pct": _number(row.get("f3")), "unit": unit})
+            commodities.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "unit": unit})
     try:
         btc = json.loads(get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true").decode("utf-8"))
         row = btc.get("bitcoin") or {}
-        crypto = [{"id": "btc", "name": "比特币", "price": _number(row.get("usd")), "change_pct": _number(row.get("usd_24h_change")), "unit": "美元"}] if _number(row.get("usd")) is not None else []
+        btc_price = _number(row.get("usd"))
+        btc_chg = _number(row.get("usd_24h_change"))
+        crypto = [{"id": "btc", "name": "比特币", "price": round(btc_price, 2), "change_pct": round(btc_chg, 2) if btc_chg is not None else None, "unit": "美元"}] if btc_price is not None else []
     except Exception as exc:
         _log(f"  markets: CoinGecko失败 {type(exc).__name__}")
         crypto = []

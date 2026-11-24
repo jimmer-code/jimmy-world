@@ -47,9 +47,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         log(f"layers: {name} = {'null' if value is None else 'ok'}")
 
     client = LLMClient()
-    layer_data["quakes"], layer_data["disasters"] = stories.translate_hazards(
+    q_zh, d_zh = stories.translate_hazards(
         client, layer_data.get("quakes") or [], layer_data.get("disasters") or []
     )
+    if layer_data.get("quakes") is not None:
+        layer_data["quakes"] = q_zh
+    if layer_data.get("disasters") is not None:
+        layer_data["disasters"] = d_zh
 
     try:
         result = stories.build(client, geo, items, layer_data, prev, edition_id, generated)

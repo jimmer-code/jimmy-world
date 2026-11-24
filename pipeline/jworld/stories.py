@@ -753,20 +753,23 @@ def translate_quake_places(client: LLMClient, quakes: Sequence[dict]) -> list[di
 
 def translate_hazards(client: LLMClient, quakes: Sequence[dict], disasters: Sequence[dict]) -> tuple[list[dict], list[dict]]:
     """一次调用翻译地震和 GDACS 灾害，预警等级用固定中文映射。"""
+    if not quakes and not disasters:
+        return [], []
     quake_places = sorted({q.get("place") for q in quakes if q.get("place")})
-    hazard_names = sorted({(d.get("name") or "") for d in disasters})
-    countries = sorted({(d.get("country") or "") for d in disasters})
-    prompt = {"quakes": quake_places, "disasters": hazard_names, "countries": countries}
+    hazard_names = sorted({(d.get("name") or "") for d in disasters if d.get("name")})
+    countries = sorted({(d.get("country") or "") for d in disasters if d.get("country")})
     mapping = {}
-    try:
-        doc = client.chat_json(
-            "把输入中的英文地震地名和灾害名称、国家名翻成自然简体中文。只输出 JSON："
-            "{\"quakes\":{英文:中文},\"disasters\":{英文:中文},\"countries\":{英文:中文}}",
-            json.dumps(prompt, ensure_ascii=False), "hazards-zh",
-        )
-        mapping = doc if isinstance(doc, dict) else {}
-    except LLMError as exc:
-        _log(f"  layers: 灾害翻译失败（{exc}）")
+    if quake_places or hazard_names or countries:
+        prompt = {"quakes": quake_places, "disasters": hazard_names, "countries": countries}
+        try:
+            doc = client.chat_json(
+                "把输入中的英文地震地名和灾害名称、国家名翻成自然简体中文。只输出 JSON："
+                "{\"quakes\":{英文:中文},\"disasters\":{英文:中文},\"countries\":{英文:中文}}",
+                json.dumps(prompt, ensure_ascii=False), "hazards-zh",
+            )
+            mapping = doc if isinstance(doc, dict) else {}
+        except LLMError as exc:
+            _log(f"  layers: 灾害翻译失败（{exc}）")
     qout = []
     for quake in quakes:
         item = dict(quake)
