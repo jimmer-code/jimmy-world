@@ -41,7 +41,11 @@
 <main class="wrap">
   <section class="lead" aria-label="今日总述">
     <h1 class="headline" id="headline"><span class="sk sk-h"></span><span class="sk sk-h short"></span></h1>
-    <div class="pulse" id="pulse" aria-label="行情脉搏"></div>
+    <div class="pulse-wrap" id="pulseWrap" hidden>
+      <div class="pulse" id="pulse" aria-label="行情脉搏"></div>
+      <button type="button" class="pulse-nav" data-pulse-nav="-1" aria-label="行情向左翻"><svg class="ic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
+      <button type="button" class="pulse-nav" data-pulse-nav="1" aria-label="行情向右翻"><svg class="ic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg></button>
+    </div>
   </section>
 
   <div class="boot-error" id="bootError" hidden>
@@ -109,6 +113,19 @@
   <button class="sheet-x ib" type="button" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
   <div class="sheet-body" id="sheetBody"></div>
 </div>
+
+<!-- 桌面宽阅读抽屉：首屏以下点开新闻从这里滑出，遮住背景但页面不滚动 -->
+<div class="reader-scrim" id="readerScrim" hidden></div>
+<aside class="reader" id="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle" hidden>
+  <header class="reader-head">
+    <h2 id="readerTitle">要闻详情</h2>
+    <button class="reader-x ib" type="button" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+  </header>
+  <div class="reader-body" id="readerBody"></div>
+</aside>
+
+<!-- 区块快跳药丸：滚过一屏后浮出 -->
+<div class="jump-pill" id="jumpPill" hidden></div>
 
 <dialog class="archive" id="archiveModal" aria-labelledby="archiveTitle">
   <div class="ar-in">
