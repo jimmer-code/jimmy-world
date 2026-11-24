@@ -1,7 +1,7 @@
 // 入口：加载数据，串起地球、右侧栏 / 手机抽屉、下方 Bento 各区；版次前后翻页与往期弹窗；维护 URL 状态。
 import {
-  getJSON, parseHash, writeHash, editionLabel, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, reducedMotion,
-  editionKind, KIND_ZH, fmtClock, icon, hotIds,
+  getJSON, parseHash, writeHash, editionLabel, editionSlot, editionSortKey, bjParts, esc, statusMap, isDesktop,
+  dateMD, REGIONS, reducedMotion, editionKind, KIND_ZH, fmtClock, icon, hotIds,
 } from "./util.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
@@ -394,13 +394,9 @@ matchMedia("(min-width: 960px)").addEventListener("change", () => {
   renderRail();
 });
 
-// 窄屏顶栏放不下「11月24日 晚报」，换成「11/24 晚报」
+// 窄屏顶栏放不下「11月24日 15:00 收盘」，换成紧凑的「11/24 收盘」
 const narrow = matchMedia("(max-width: 420px)");
-function edLabel(id) {
-  if (!narrow.matches) return editionLabel(id);
-  const m = /^\d{4}-(\d{2})-(\d{2})-(am|pm)$/.exec(String(id ?? ""));
-  return m ? `${Number(m[1])}/${Number(m[2])} ${KIND_ZH[m[3]]}` : editionLabel(id);
-}
+const edLabel = (id) => editionLabel(id, { compact: narrow.matches });
 narrow.addEventListener("change", () => {
   const sel = $("edSel");
   [...sel.options].forEach((o) => { o.textContent = edLabel(o.value); });
@@ -434,7 +430,7 @@ function renderAll() {
   sel.disabled = opts.length < 2;
   const kind = editionKind(ed);
   const badge = $("editionBadge");
-  badge.textContent = KIND_ZH[kind];
+  badge.textContent = editionSlot(ed)?.zh || KIND_ZH[kind];
   badge.dataset.kind = kind;
   badge.hidden = false;
   const cur = state.index.findIndex((x) => x.id === ed.id);
@@ -481,12 +477,15 @@ const WEEK = "日一二三四五六";
 const bjToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
 
 function renderArchive() {
+  // 弹层说明写在 index.html 的静态文案里，按现行 7 档排期就地纠正
+  const note = archiveModal.querySelector(".ar-note");
+  if (note) note.textContent = "每天 0 / 6 / 9 / 12 / 15 / 18 / 21 点整出新版";
   const entries = [...state.index];
   if (state.ed?.id && !entries.some((x) => x.id === state.ed.id)) {
     entries.push({ id: state.ed.id, generated: state.ed.generated, headline: state.ed.headline, stories: state.ed.stats?.stories ?? state.ed.stories?.length });
   }
   const days = new Map();
-  for (const x of entries.sort((a, b) => String(b.id).localeCompare(String(a.id)))) {
+  for (const x of entries.sort((a, b) => editionSortKey(b.id) - editionSortKey(a.id) || String(b.id).localeCompare(String(a.id)))) {
     const day = String(x.id).slice(0, 10);
     if (!days.has(day)) days.set(day, []);
     days.get(day).push(x);
@@ -497,11 +496,12 @@ function renderArchive() {
     const wd = Number.isFinite(y) ? `周${WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}` : "";
     return `<section class="ar-day"><h3><span>${dateMD(day, "zh") || esc(day)}</span>${wd ? `<em>${wd}</em>` : ""}${day === today ? `<em class="ar-today">今天</em>` : ""}</h3>
       <div class="ar-row">${rows.map((x) => {
-        const kind = editionKind(x);
+        const slot = editionSlot(x);
+        const kind = slot?.kind || editionKind(x);
         const isCur = x.id === state.ed?.id;
         const n = Number(x.stories);
         return `<button type="button" class="ar-item k-${kind}${isCur ? " is-cur" : ""}" data-archive-id="${esc(x.id)}"${isCur ? ` aria-current="true"` : ""}>
-          <span class="ar-top"><span class="ed-kind" data-kind="${kind}">${KIND_ZH[kind]}</span>${x.generated ? `<span class="num">${fmtClock(x.generated)}</span>` : ""}${Number.isFinite(n) && n > 0 ? `<span class="num">${n} 件</span>` : ""}${isCur ? `<span class="ar-cur">正在看</span>` : ""}</span>
+          <span class="ar-top"><span class="ed-kind" data-kind="${kind}">${slot?.clock ? `<span class="num">${slot.clock}</span>` : ""}${esc(slot?.zh || KIND_ZH[kind])}</span>${x.generated ? `<span class="num">${fmtClock(x.generated)}</span>` : ""}${Number.isFinite(n) && n > 0 ? `<span class="num">${n} 件</span>` : ""}${isCur ? `<span class="ar-cur">正在看</span>` : ""}</span>
           <span class="ar-hl">${esc(x.headline || editionLabel(x.id))}</span>
         </button>`;
       }).join("")}</div></section>`;
@@ -567,7 +567,8 @@ async function boot() {
       getJSON("data/index.json").catch(() => []),
       state.countries ? Promise.resolve(state.countries) : getJSON("data/countries.json"),
     ]);
-    state.index = Array.isArray(index) ? index : [];
+    state.index = (Array.isArray(index) ? index : []).slice()
+      .sort((a, b) => editionSortKey(b?.id) - editionSortKey(a?.id) || String(b?.id).localeCompare(String(a?.id)));
     state.countries = countries;
     const latestId = state.index[0]?.id;
     const ed = await loadEdition(h.e, latestId);
