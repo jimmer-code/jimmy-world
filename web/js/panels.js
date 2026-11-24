@@ -21,6 +21,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
   let ctx = null;
   let sorted = [];
   let rankView = "top"; // 要闻页签里的榜：top 五件大事 | hot 最热关注
+  let region = "global"; // 地区联动：跟随地球上的地区选择，要闻榜单只列本区事件
   const catF = { china: false, cat: "all", region: "all", q: "", all: false, sort: "imp" };
 
   const cats = () => CAT_KEYS.filter((c) => sorted.some((s) => catOf(s.cat) === c));
@@ -48,12 +49,20 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
     const seg = `<div class="seg seg-sm rail-rank" role="group" aria-label="要闻榜单">
       <button type="button" data-rank="top" aria-pressed="${!hot}">五件大事</button>
       <button type="button" data-rank="hot" aria-pressed="${hot}">最热关注</button></div>`;
-    const tops = ((hot ? ctx.hot : ctx.top) || []).map((id) => ctx.byId.get(id)).filter(Boolean);
-    if (!tops.length) return `${seg}<p class="empty">本期暂无要闻。</p>`;
-    const rest = ctx.stories.length - tops.length;
-    return `${seg}
+    // 地区联动：地区不是 global 时栏顶出现筛选条，榜单只列该地区事件，不足 5 件有几件列几件
+    const rg = region !== "global" ? region : null;
+    const rN = rg ? ctx.stories.filter((s) => s.region === rg).length : 0;
+    const rbar = rg ? `<div class="rail-region"><span class="rr-i">${esc(REGION_ZH[rg] || rg)} · <b class="num">${rN} 件</b></span>
+      <button type="button" class="rr-x" data-region="global">回到全球</button></div>` : "";
+    let tops = ((hot ? ctx.hot : ctx.top) || []).map((id) => ctx.byId.get(id)).filter(Boolean);
+    if (rg) tops = tops.filter((s) => s.region === rg);
+    if (!tops.length) {
+      return `${rbar}${seg}<p class="empty">${rg ? "这一地区今天没有大事" : "本期暂无要闻。"}</p>`;
+    }
+    const rest = (rg ? rN : ctx.stories.length) - tops.length;
+    return `${rbar}${seg}
       <ol class="tcards" data-seq="${hot ? "hot" : "top"}">${tops.map((s, i) => topCard(s, i, { status: ctx.status, heat: hot })).join("")}</ol>
-      ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
+      ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${rg ? rN : ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
   }
 
   function threadTab() {
@@ -168,6 +177,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
         return ra - rb || (impScore(b) ?? 0) - (impScore(a) ?? 0);
       });
       rankView = "top";
+      region = "global";
       Object.assign(catF, { china: false, cat: "all", region: "all", q: "", all: false, sort: "imp" });
       renderThreads();
       renderCatalog();
@@ -177,9 +187,10 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
     setRank(v) {
       rankView = v === "hot" ? "hot" : "top";
     },
-    // 地球上选了地区，全部要闻跟着只列该地区
+    // 地球上选了地区，右栏榜单与全部要闻跟着只列该地区
     setRegion(id) {
-      catF.region = id && id !== "global" ? id : "all";
+      region = id && REGION_ZH[id] && id !== "global" ? id : "global";
+      catF.region = region !== "global" ? region : "all";
       catF.all = false;
       if (ctx) renderCatalog();
     },
