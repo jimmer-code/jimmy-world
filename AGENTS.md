@@ -8,7 +8,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `pipeline/` | Python 数据流水线：抓新闻（`feeds.json` 自选源 + news.acity.me 中文稿）、抓数据层、用 Magpie 上的 `opencode-go/deepseek-v4.1-flash` 归并成事件并写中文卡片、找关联和主线，输出版次 JSON |
+| `pipeline/` | Python 数据流水线：抓新闻（`feeds.json` 自选源 + news.acity.me 中文稿）、抓数据层、本地聚类 + OpenRouter Jev 四维打分、默认直连 OpenCode Go `deepseek-v4.1-flash`（回退 Magpie）写中文卡片与主线，输出版次 JSON |
 | `web/` | 纯静态网站（无构建步骤）：`index.html` + ES modules + 自带 d3（`web/vendor/`）和字体；读 `data/latest.json` |
 | `web/reference/prototype-flat.html` | 已认可的原型（2026-11-24），视觉方向以它为准 |
 | `web/reference/news-map-proto.html` | 要闻地图三方案对比原型（2026-11-24），选定「A+B 结合」：国家件数热度 + 五件大事标题卡 |
@@ -19,7 +19,7 @@
 ## 规则
 
 - 网站上所有给人看的文字都是简体中文；读者包括不太会用电脑的长辈，大字、大白话。
-- 生成内容只用付费模型 `opencode-go/deepseek-v4.1-flash`（经 Magpie 网关 `http://100.75.5.101:3425/v1`），key 从环境变量 `MAGPIE_API_KEY` 读，不进仓库。这个模型会先思考，`max_tokens` 至少给 32000，否则正文为空。
+- 生成内容默认直连 OpenCode Go 官方端点 `https://opencode.ai/zen/go/v1/chat/completions`（付费模型 `deepseek-v4.1-flash`，key 从环境变量 `OPENCODE_API_KEY` 读，不进仓库；缺失时自动回退 Magpie 网关 `MAGPIE_API_KEY` + `opencode-go/deepseek-v4.1-flash`）。这个模型会先思考，`max_tokens` 至少给 32000，否则正文为空。
 - 数据源只用免费、不用注册的；要注册的先问 Jimmy。
 - 网站不引用外部 CDN 和 Google Fonts（国内访问），所有资源放本站。
 - 唯一例外是访问统计：`index.html` 引了 ops-hub 自建 Umami 的 `https://analytics.kangupiao.cn/script.js`（站点名 `jimmy-world`，只在 world.acity.me 计数）。每天访客数看 `ops status` 面板的访问量一栏，或 `ops monitor` 打开 Umami。
