@@ -347,6 +347,68 @@ def _usd_quotes() -> list[dict]:
     return out
 
 
+# 人民币视角：per 个外币 = rate 元（JPY/KRW 按 100 计）；全部由 usd 报价确定性换算
+FX_CNY_SPECS = (
+    ("USD", "美元", 1), ("EUR", "欧元", 1), ("JPY", "日元", 100),
+    ("GBP", "英镑", 1), ("HKD", "港币", 1), ("KRW", "韩元", 100),
+)
+
+
+def _fx_cny(usd: list[dict]) -> list[dict]:
+    """X/CNY = USDCNY / USDX；涨跌 = (1+USDCNY%)/(1+USDX%) − 1（正 = 外币升值）。"""
+    base = {row["code"]: row for row in usd}
+    cny_row = base.get("CNY") or {}
+    usdcny = _number(cny_row.get("rate"))
+    cny_chg = _number(cny_row.get("change_pct"))
+    if not usdcny:
+        return []
+    out = []
+    for code, name, per in FX_CNY_SPECS:
+        row = base.get(code) or {}
+        rate = _number(row.get("rate"))
+        if code == "USD":
+            cny_rate, chg = usdcny, cny_chg
+        elif not rate or rate <= 0:
+            continue
+        else:
+            cny_rate = usdcny / rate * per
+            chg = None
+            x_chg = _number(row.get("change_pct"))
+            if cny_chg is not None and x_chg is not None:
+                chg = ((1 + cny_chg / 100) / (1 + x_chg / 100) - 1) * 100
+        out.append({"code": code, "name": name, "per": per,
+                    "rate": round(cny_rate, 4 if per == 1 else 2),
+                    "change_pct": round(chg, 2) if chg is not None else None})
+    return out
+
+
+# 国际惯例报价：EUR/USD、GBP/USD 为 1 欧/镑换多少美元；USD/JPY、USD/CNY 为 1 美元换多少
+FX_PAIR_SPECS = (
+    ("EUR/USD", "欧元兑美元", "EUR", True), ("GBP/USD", "英镑兑美元", "GBP", True),
+    ("USD/JPY", "美元兑日元", "JPY", False), ("USD/CNY", "美元兑人民币", "CNY", False),
+)
+
+
+def _fx_pairs(usd: list[dict]) -> list[dict]:
+    base = {row["code"]: row for row in usd}
+    out = []
+    for pair, name, code, invert in FX_PAIR_SPECS:
+        row = base.get(code) or {}
+        rate = _number(row.get("rate"))
+        if not rate or rate <= 0:
+            continue
+        chg = _number(row.get("change_pct"))
+        if invert:
+            pair_rate = 1 / rate
+            pair_chg = (1 / (1 + chg / 100) - 1) * 100 if chg is not None else None
+        else:
+            pair_rate, pair_chg = rate, chg
+        out.append({"pair": pair, "name": name,
+                    "rate": round(pair_rate, 4 if pair_rate < 100 else 2),
+                    "change_pct": round(pair_chg, 2) if pair_chg is not None else None})
+    return out
+
+
 def fx(now: datetime | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)
     out: dict = {}
@@ -377,6 +439,8 @@ def fx(now: datetime | None = None) -> dict | None:
         usd = _usd_quotes()
         if usd:
             out["usd"] = usd
+            out["cny"] = _fx_cny(usd)
+            out["pairs"] = _fx_pairs(usd)
             out["asof"] = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
     except Exception as exc:
         _log(f"  fx: 新浪外汇失败 {type(exc).__name__}")
@@ -432,86 +496,305 @@ def _eastmoney_rows(raw: bytes | str) -> list[dict]:
     return list(diff.values()) if isinstance(diff, dict) else diff
 
 
+# 全球股指统一规格：markets.indices 与 markets.world 共用同一次抓取与解析结果，
+# 同一指数在两处 price / change_pct 完全一致（不再出现 DAX 两个数）。
+# (ident, 中文名, region, iso3, 地图短名, 东财 secid 候选, 新浪 symbol, 当地时区, 新浪版式, 主指数, world 主指数)
+INDEX_SPECS = (
+    ("sse", "上证指数", "asia", "CHN", "中", ("1.000001",), "sh000001", "Asia/Shanghai", "sh", True, True),
+    ("hsi", "恒生指数", "asia", "HKG", "港", ("100.HSI",), "rt_hkHSI", "Asia/Hong_Kong", "hk", True, True),
+    ("spx", "标普500", "americas", "USA", "美", ("100.SPX",), "gb_inx", "America/New_York", "gb", True, True),
+    ("n225", "日经225", "asia", "JPN", "日", ("100.N225",), "b_NKY", "Asia/Tokyo", "b", True, True),
+    ("kospi", "韩国KOSPI", "asia", "KOR", "韩", ("100.KS11",), "b_KOSPI", "Asia/Seoul", "b", False, True),
+    ("twii", "台湾加权", "asia", "TWN", "台", ("100.TWII",), None, "Asia/Taipei", "b", False, True),
+    ("sensex", "印度SENSEX", "asia", "IND", "印", ("100.SENSEX",), "b_SENSEX", "Asia/Kolkata", "b", False, True),
+    ("asx200", "澳洲标普200", "oceania", "AUS", "澳", ("100.AS51",), "b_AS51", "Australia/Sydney", "b", False, True),
+    ("nz50", "新西兰50", "oceania", "NZL", "新西", ("100.NZ50",), None, "Pacific/Auckland", "b", False, True),
+    ("sti", "新加坡海峡时报", "asia", "SGP", "新", ("100.STI",), "b_STI", "Asia/Singapore", "b", False, True),
+    ("jkse", "印尼综合", "asia", "IDN", "印尼", ("100.JKSE",), "b_JCI", "Asia/Jakarta", "b", False, True),
+    ("set", "泰国SET", "asia", "THA", "泰", ("100.SET",), None, "Asia/Bangkok", "b", False, True),
+    ("klse", "马来西亚KLCI", "asia", "MYS", "马", ("100.KLSE",), None, "Asia/Kuala_Lumpur", "b", False, True),
+    ("psi", "菲律宾综合", "asia", "PHL", "菲", ("100.PSI",), None, "Asia/Manila", "b", False, True),
+    ("vnindex", "越南胡志明", "asia", "VNM", "越", ("100.VNINDEX",), None, "Asia/Ho_Chi_Minh", "b", False, True),
+    ("kse100", "巴基斯坦KSE100", "asia", "PAK", "巴基", ("100.KSE100",), "b_KSE100", "Asia/Karachi", "b", False, True),
+    ("ftse", "英国富时100", "europe", "GBR", "英", ("100.FTSE",), "b_UKX", "Europe/London", "b", False, True),
+    ("dax", "德国DAX", "europe", "DEU", "德", ("100.GDAXI",), "b_DAX", "Europe/Berlin", "b", True, True),
+    ("cac", "法国CAC40", "europe", "FRA", "法", ("100.FCHI",), "b_CAC", "Europe/Paris", "b", False, True),
+    ("mib", "意大利MIB", "europe", "ITA", "意", ("100.MIB",), "b_FTSEMIB", "Europe/Rome", "b", False, True),
+    ("ibex", "西班牙IBEX35", "europe", "ESP", "西", ("100.IBEX",), "b_IBEX", "Europe/Madrid", "b", False, True),
+    ("aex", "荷兰AEX", "europe", "NLD", "荷", ("100.AEX",), "b_AEX", "Europe/Amsterdam", "b", False, True),
+    ("ssmi", "瑞士SMI", "europe", "CHE", "瑞士", ("100.SSMI",), None, "Europe/Zurich", "b", False, True),
+    ("bfx", "比利时BFX", "europe", "BEL", "比", ("100.BFX",), "b_BEL20", "Europe/Brussels", "b", False, True),
+    ("atx", "奥地利ATX", "europe", "AUT", "奥", ("100.ATX",), None, "Europe/Vienna", "b", False, True),
+    ("omxspi", "瑞典OMX", "europe", "SWE", "瑞典", ("100.OMXSPI",), None, "Europe/Stockholm", "b", False, True),
+    ("osebx", "挪威OSEBX", "europe", "NOR", "挪", ("100.OSEBX",), None, "Europe/Oslo", "b", False, True),
+    ("wig", "波兰WIG", "europe", "POL", "波", ("100.WIG",), None, "Europe/Warsaw", "b", False, True),
+    ("rts", "俄罗斯RTS", "europe", "RUS", "俄", ("100.RTS",), None, "Europe/Moscow", "b", False, True),
+    ("iseq", "爱尔兰ISEQ", "europe", "IRL", "爱", ("100.ISEQ",), None, "Europe/Dublin", "b", False, True),
+    ("psi20", "葡萄牙PSI20", "europe", "PRT", "葡", ("100.PSI20",), None, "Europe/Lisbon", "b", False, True),
+    ("ase", "希腊雅典综合", "europe", "GRC", "希", ("100.ASE",), None, "Europe/Athens", "b", False, True),
+    ("omxc20", "丹麦OMXC20", "europe", "DNK", "丹", ("100.OMXC20",), None, "Europe/Copenhagen", "b", False, True),
+    ("hex", "芬兰赫尔辛基", "europe", "FIN", "芬", ("100.HEX",), None, "Europe/Helsinki", "b", False, True),
+    ("px", "捷克PX", "europe", "CZE", "捷", ("100.PX",), None, "Europe/Prague", "b", False, True),
+    ("tsx", "加拿大标普TSX", "americas", "CAN", "加", ("100.TSX", "100.GSPTSE"), "b_GSPTSE", "America/Toronto", "b", False, True),
+    ("bvsp", "巴西BOVESPA", "americas", "BRA", "巴西", ("100.BVSP",), "b_IBOV", "America/Sao_Paulo", "b", False, True),
+    ("mxx", "墨西哥BOLSA", "americas", "MEX", "墨", ("100.MXX",), None, "America/Mexico_City", "b", False, True),
+    ("merv", "阿根廷MERV", "americas", "ARG", "阿根", ("100.MERV",), None, "America/Argentina/Buenos_Aires", "b", False, True),
+    ("ipsa", "智利IPSA", "americas", "CHL", "智", ("100.IPSA",), "b_IPSA", "America/Santiago", "b", False, True),
+    ("xu100", "土耳其BIST100", "asia", "TUR", "土", ("100.XU100",), "b_XU100", "Europe/Istanbul", "b", False, True),
+    ("ta35", "以色列TA35", "asia", "ISR", "以", ("100.TA35",), "b_TA-35", "Asia/Jerusalem", "b", False, True),
+    ("egx30", "埃及EGX30", "africa", "EGY", "埃", ("100.EGX30",), None, "Africa/Cairo", "b", False, True),
+    ("tasi", "沙特TASI", "asia", "SAU", "沙特", ("100.TASI",), None, "Asia/Riyadh", "b", False, True),
+    # 美国次指数：不占世界地图国家位，挂到 USA 的 extra 数组
+    ("ndx", "纳斯达克", "americas", "USA", "美", ("100.IXIC",), "gb_ixic", "America/New_York", "gb", True, False),
+    ("dji", "道琼斯", "americas", "USA", "美", ("100.DJIA",), "gb_dji", "America/New_York", "gb", True, False),
+)
+
+# markets.indices 的输出顺序（world 顺序与 INDEX_SPECS 表一致）
+INDEX_IDS = ("spx", "ndx", "dji", "sse", "hsi", "n225", "dax")
+
+# 大宗商品：新浪 hf_* 版式 [0]=现价 [7]=昨结/昨收，日期字段在中后段
+COMMODITY_SPECS = (
+    ("brent", "hf_OIL", "布伦特原油", "美元/桶"),
+    ("wti", "hf_CL", "WTI原油", "美元/桶"),
+    ("gold", "hf_GC", "黄金", "美元/盎司"),
+    ("silver", "hf_SI", "白银", "美元/盎司"),
+    ("natgas", "hf_NG", "美国天然气 (Henry Hub)", "美元/百万英热"),
+    ("copper", "hf_CAD", "伦铜", "美元/吨"),
+)
+
+# 东财大宗商品兜底（只在新浪缺失时）：secid → (ident, name, unit, tz)
+EAST_COMMODITY_FALLBACK = (
+    ("GC00Y", "gold", "黄金", "美元/盎司", "America/New_York"),
+    ("CL00Y", "wti", "WTI原油", "美元/桶", "America/New_York"),
+)
+
+SINA_MARKET_SYMBOLS = tuple(
+    dict.fromkeys(
+        [symbol for _, symbol, _, _ in COMMODITY_SPECS]
+        + [spec[6] for spec in INDEX_SPECS if spec[6]]
+        + ["DINIW"]
+    )
+)
+EAST_MARKET_SECIDS = tuple(
+    dict.fromkeys(
+        [secid for spec in INDEX_SPECS for secid in spec[5]]
+        + [secid for secid, *_ in EAST_COMMODITY_FALLBACK]
+    )
+)
+
+_USA_EXTRA_IDS = ("ndx", "dji")
+
+
+def _sina_market_fields() -> dict:
+    """一次抓取新浪侧全部行情符号（大宗商品、股指、美元指数）。"""
+    url = "https://hq.sinajs.cn/list=" + ",".join(SINA_MARKET_SYMBOLS)
+    try:
+        return _sina_fields(_market_get(url, {"Referer": "https://finance.sina.com.cn/"}))
+    except Exception as exc:
+        _log(f"  markets: 新浪失败 {type(exc).__name__}")
+        return {}
+
+
+def _east_index_rows() -> dict:
+    """一次抓取东财全部指数 secid（主指数 + 全球股指 + 大宗商品兜底）。"""
+    secids = ",".join(EAST_MARKET_SECIDS)
+    try:
+        rows = _eastmoney_rows(_market_get(
+            f"https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f124&secids={secids}",
+            {"Referer": "https://quote.eastmoney.com/"}))
+        return {str(row.get("f12")): row for row in rows}
+    except Exception as exc:
+        _log(f"  markets: 东方财富失败 {type(exc).__name__}")
+        return {}
+
+
+def _sina_stamp(fields: list[str]) -> tuple[str | None, datetime | None]:
+    """在新浪字段里找 ISO 日期；同行或下一列带 HH:MM[:SS] 时拼成北京时间。"""
+    for index, raw in enumerate(fields):
+        match = re.search(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}(?::\d{2})?))?", str(raw))
+        if not match:
+            continue
+        day = match.group(1)
+        hm = match.group(2)
+        if not hm and index + 1 < len(fields):
+            nxt = re.match(r"^(\d{1,2}:\d{2}(?::\d{2})?)$", str(fields[index + 1]).strip())
+            hm = nxt.group(1) if nxt else None
+        if hm:
+            try:
+                parts = [int(x) for x in hm.split(":")] + [0, 0]
+                return day, datetime.fromisoformat(f"{day}T{parts[0]:02d}:{parts[1]:02d}:{parts[2]:02d}").replace(tzinfo=config.BEIJING)
+            except ValueError:
+                return day, None
+        return day, None
+    return None, None
+
+
+def _local_date(stamp: datetime | None, day: str | None, tz: str) -> str | None:
+    """北京时间的行情时刻换算成当地交易日；无时间时直接用原始日期。"""
+    if stamp is not None:
+        try:
+            return stamp.astimezone(ZoneInfo(tz)).date().isoformat()
+        except (ValueError, KeyError):
+            pass
+    return day
+
+
+def _fresh_day(day: str | None, now: datetime) -> bool:
+    """新浪兜底指数常带陈旧日期：超过 4 天的一律不用。"""
+    if not day:
+        return False
+    try:
+        return now.date() - datetime.strptime(day, "%Y-%m-%d").date() <= timedelta(days=4)
+    except ValueError:
+        return False
+
+
+def _sina_quote(spec: tuple, sina: dict, now: datetime) -> dict | None:
+    """解析单只指数的新浪行情。非主指数的 b_* 兜底行必须有新鲜日期。"""
+    ident, name, region, iso, label, east_ids, symbol, tz, kind, main, primary = spec
+    fields = sina.get(symbol.replace("-", "_")) or sina.get(symbol) or [] if symbol else []
+    price = change = None
+    if kind == "gb":  # gb_*: [1]=现价 [2]=涨跌幅
+        price = _number(fields[1] if len(fields) > 1 else None)
+        change = _number(fields[2] if len(fields) > 2 else None)
+    elif kind == "b":  # b_*: [1]=现价 [3]=涨跌幅
+        price = _number(fields[1] if len(fields) > 1 else None)
+        change = _number(fields[3] if len(fields) > 3 else None)
+    elif kind == "sh":  # sh 全字段: [3]=现价 [2]=昨收
+        price = _number(fields[3] if len(fields) > 3 else None)
+        change = _pct(price, _number(fields[2] if len(fields) > 2 else None))
+    elif kind == "hk":  # rt_hk*: [6]=现价 [8]=涨跌幅
+        price = _number(fields[6] if len(fields) > 6 else None)
+        change = _number(fields[8] if len(fields) > 8 else None)
+    day, stamp = _sina_stamp(fields)
+    if price is None or price <= 0:
+        return None
+    # b_* 全球股指常返回陈旧快照（曾见过两个月前的 DAX）：超过 4 天一律不用，
+    # 宁可缺失也不把过期价格当今日行情（东财侧有新鲜 f124 会覆盖补齐）
+    if kind == "b" and not _fresh_day(day, now):
+        return None
+    return {
+        "price": round(price, 2),
+        "change_pct": round(change, 2) if change is not None else None,
+        "time": stamp.replace(microsecond=0).isoformat().replace("+00:00", "Z") if stamp else day,
+        "trade_date": _local_date(stamp, day, tz),
+    }
+
+
+def _east_quote(spec: tuple, east: dict) -> dict | None:
+    """解析单只指数的东财行情；spec 给多个候选 secid 时取第一个有行情的。"""
+    ident, name, region, iso, label, east_ids, symbol, tz, kind, main, primary = spec
+    for secid in east_ids:
+        row = east.get(secid.split(".", 1)[1])
+        if not row:
+            continue
+        price, change = _number(row.get("f2")), _number(row.get("f3"))
+        if price is None or price <= 0:
+            continue
+        stamp = _number(row.get("f124"))
+        dt = datetime.fromtimestamp(stamp, timezone.utc) if stamp else None
+        return {
+            "price": round(price, 2),
+            "change_pct": round(change, 2) if change is not None else None,
+            "time": dt.replace(microsecond=0).isoformat().replace("+00:00", "Z") if dt else None,
+            "trade_date": dt.astimezone(ZoneInfo(tz)).date().isoformat() if dt else None,
+        }
+    return None
+
+
+def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
+    """新浪先铺底、东财覆盖，得到 ident → 同一份行情（indices 与 world 共用）。"""
+    quotes: dict = {}
+    for spec in INDEX_SPECS:
+        quote = _sina_quote(spec, sina, now)
+        if quote:
+            quotes[spec[0]] = quote
+    for spec in INDEX_SPECS:
+        quote = _east_quote(spec, east)
+        if quote:
+            quotes[spec[0]] = quote
+    return quotes
+
+
+def _world_from_quotes(quotes: dict) -> list[dict]:
+    """每个国家一只代表股指；美国把纳指/道指挂到 extra。"""
+    out, seen = [], set()
+    for spec in INDEX_SPECS:
+        ident, name, region, iso, label = spec[0], spec[1], spec[2], spec[3], spec[4]
+        if not spec[10] or iso in seen:
+            continue
+        quote = quotes.get(ident)
+        if not quote or quote.get("change_pct") is None:
+            continue
+        seen.add(iso)
+        out.append({"iso": iso, "label": label, "name": name, "price": quote["price"],
+                    "change_pct": quote["change_pct"], "time": quote.get("time"),
+                    "trade_date": quote.get("trade_date")})
+    usa = next((x for x in out if x["iso"] == "USA"), None)
+    if usa is not None:
+        extras = []
+        for spec in INDEX_SPECS:
+            if spec[0] not in _USA_EXTRA_IDS:
+                continue
+            quote = quotes.get(spec[0])
+            if quote and quote.get("change_pct") is not None:
+                extras.append({"name": spec[1], "price": quote["price"],
+                               "change_pct": quote["change_pct"], "time": quote.get("time")})
+        if extras:
+            usa["extra"] = extras
+    return out
+
+
 def markets(now: datetime | None = None) -> dict | None:
     """抓取免费的全球市场晴雨表，单个来源或单个标的失败不影响其它标的。"""
     now = now or datetime.now(timezone.utc)
-    commodities, indices = [], []
-    sina_url = "https://hq.sinajs.cn/list=hf_OIL,hf_CL,hf_GC,hf_SI,hf_NG,hf_CAD,gb_inx,gb_ixic,gb_dji,sh000001,rt_hkHSI,b_NKY,b_DAX,DINIW"
-    try:
-        sina = _sina_fields(_market_get(sina_url, {"Referer": "https://finance.sina.com.cn/"}))
-    except Exception as exc:
-        _log(f"  markets: 新浪失败 {type(exc).__name__}")
-        sina = {}
-    commodity_specs = {
-        "brent": ("hf_OIL", "布伦特原油", "美元/桶"),
-        "wti": ("hf_CL", "WTI原油", "美元/桶"),
-        "gold": ("hf_GC", "黄金", "美元/盎司"),
-        "silver": ("hf_SI", "白银", "美元/盎司"),
-        "natgas": ("hf_NG", "天然气", "美元/百万英热"),
-        "copper": ("hf_CAD", "伦铜", "美元/吨"),
-    }
-    for ident, (symbol, name, unit) in commodity_specs.items():
+    sina = _sina_market_fields()
+    east = _east_index_rows()
+    quotes = _index_quotes(sina, east, now)
+
+    commodities = []
+    for ident, symbol, name, unit in COMMODITY_SPECS:
         fields = sina.get(symbol) or []
         price = _number(fields[0] if len(fields) > 0 else None)
         previous = _number(fields[7] if len(fields) > 7 else None)
-        if price is not None:
-            commodities.append({"id": ident, "name": name, "price": price, "change_pct": _pct(price, previous), "unit": unit})
-    # 新浪股指（覆盖主要市场，东财成功时再补全/刷新）：
-    # gb_*:[1]=现价,[2]=涨跌幅；sh000001:[3]=现价,[2]=昨收；rt_hkHSI:[6]=现价,[8]=涨跌幅；b_*:[1]=现价,[3]=涨跌幅
-    sina_index_specs = (
-        ("spx", "gb_inx", "标普500", "americas", 1, 2, None),
-        ("ndx", "gb_ixic", "纳斯达克", "americas", 1, 2, None),
-        ("dji", "gb_dji", "道琼斯", "americas", 1, 2, None),
-        ("sse", "sh000001", "上证指数", "asia", 3, None, 2),
-        ("hsi", "rt_hkHSI", "恒生指数", "asia", 6, 8, None),
-        ("n225", "b_NKY", "日经225", "asia", 1, 3, None),
-        ("dax", "b_DAX", "德国DAX", "europe", 1, 3, None),
-    )
-    for ident, symbol, name, region, p_idx, pct_idx, prev_idx in sina_index_specs:
-        fields = sina.get(symbol) or []
-        price = _number(fields[p_idx] if len(fields) > p_idx else None)
-        if price is None or price <= 0:
+        if price is None:
             continue
-        if pct_idx is not None:
-            change = _number(fields[pct_idx] if len(fields) > pct_idx else None)
-        else:
-            prev = _number(fields[prev_idx] if prev_idx is not None and len(fields) > prev_idx else None)
-            change = _pct(price, prev)
-        indices.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "region": region})
+        day, stamp = _sina_stamp(fields)
+        commodities.append({"id": ident, "name": name, "price": price,
+                            "change_pct": _pct(price, previous), "unit": unit,
+                            "trade_date": _local_date(stamp, day, "Asia/Shanghai")})
+    # 东财黄金/WTI 只在对应大宗商品缺失时兜底，不覆盖新浪实时报价
+    have_commodities = {x["id"] for x in commodities}
+    for secid, ident, name, unit, tz in EAST_COMMODITY_FALLBACK:
+        if ident in have_commodities:
+            continue
+        row = east.get(secid)
+        price = _number(row.get("f2")) if row else None
+        change = _number(row.get("f3")) if row else None
+        if price is None:
+            continue
+        stamp = _number(row.get("f124"))
+        dt = datetime.fromtimestamp(stamp, timezone.utc) if stamp else None
+        commodities.append({"id": ident, "name": name, "price": round(price, 2),
+                            "change_pct": round(change, 2) if change is not None else None,
+                            "unit": unit,
+                            "trade_date": dt.astimezone(ZoneInfo(tz)).date().isoformat() if dt else None})
+
+    by_id = {spec[0]: spec for spec in INDEX_SPECS}
+    indices = []
+    for ident in INDEX_IDS:
+        spec, quote = by_id[ident], quotes.get(ident)
+        if not quote:
+            continue
+        indices.append({"id": ident, "name": spec[1], "price": quote["price"],
+                        "change_pct": quote["change_pct"], "region": spec[2], "iso": spec[3],
+                        "trade_date": quote.get("trade_date")})
+    world = _world_from_quotes(quotes)
+
     dxy_fields = sina.get("DINIW") or []
     dxy_price = _number(dxy_fields[1] if len(dxy_fields) > 1 else None)
     dxy_prev = _number(dxy_fields[3] if len(dxy_fields) > 3 else None)
     dxy = {"name": "美元指数", "price": round(dxy_price, 2), "change_pct": _pct(dxy_price, dxy_prev)} if dxy_price is not None else None
-    try:
-        east_url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f4&secids=100.SPX,100.IXIC,100.DJIA,100.N225,100.HSI,1.000001,100.GDAXI,101.GC00Y,102.CL00Y"
-        east = {str(row.get("f12")): row for row in _eastmoney_rows(_market_get(east_url, {"Referer": "https://quote.eastmoney.com/"}))}
-    except Exception as exc:
-        _log(f"  markets: 东方财富失败 {type(exc).__name__}")
-        east = {}
-    east_specs = {
-        "SPX": ("spx", "标普500", "americas"), "IXIC": ("ndx", "纳斯达克", "americas"),
-        "DJIA": ("dji", "道琼斯", "americas"),
-        "N225": ("n225", "日经225", "asia"), "HSI": ("hsi", "恒生指数", "asia"),
-        "000001": ("sse", "上证指数", "asia"), "GDAXI": ("dax", "德国DAX", "europe"),
-    }
-    for code, (ident, name, region) in east_specs.items():
-        row = east.get(code)
-        price = _number(row.get("f2")) if row else None
-        change = _number(row.get("f3")) if row else None
-        if price is not None:
-            indices = [x for x in indices if x["id"] != ident]
-            indices.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "region": region})
-    # 东财黄金/WTI 只在对应大宗商品缺失时兜底，不覆盖新浪实时报价
-    have_commodities = {x["id"] for x in commodities}
-    for code, (ident, name, unit) in (("GC00Y", ("gold", "黄金", "美元/盎司")), ("CL00Y", ("wti", "WTI原油", "美元/桶"))):
-        if ident in have_commodities:
-            continue
-        row = east.get(code)
-        price = _number(row.get("f2")) if row else None
-        change = _number(row.get("f3")) if row else None
-        if price is not None:
-            commodities.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "unit": unit})
-    world = _world_indices(now, indices)
     try:
         btc = json.loads(get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true").decode("utf-8"))
         row = btc.get("bitcoin") or {}
@@ -524,134 +807,6 @@ def markets(now: datetime | None = None) -> dict | None:
     if not commodities and not indices and not crypto and dxy is None and not world:
         return None
     return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"), "commodities": commodities, "indices": indices, "crypto": crypto, "dxy": dxy, "world": world}
-
-
-# 地图「股市」专题：每个国家一只代表性股指（东方财富 secid → 国家 ISO3、中文名）
-WORLD_INDEX_SPECS = (
-    ("1.000001", "CHN", "上证指数"), ("100.HSI", "HKG", "恒生指数"), ("100.SPX", "USA", "标普500"),
-    ("100.N225", "JPN", "日经225"), ("100.KS11", "KOR", "韩国KOSPI"), ("100.TWII", "TWN", "台湾加权"),
-    ("100.SENSEX", "IND", "印度SENSEX"), ("100.AS51", "AUS", "澳洲标普200"), ("100.NZ50", "NZL", "新西兰50"),
-    ("100.STI", "SGP", "新加坡海峡时报"), ("100.JKSE", "IDN", "印尼综合"), ("100.SET", "THA", "泰国SET"),
-    ("100.KLSE", "MYS", "马来西亚KLCI"), ("100.PSI", "PHL", "菲律宾综合"), ("100.VNINDEX", "VNM", "越南胡志明"),
-    ("100.KSE100", "PAK", "巴基斯坦KSE100"), ("100.FTSE", "GBR", "英国富时100"), ("100.GDAXI", "DEU", "德国DAX"),
-    ("100.FCHI", "FRA", "法国CAC40"), ("100.MIB", "ITA", "意大利MIB"), ("100.IBEX", "ESP", "西班牙IBEX35"),
-    ("100.AEX", "NLD", "荷兰AEX"), ("100.SSMI", "CHE", "瑞士SMI"), ("100.BFX", "BEL", "比利时BFX"),
-    ("100.ATX", "AUT", "奥地利ATX"), ("100.OMXSPI", "SWE", "瑞典OMX"), ("100.OSEBX", "NOR", "挪威OSEBX"),
-    ("100.WIG", "POL", "波兰WIG"), ("100.RTS", "RUS", "俄罗斯RTS"), ("100.ISEQ", "IRL", "爱尔兰ISEQ"),
-    ("100.PSI20", "PRT", "葡萄牙PSI20"), ("100.ASE", "GRC", "希腊雅典综合"), ("100.OMXC20", "DNK", "丹麦OMXC20"),
-    ("100.HEX", "FIN", "芬兰赫尔辛基"), ("100.PX", "CZE", "捷克PX"), ("100.TSX", "CAN", "加拿大标普TSX"),
-    ("100.GSPTSE", "CAN", "加拿大标普TSX"), ("100.BVSP", "BRA", "巴西BOVESPA"), ("100.MXX", "MEX", "墨西哥BOLSA"),
-    ("100.MERV", "ARG", "阿根廷MERV"), ("100.IPSA", "CHL", "智利IPSA"), ("100.XU100", "TUR", "土耳其BIST100"),
-    ("100.TA35", "ISR", "以色列TA35"), ("100.EGX30", "EGY", "埃及EGX30"), ("100.TASI", "SAU", "沙特TASI"),
-)
-
-
-# 东财拿不到时的新浪兜底：b_* 字段 [1]=现价 [3]=涨跌幅，日期总在最后一列（6 或 7 列不固定）；没有日期的条目常是几个月前的旧值，一律不用
-SINA_WORLD_SPECS = (
-    ("b_HSI", "HKG", "恒生指数"), ("b_SPX", "USA", "标普500"), ("b_NKY", "JPN", "日经225"),
-    ("b_KOSPI", "KOR", "韩国KOSPI"), ("b_SENSEX", "IND", "印度SENSEX"), ("b_AS51", "AUS", "澳洲标普200"),
-    ("b_JCI", "IDN", "印尼综合"), ("b_KSE100", "PAK", "巴基斯坦KSE100"), ("b_UKX", "GBR", "英国富时100"),
-    ("b_DAX", "DEU", "德国DAX"), ("b_CAC", "FRA", "法国CAC40"), ("b_FTSEMIB", "ITA", "意大利MIB"),
-    ("b_IBEX", "ESP", "西班牙IBEX35"), ("b_AEX", "NLD", "荷兰AEX"), ("b_BEL20", "BEL", "比利时BEL20"),
-    ("b_IBOV", "BRA", "巴西BOVESPA"), ("b_XU100", "TUR", "土耳其BIST100"), ("b_TA-35", "ISR", "以色列TA35"),
-    ("b_IPSA", "CHL", "智利IPSA"),
-)
-
-
-# 美国主指数之外的核心指数：不单独占国家位，挂到 USA 记录的 extra 数组上（东财 secid / 新浪 b_* 兜底）
-USA_EXTRA_SPECS = (
-    ("ndx", "纳斯达克", "100.IXIC", "b_CCMP"),
-    ("dji", "道琼斯", "100.DJIA", "b_INDU"),
-)
-
-
-def _world_indices(now: datetime | None = None, extra: list[dict] | None = None) -> list[dict]:
-    """全球主要股指，每个国家一只。东财不认识的代码直接缺席；东财整体失败或缺的国家用新浪兜底。"""
-    now = now or datetime.now(timezone.utc)
-    out, seen = [], set()
-    usa_extra: dict = {}
-
-    def push(iso, name, price, change, when):
-        if iso in seen or price is None or price <= 0 or change is None:
-            return
-        seen.add(iso)
-        out.append({"iso": iso, "name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": when})
-
-    def east_stamp(row: dict):
-        stamp = _number(row.get("f124"))
-        return datetime.fromtimestamp(stamp, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") if stamp else None
-
-    secids = ",".join([spec[0] for spec in WORLD_INDEX_SPECS] + [spec[2] for spec in USA_EXTRA_SPECS])
-    try:
-        rows = _eastmoney_rows(_market_get(
-            f"https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f124&secids={secids}",
-            {"Referer": "https://quote.eastmoney.com/"},
-        ))
-    except Exception as exc:
-        _log(f"  markets: 东方财富全球股指失败 {type(exc).__name__}")
-        rows = []
-    by_code = {str(row.get("f12")): row for row in rows}
-    for secid, iso, name in WORLD_INDEX_SPECS:
-        row = by_code.get(secid.split(".", 1)[1])
-        if not row:
-            continue
-        push(iso, name, _number(row.get("f2")), _number(row.get("f3")), east_stamp(row))
-    for ident, name, secid, _ in USA_EXTRA_SPECS:
-        row = by_code.get(secid.split(".", 1)[1])
-        if not row:
-            continue
-        price, change = _number(row.get("f2")), _number(row.get("f3"))
-        if price is not None and price > 0 and change is not None:
-            usa_extra[ident] = {"name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": east_stamp(row)}
-
-    missing = [spec for spec in SINA_WORLD_SPECS if spec[1] not in seen]
-    extra_missing = [spec for spec in USA_EXTRA_SPECS if spec[0] not in usa_extra]
-    if missing or extra_missing:
-        try:
-            sina = _sina_fields(_market_get(
-                "https://hq.sinajs.cn/list=" + ",".join([spec[0] for spec in missing] + [spec[3] for spec in extra_missing]),
-                {"Referer": "https://finance.sina.com.cn/"}))
-        except Exception as exc:
-            _log(f"  markets: 新浪全球股指失败 {type(exc).__name__}")
-            sina = {}
-
-        def sina_day(fields: list[str]) -> tuple[str, bool]:
-            day = next((x.strip() for x in reversed(fields) if re.match(r"^\d{4}-\d{2}-\d{2}$", str(x).strip())), "")
-            try:
-                return day, now.date() - datetime.strptime(day, "%Y-%m-%d").date() <= timedelta(days=4)
-            except ValueError:
-                return day, False
-
-        for symbol, iso, name in missing:
-            fields = sina.get(symbol.replace("-", "_")) or sina.get(symbol) or []
-            day, fresh = sina_day(fields)
-            if fresh and len(fields) > 3:
-                push(iso, name, _number(fields[1]), _number(fields[3]), day)
-        for ident, name, _, symbol in extra_missing:
-            fields = sina.get(symbol) or []
-            day, fresh = sina_day(fields)
-            price = _number(fields[1]) if len(fields) > 1 else None
-            change = _number(fields[3]) if len(fields) > 3 else None
-            if fresh and price is not None and price > 0 and change is not None:
-                usa_extra[ident] = {"name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": day}
-    # 新浪/东财行情表里已有的上证、恒指等再补一次
-    for ident, iso in (("sse", "CHN"), ("hsi", "HKG"), ("spx", "USA"), ("n225", "JPN"), ("dax", "DEU")):
-        x = next((i for i in (extra or []) if i.get("id") == ident), None)
-        if x:
-            push(iso, x.get("name") or ident, _number(x.get("price")), _number(x.get("change_pct")), None)
-    # markets() 已抓到的纳指/道指最优先，东财与新浪全球股指只在其缺席时兜底
-    for ident, name, _, _ in USA_EXTRA_SPECS:
-        x = next((i for i in (extra or []) if i.get("id") == ident), None)
-        price = _number(x.get("price")) if x else None
-        change = _number(x.get("change_pct")) if x else None
-        if price is not None and price > 0 and change is not None:
-            usa_extra[ident] = {"name": x.get("name") or name, "price": round(price, 2), "change_pct": round(change, 2), "time": None}
-    usa = next((x for x in out if x.get("iso") == "USA"), None)
-    if usa is not None:
-        extras = [usa_extra[ident] for ident, _, _, _ in USA_EXTRA_SPECS if ident in usa_extra]
-        if extras:
-            usa["extra"] = extras
-    return out
 
 
 def _sina_index(fields: list[str], name: str, ident: str, region: str) -> dict | None:
@@ -716,7 +871,7 @@ def _xuangubao_breadth(raw: bytes | str) -> dict | None:
     return {
         "up": up,
         "down": down,
-        "flat": int(last.get("flat_count") or 0),
+        "flat": int(last["flat_count"]) if last.get("flat_count") is not None else None,
         "limit_up": int(last.get("limit_up_count") or 0),
         "limit_down": int(last.get("limit_down_count") or 0),
     }
@@ -734,6 +889,7 @@ def _eastmoney_sector_rows(raw: bytes | str) -> list[dict]:
             "change_pct": _normal_pct(row.get("f3") if "f3" in row else row.get("change_pct")),
             "lead_stock": row.get("f128") or row.get("lead_stock") or row.get("f20") or "",
             "lead_pct": _normal_pct(row.get("f136") if "f136" in row else (row.get("f129") if "f129" in row else row.get("lead_pct"))),
+            "code": row.get("f12") or "",
         })
     return out
 
@@ -758,6 +914,112 @@ def _breadth(raw: bytes | str) -> dict | None:
         elif pct <= -9.5:
             limit_down += 1
     return {"up": up, "down": down, "flat": flat, "limit_up": limit_up, "limit_down": limit_down}
+
+
+# ------------------------------------------------------------------
+# panel.kangupiao.cn：成交额、国家队（ETF 护盘）与收盘后 panel 全市场复核数据
+def _panel_json(path: str) -> dict | None:
+    """拉 panel.kangupiao.cn 的 JSON；超时或失败一律返回 None 优雅回退。"""
+    try:
+        raw = get(f"{config.PANEL_BASE_URL}/{path}", timeout=config.PANEL_TIMEOUT)
+        doc = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else str(raw))
+        return doc if isinstance(doc, dict) else None
+    except Exception as exc:
+        _log(f"  ashare: panel {path} 失败 {type(exc).__name__}")
+        return None
+
+
+def _panel_national_team(live: dict | None) -> dict | None:
+    """nt/live.json → ashare.national_team；live 整体不可用为 null。"""
+    if not isinstance(live, dict) or not live.get("date"):
+        return None
+    confirm = live.get("confirm")
+    if isinstance(confirm, dict):
+        net_n = _number(confirm.get("netN"))
+        confirm = {"d": confirm.get("d"), "net": _number(confirm.get("net")),
+                   "netN": int(net_n) if net_n is not None else None}
+    else:
+        confirm = None
+    return {"date": str(live.get("date")), "session": live.get("session"),
+            "p": _number(live.get("p")), "level": live.get("level"),
+            "title": live.get("title"), "confirm": confirm,
+            "source": "panel.kangupiao.cn"}
+
+
+def _panel_prev_mkt(live: dict) -> float | None:
+    """上一交易日两市成交额：优先 live.prev_mkt；缺了从 nt/history.json 的
+    days[] 里取 d < live.date 的最后一天的 mkt，确定性算出。"""
+    prev = _number(live.get("prev_mkt"))
+    if prev is not None:
+        return prev
+    date = str(live.get("date") or "")
+    history = _panel_json("nt/history.json")
+    days = (history or {}).get("days")
+    if not isinstance(days, list):
+        return None
+    earlier = [row for row in days if isinstance(row, dict) and str(row.get("d") or "") < date]
+    earlier.sort(key=lambda row: str(row.get("d") or ""))
+    return _number(earlier[-1].get("mkt")) if earlier else None
+
+
+def _panel_breadth(panel: dict) -> dict | None:
+    """panel.json breadth 数组最后一个元素 → 经聚宽对账验证的全市场家数。"""
+    breadth = panel.get("breadth")
+    if not isinstance(breadth, dict):
+        return None
+
+    def last(key):
+        arr = breadth.get(key)
+        value = _number(arr[-1]) if isinstance(arr, list) and arr else None
+        return int(value) if value is not None else None
+
+    up, down = last("up"), last("dn")
+    if up is None and down is None:
+        return None
+    return {"up": up, "down": down, "flat": last("flat"),
+            "limit_up": last("lu"), "limit_down": last("ld"), "source": "panel"}
+
+
+def _panel_industry(panel: dict) -> tuple[list[dict], list[dict]] | None:
+    """panel.json 申万二级行业 → (leaders, laggards)；无个股字段，lead 一律 null。"""
+    industry = panel.get("industry")
+    rows = (industry or {}).get("rows")
+    if not isinstance(rows, list):
+        return None
+    parsed = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        r1 = _number(row.get("r1"))
+        if not name or r1 is None:
+            continue
+        parsed.append({"name": name, "change_pct": round(r1 * 100, 2),
+                       "lead_stock": None, "lead_pct": None})
+    if not parsed:
+        return None
+    leaders = sorted(parsed, key=lambda row: -row["change_pct"])[:5]
+    laggards = sorted(parsed, key=lambda row: row["change_pct"])[:5]
+    return leaders, laggards
+
+
+def _east_laggard_fill(laggards: list[dict]) -> None:
+    """东财板块路径补真实领跌股：fs=b:{板块} 升序第一只跌股，跌不动才填。"""
+    for row in laggards:
+        code = str(row.get("code") or "").strip()
+        if not code:
+            continue
+        try:
+            url = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=5&po=0&np=1&fltt=2"
+                   f"&invt=2&fid=f3&fs=b:{code}&fields=f3,f12,f14&ut=b2884a393a59ad64002292a3e90d46a5")
+            for stock in _eastmoney_rows(_market_get(url, {"Referer": "https://quote.eastmoney.com/"})):
+                name = str(stock.get("f14") or "").strip()
+                pct = _normal_pct(stock.get("f3"))
+                if name and pct is not None and pct <= 0:
+                    row["lead_stock"], row["lead_pct"] = name, pct
+                    break
+        except Exception as exc:
+            _log(f"  ashare: 东财领跌股 {code} 失败 {type(exc).__name__}")
 
 
 def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict | None:
@@ -791,13 +1053,29 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
         _log(f"  ashare: 新浪失败 {type(exc).__name__}")
         return None
 
+    # —— panel.kangupiao.cn：两市成交额与国家队判断 ——
     turnover = sum((x.get("amount_bn") or 0) for x in indices[:2]) or None
+    turnover_source = "realtime"
+    prev_turnover = None
+    live = _panel_json("nt/live.json")
+    national_team = _panel_national_team(live)
+    if isinstance(live, dict) and str(live.get("date") or "") == trade_date:
+        mkt = _number(live.get("mkt"))
+        if mkt is not None:
+            turnover, turnover_source = mkt, "panel"
+        prev_turnover = _panel_prev_mkt(live)
+    if prev_turnover is None and prev_ashare and str(prev_ashare.get("trade_date") or "") != trade_date:
+        prev_turnover = _number(prev_ashare.get("turnover_bn"))
+    delta = round(turnover - prev_turnover, 2) if turnover is not None and prev_turnover is not None else None
+
     leaders, laggards, breadth = [], [], None
     # 行业板块：首选新浪单次全行业接口，失败再退回东方财富
     sectors: list[dict] = []
+    sector_source = ""
     try:
         sina_hy_url = "https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php"
         sectors = _sina_sector_rows(_market_get(sina_hy_url, {"Referer": "https://finance.sina.com.cn/"}))
+        sector_source = "sina" if sectors else ""
     except Exception as exc:
         _log(f"  ashare: 新浪行业板块失败 {type(exc).__name__}")
     if not sectors:
@@ -805,16 +1083,24 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
             sector_url = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2"
                           "&invt=2&fid=f3&fs=m:90+t:2&fields=f3,f12,f14,f128,f136&ut=b2884a393a59ad64002292a3e90d46a5")
             sectors = _eastmoney_sector_rows(_market_get(sector_url, {"Referer": "https://quote.eastmoney.com/"}))
+            sector_source = "east" if sectors else ""
         except Exception as exc:
             _log(f"  ashare: 东财行业板块失败 {type(exc).__name__}")
     if sectors:
         sectors.sort(key=lambda row: row.get("change_pct") if row.get("change_pct") is not None else -999, reverse=True)
-        leaders = sectors[:5]
+        leaders = [{k: v for k, v in row.items() if k != "code"} for row in sectors[:5]]
         laggards = sorted(sectors, key=lambda row: row.get("change_pct") if row.get("change_pct") is not None else 999)[:5]
+        # 领跌行业不得标上涨股：板块接口只给领涨股，不是真实领跌股，先一律置空
+        for row in laggards:
+            row["lead_stock"], row["lead_pct"] = None, None
+        if sector_source == "east":
+            _east_laggard_fill(laggards)
+        for row in laggards:
+            row.pop("code", None)
 
     # 全市场涨跌家数与涨跌停：首选选股宝单次接口，失败再退回东财
     try:
-        xgb_url = "https://flash-api.xuangubao.cn/api/market_indicator/line?fields=rise_count,fall_count,limit_up_count,limit_down_count"
+        xgb_url = "https://flash-api.xuangubao.cn/api/market_indicator/line?fields=rise_count,fall_count,flat_count,limit_up_count,limit_down_count"
         breadth = _xuangubao_breadth(_market_get(xgb_url, {"Referer": "https://xuangubao.cn/"}))
     except Exception as exc:
         _log(f"  ashare: 选股宝涨跌家数失败 {type(exc).__name__}")
@@ -825,15 +1111,25 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
             breadth = _breadth(_market_get(breadth_url, {"Referer": "https://quote.eastmoney.com/"}))
         except Exception as exc:
             _log(f"  ashare: 东财涨跌家数失败 {type(exc).__name__}")
+    if breadth is not None:
+        breadth["source"] = "realtime"
 
-    previous_turnover = (prev_ashare or {}).get("turnover_bn")
-    delta = None
-    if prev_ashare and prev_ashare.get("trade_date") != trade_date and turnover is not None and _number(previous_turnover) is not None:
-        delta = round(turnover - float(previous_turnover), 2)
+    # —— panel.json：数据与今日一致时接管经聚宽对账验证的 breadth 与申万二级行业 ——
+    panel = _panel_json("panel.json")
+    if isinstance(panel, dict) and str(panel.get("asof") or "") == trade_date:
+        panel_breadth = _panel_breadth(panel)
+        if panel_breadth is not None:
+            breadth = panel_breadth
+        panel_industry = _panel_industry(panel)
+        if panel_industry is not None:
+            leaders, laggards = panel_industry
+
     return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "trade_date": trade_date, "session": session, "indices": indices,
             "turnover_bn": round(turnover, 2) if turnover is not None else None,
-            "turnover_delta_bn": delta, "breadth": breadth, "leaders": leaders,
+            "prev_turnover_bn": prev_turnover, "turnover_delta_bn": delta,
+            "turnover_source": turnover_source, "breadth": breadth,
+            "national_team": national_team, "leaders": leaders,
             "laggards": laggards, "policy_highlights": []}
 
 
@@ -880,6 +1176,85 @@ def _parse_fed_when(row: dict) -> datetime | None:
         return dt_et.astimezone(timezone.utc)
     except ValueError:
         return None
+
+
+# 高频大盘股/中概股中文名内置映射；未收录的走 _translate_earnings_names 补译
+EARNINGS_NAME_ZH = {
+    "NVDA": "英伟达", "AAPL": "苹果", "MSFT": "微软", "GOOGL": "谷歌", "GOOG": "谷歌",
+    "AMZN": "亚马逊", "META": "Meta", "TSLA": "特斯拉", "AMD": "超威半导体", "AVGO": "博通",
+    "TSM": "台积电", "NFLX": "奈飞", "JPM": "摩根大通", "GS": "高盛", "MS": "摩根士丹利",
+    "BAC": "美国银行", "WFC": "富国银行", "C": "花旗", "V": "维萨", "MA": "万事达",
+    "AXP": "美国运通", "BRK-B": "伯克希尔", "UNH": "联合健康", "LLY": "礼来", "PFE": "辉瑞",
+    "MRNA": "莫德纳", "JNJ": "强生", "ABBV": "艾伯维", "WMT": "沃尔玛", "COST": "好市多",
+    "HD": "家得宝", "TGT": "塔吉特", "LOW": "劳氏", "MCD": "麦当劳", "SBUX": "星巴克",
+    "NKE": "耐克", "KO": "可口可乐", "PEP": "百事", "PG": "宝洁", "DIS": "迪士尼",
+    "ORCL": "甲骨文", "CRM": "赛富时", "ADBE": "奥多比", "INTC": "英特尔", "QCOM": "高通",
+    "TXN": "德州仪器", "IBM": "IBM", "CSCO": "思科", "AMAT": "应用材料", "MU": "美光科技",
+    "NOW": "ServiceNow", "SNOW": "Snowflake", "PLTR": "Palantir", "ARM": "Arm",
+    "SMCI": "超微电脑", "DELL": "戴尔", "HPQ": "惠普", "UBER": "优步", "ABNB": "爱彼迎",
+    "COIN": "Coinbase", "DASH": "DoorDash", "CRWD": "CrowdStrike", "PANW": "派拓网络",
+    "SHOP": "Shopify", "MELI": "美客多", "SE": "Sea", "GRAB": "Grab", "CPNG": "Coupang",
+    "XOM": "埃克森美孚", "CVX": "雪佛龙", "SLB": "斯伦贝谢", "CAT": "卡特彼勒",
+    "DE": "迪尔", "BA": "波音", "LMT": "洛克希德马丁", "RTX": "雷神", "GE": "通用电气",
+    "F": "福特", "GM": "通用汽车", "RIVN": "Rivian", "BABA": "阿里巴巴", "PDD": "拼多多",
+    "JD": "京东", "BIDU": "百度", "NTES": "网易", "TCOM": "携程", "BILI": "哔哩哔哩",
+    "NIO": "蔚来", "XPEV": "小鹏汽车", "LI": "理想汽车", "FUTU": "富途", "TIGR": "老虎证券",
+    "ZTO": "中通快递", "BEKE": "贝壳", "TME": "腾讯音乐", "YUMC": "百胜中国",
+    "LKNCY": "瑞幸咖啡", "HTHT": "华住", "EDU": "新东方", "TAL": "好未来", "GOTU": "高途",
+    "IQ": "爱奇艺", "WB": "微博", "GDS": "万国数据", "VNET": "世纪互联", "KC": "金山云",
+    "BZ": "BOSS直聘", "ZH": "知乎", "VIPS": "唯品会", "DIDIY": "滴滴", "JKS": "晶科能源",
+    "CSIQ": "阿特斯", "DQ": "大全新能源", "UMC": "联电", "ASML": "阿斯麦", "SAP": "SAP",
+    "BHP": "必和必拓", "RIO": "力拓", "VALE": "淡水河谷", "SHEL": "壳牌", "TTE": "道达尔",
+    "BP": "BP", "TM": "丰田", "HMC": "本田", "SONY": "索尼", "RY": "加拿大皇家银行",
+    "TD": "道明银行", "HSBC": "汇丰", "BCS": "巴克莱", "UL": "联合利华", "DEO": "帝亚吉欧",
+    "NVO": "诺和诺德", "AZN": "阿斯利康", "GSK": "葛兰素史克", "SAN": "桑坦德银行",
+    "UBS": "瑞银", "BUD": "百威英博", "PM": "菲利普莫里斯", "BTI": "英美烟草",
+    "INFY": "印孚瑟斯", "HDB": "HDFC银行", "IBN": "ICICI银行", "TTM": "塔塔汽车",
+    "FCX": "自由港", "NEM": "纽蒙特", "GOLD": "巴里克黄金", "SCCO": "南方铜业",
+}
+
+# 盘前 bmo = 美东 08:00、盘后 amc = 美东 16:05，按当日夏令时换算北京时间
+_EARNINGS_ET = ZoneInfo("America/New_York")
+_EARNINGS_ET_TIME = {"bmo": (8, 0), "amc": (16, 5)}
+
+
+def _earnings_time_bj(date: str, session: str) -> tuple[datetime | None, str | None]:
+    """美东财报日 + 时段 → (北京时刻, 'YYYY-MM-DD HH:MM')；时段不定给 (None, None)。"""
+    hm = _EARNINGS_ET_TIME.get(session)
+    if not hm:
+        return None, None
+    try:
+        day = datetime.strptime(str(date)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None, None
+    et_dt = datetime(day.year, day.month, day.day, hm[0], hm[1], tzinfo=_EARNINGS_ET)
+    bj_dt = et_dt.astimezone(timezone(timedelta(hours=8)))
+    return bj_dt, bj_dt.strftime("%Y-%m-%d %H:%M")
+
+
+def _translate_earnings_names(names: list[str]) -> dict:
+    """未知公司英文名批量翻成中文；无 LLM key 或任何失败返回 {}。测试中 mock 掉。"""
+    names = sorted({str(n).strip() for n in names if str(n or "").strip()})
+    if not names:
+        return {}
+    if not (os.environ.get("OPENCODE_API_KEY", "").strip() or os.environ.get("MAGPIE_API_KEY", "").strip()):
+        return {}
+    try:
+        from .llm import LLMClient
+        client = LLMClient()
+        response = client.chat_json(
+            "把美股公司英文名翻成简体中文公司名（简短通用译法，如 Dell Technologies Inc. → 戴尔）。"
+            "只输出 JSON：{\"translations\":{\"英文名\":\"中文名\"}}",
+            json.dumps(names, ensure_ascii=False),
+            "earnings-zh",
+        )
+        mapping = response.get("translations") if isinstance(response, dict) else {}
+        if not isinstance(mapping, dict):
+            return {}
+        return {str(k): str(v).strip() for k, v in mapping.items() if str(v or "").strip()}
+    except Exception as exc:
+        _log(f"  calendar: 财报公司名补译失败 {type(exc).__name__}")
+        return {}
 
 
 def _bj_string(value):
@@ -982,17 +1357,35 @@ def calendar(now: datetime | None = None) -> dict | None:
                     sess = ""
                 else:
                     sess = sess_raw
+                eps = str(row.get("epsForecast") or row.get("eps_forecast") or "").strip()
+                # 剔除 session 待定且无 eps 预期的噪音（如 BHP ADR 误入）
+                if not sess and not eps:
+                    continue
+                bj_dt, time_bj = _earnings_time_bj(date, sess)
+                # 剔除发布时刻已经过去的盘前财报
+                if sess == "bmo" and bj_dt is not None and bj_dt <= now:
+                    continue
+                name_en = str(row.get("name") or row.get("companyName") or symbol).strip()
                 earnings.append({
                     "date": date,
+                    "time_bj": time_bj,
                     "session": sess,
                     "session_zh": {"bmo": "盘前", "amc": "盘后"}.get(sess, "待定" if not sess else "盘中"),
                     "symbol": symbol,
-                    "name": row.get("name") or row.get("companyName") or symbol,
+                    "name_en": name_en,
+                    "_bj_dt": bj_dt,
                     "market_cap_b": round(cap_b, 2) if cap_b is not None else None,
-                    "eps_forecast": str(row.get("epsForecast") or row.get("eps_forecast") or "").strip(),
+                    "eps_forecast": eps,
                 })
-        earnings.sort(key=lambda x: (x["date"], -(x.get("market_cap_b") or 0)))
+        earnings.sort(key=lambda x: (x["time_bj"] is None, x["time_bj"] or "", -(x.get("market_cap_b") or 0)))
         earnings = earnings[:12]
+        # 公司名一律简体中文：内置映射 + LLM 批量补译一次，失败退回 symbol
+        pending = [x["name_en"] for x in earnings if x["symbol"] not in EARNINGS_NAME_ZH]
+        translated = _translate_earnings_names(pending)
+        for row in earnings:
+            row["name"] = (EARNINGS_NAME_ZH.get(row["symbol"])
+                           or translated.get(row["name_en"]) or row["symbol"])
+            row.pop("_bj_dt", None)
     except Exception as exc:
         _log(f"  calendar: 财报失败 {type(exc).__name__}")
     if not economic and not fed_speakers and not earnings:
@@ -1000,6 +1393,167 @@ def calendar(now: datetime | None = None) -> dict | None:
     return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "window_label": "今晚美股与未来 24 小时", "economic": economic,
             "fed_speakers": fed_speakers, "earnings": earnings}
+
+
+# ------------------------------------------------------------------
+# 确定性事实层：全部纯 Python 从已抓好的数据算出，LLM 只能引用、不许自己推。
+def _fmt_yi(value: float) -> str:
+    """成交额中文写法：≥1 万亿用万亿元，否则亿元。"""
+    if abs(value) >= 10000:
+        return f"{value / 10000:.2f} 万亿元"
+    return f"{value:.0f} 亿元"
+
+
+def _fmt_num(value) -> str:
+    number = _number(value)
+    return f"{number:.4f}".rstrip("0").rstrip(".") if number is not None else "—"
+
+
+def _fact_move_text(name: str, change_pct, price, unit: str | None = None) -> str:
+    """统一「X 上涨/下跌/持平 Y% 至 Z 单位」句式，缺失涨跌幅时只报价格。"""
+    chg = _number(change_pct)
+    suffix = f" {unit}" if unit else ""
+    if chg is None:
+        return f"{name}报 {_fmt_num(price)}{suffix}"
+    if chg > 0:
+        return f"{name}上涨 {chg:g}% 至 {_fmt_num(price)}{suffix}"
+    if chg < 0:
+        return f"{name}下跌 {abs(chg):g}% 至 {_fmt_num(price)}{suffix}"
+    return f"{name}持平，报 {_fmt_num(price)}{suffix}"
+
+
+def _fact_volume_trend(ashare: dict | None) -> dict:
+    row = ashare or {}
+    turnover = _number(row.get("turnover_bn"))
+    prev = _number(row.get("prev_turnover_bn"))
+    delta = _number(row.get("turnover_delta_bn"))
+    if delta is None and turnover is not None and prev is not None:
+        delta = round(turnover - prev, 2)
+    base = {"turnover_bn": turnover, "prev_turnover_bn": prev, "delta_bn": delta}
+    if turnover is None or prev is None or delta is None:
+        return {"state": "unknown", **base,
+                "text": "成交额数据缺失：禁止判断放缩量"}
+    if row.get("session") != "closed":
+        return {"state": "unknown", **base,
+                "text": f"当前非收盘状态（session={row.get('session')}）：盘中成交额与上一交易日全天不可比，禁止判断放缩量"}
+    if prev > 0 and abs(delta / prev) < 0.01:
+        return {"state": "flat", **base,
+                "text": f"两市成交 {_fmt_yi(turnover)}，与上一交易日基本持平"}
+    if delta > 0:
+        return {"state": "up", **base,
+                "text": f"两市成交 {_fmt_yi(turnover)}，较上一交易日放量 {abs(delta):.0f} 亿元"}
+    return {"state": "down", **base,
+            "text": f"两市成交 {_fmt_yi(turnover)}，较上一交易日缩量 {abs(delta):.0f} 亿元"}
+
+
+def _fact_national_team(ashare: dict | None) -> dict:
+    nt = (ashare or {}).get("national_team")
+    if not isinstance(nt, dict):
+        return {"state": "unknown", "date": None, "p": None, "title": None,
+                "text": "国家队数据缺失：禁止判断今日是否进场"}
+    level, title = nt.get("level"), nt.get("title")
+    p = _number(nt.get("p"))
+    prob = f"{p:.2f}" if p is not None else "未知"
+    base = {"date": nt.get("date"), "p": p, "title": title}
+    if nt.get("date") and (ashare or {}).get("trade_date") and nt.get("date") != ashare.get("trade_date"):
+        return {"state": "unknown", **base,
+                "text": f"国家队数据日期为 {nt.get('date')}，非今日：禁止判断今日是否进场"}
+    texts = {
+        "on": f"今日国家队确认进场（panel 判断：{title}，概率 {prob}）",
+        "likely": f"今日疑似国家队进场（panel 判断：{title}，概率 {prob}）",
+        "maybe": f"今日国家队或有轻微进场迹象（panel 判断：{title}，概率 {prob}）",
+        "off": f"今日未见国家队明显进场（panel 判断：{title}，概率 {prob}）",
+    }
+    if level not in texts:
+        return {"state": "unknown", **base,
+                "text": "国家队判断数据不完整：禁止断言今日是否进场"}
+    return {"state": level, **base, "text": texts[level]}
+
+
+_TENOR_LABELS = {0.25: "3个月", 1: "1年", 2: "2年", 3: "3年", 5: "5年", 7: "7年",
+                 10: "10年", 20: "20年", 30: "30年"}
+
+
+def _curve_map(country: dict | None) -> dict:
+    return {years: value for _, years, value in ((country or {}).get("curve") or [])
+            if _number(value) is not None}
+
+
+def _fact_yield_curve(yields: dict | None) -> dict:
+    us = _curve_map((yields or {}).get("US"))
+
+    def y(tenor):
+        return us.get(tenor)
+
+    short = min((t for t in us if t <= 1), default=None)  # 最短的 ≤1Y 期限（通常 3M）
+    near_3m2y = short is not None and y(2) is not None and y(short) > y(2)
+    near_2y10y = y(2) is not None and y(10) is not None and y(2) > y(10)
+    near_inverted = near_3m2y or near_2y10y
+    far_20y30y = y(20) is not None and y(30) is not None and y(20) > y(30)
+    far_10y30y = y(10) is not None and y(30) is not None and y(10) > y(30)
+    far_inverted = far_20y30y or far_10y30y
+    spread_2s10s = round((y(10) - y(2)) * 100) if y(2) is not None and y(10) is not None else None
+    short_val = y(0.25) if y(0.25) is not None else (y(short) if short is not None else None)
+    spread_3m10y = round((y(10) - short_val) * 100) if y(10) is not None and short_val is not None else None
+    cn = _curve_map((yields or {}).get("CN"))
+    cn_us = round((cn.get(10) - y(10)) * 100) if cn.get(10) is not None and y(10) is not None else None
+    base = {"near_inverted": near_inverted, "far_inverted": far_inverted,
+            "spread_2s10s_bp": spread_2s10s, "spread_3m10y_bp": spread_3m10y,
+            "cn_us_10y_bp": cn_us}
+    if y(10) is None:
+        return {"shape": "unknown", **base,
+                "text": "美债收益率数据不足：禁止判断曲线形态"}
+    if near_inverted:
+        parts = []
+        if near_3m2y:
+            parts.append(f"{_TENOR_LABELS.get(short, '短端')}高于2年")
+        if near_2y10y:
+            parts.append("2年高于10年")
+        return {"shape": "near_inverted", **base,
+                "text": f"美债曲线近端倒挂（{'，'.join(parts)}）"}
+    near_note = f"美债曲线近端未倒挂（2年–10年 {spread_2s10s:+d}bp）" if spread_2s10s is not None else "美债曲线近端未倒挂"
+    if far_inverted:
+        detail = "20年高于30年" if far_20y30y else "10年高于30年"
+        return {"shape": "far_inverted", **base,
+                "text": f"{near_note}，超长端{detail}"}
+    return {"shape": "normal", **base, "text": f"{near_note}，曲线形态正常"}
+
+
+def _fact_fx(fx: dict | None) -> list[dict]:
+    out = []
+    for pair in ((fx or {}).get("pairs") or []):
+        if not isinstance(pair, dict):
+            continue
+        out.append({"pair": pair.get("pair"), "rate": pair.get("rate"),
+                    "change_pct": pair.get("change_pct"),
+                    "text": _fact_move_text(pair.get("name") or pair.get("pair") or "",
+                                            pair.get("change_pct"), pair.get("rate"))})
+    return out
+
+
+def _fact_commodities(markets: dict | None) -> list[dict]:
+    out = []
+    for row in ((markets or {}).get("commodities") or []):
+        if not isinstance(row, dict):
+            continue
+        # Henry Hub 是美国天然气，文案里必须写死，禁止被称作欧洲天然气
+        display = "美国 Henry Hub 天然气" if row.get("id") == "natgas" else (row.get("name") or row.get("id") or "")
+        out.append({"id": row.get("id"), "name": row.get("name"), "price": row.get("price"),
+                    "change_pct": row.get("change_pct"),
+                    "text": _fact_move_text(display, row.get("change_pct"), row.get("price"), row.get("unit"))})
+    return out
+
+
+def compute_derived_facts(data: dict | None) -> dict:
+    """从一整份数据层 dict 算出 derived_facts（data 即 fetch_layers 的返回）。"""
+    data = data or {}
+    return {
+        "ashare_volume_trend": _fact_volume_trend(data.get("ashare")),
+        "ashare_national_team": _fact_national_team(data.get("ashare")),
+        "us_yield_curve": _fact_yield_curve(data.get("yields")),
+        "fx_facts": _fact_fx(data.get("fx")),
+        "commodity_facts": _fact_commodities(data.get("markets")),
+    }
 
 
 LAYERS = [
@@ -1145,4 +1699,6 @@ def fetch_layers(log: bool = True, prev_data: dict | None = None,
             if log:
                 suffix = "，已回退上一版" if out[name] is not None else ""
                 _log(f"  layers: {name} 失败 {type(exc).__name__}: {exc}{suffix}（{time.time() - started:.1f}s）")
+    # 确定性事实层：对最终落地的数据（含回退/缓存值）统一算一次，下游直接用
+    out["derived_facts"] = compute_derived_facts(out)
     return out
