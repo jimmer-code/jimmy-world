@@ -9,6 +9,7 @@ import {
   cpShort, cpName, cpPct, CP_CORE, chg, quakePlace, disasterZh, makeGeo, fmtNum, dateMD, fmtDay,
   oneSentence, clipText, icon, REGION_BOX,
 } from "./util.js";
+import { buildLanes, laneAt } from "./lanes.js";
 
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
@@ -127,11 +128,11 @@ export function createMap({ el, on }) {
   let bboxes = [];
   let storyIso = new Map();
   let threadIso = new Set();
-  let quakes = [];
+  let lanes = [];
   let geo = null;
   let mountedCountries = null;
   let groupsCache = null;
-  const st = { mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null };
+  const st = { focusQ: null, mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null };
 
   /* ---------- 调色板（CSS 变量） ---------- */
   function readPalette() {
@@ -151,6 +152,7 @@ export function createMap({ el, on }) {
       ring: g("--g-ring", "#fff"), pinShadow: g("--g-pin-shadow", "rgba(0,0,0,0.25)"), bubble: g("--g-bubble"), bubbleInk: g("--g-bubble-ink"),
       up: g("--up-mk"), down: g("--down-mk"), flatMk: g("--flat-mk"), upT: g("--up"), downT: g("--down"),
       fx: { up: [1, 2, 3, 4].map((i) => g(`--fx-up-${i}`)), down: [1, 2, 3, 4].map((i) => g(`--fx-down-${i}`)) },
+      lane: g("--g-lane", "#0071e3"), ship: g("--g-ship", "#0071e3"),
       lv: { red: g("--lv-red"), orange: g("--lv-orange"), green: g("--lv-green") }, qk: g("--qk"),
       cat: Object.fromEntries(CAT_KEYS.map((k) => [k, { c: g(`--c-${k}`), pin: g(`--c-${k}-pin`), on: g(`--c-${k}-on`, "#fff") }])),
     };
@@ -236,7 +238,7 @@ export function createMap({ el, on }) {
   function hasAmbient() {
     if (reducedMotion() || !inView || document.hidden || !ed) return false;
     if (st.mode === "news" && (st.sel != null || (st.arcs.length && (morph === 0 || morph === 1)))) return true;
-    return st.mode === "disaster" && quakes.some((q) => q.mag >= 5.5);
+    return st.mode === "ships" && lanes.length > 0 && (morph === 0 || morph === 1);
   }
 
   function frame(now) {
@@ -490,8 +492,8 @@ export function createMap({ el, on }) {
     const obstacles = [];
     const modeItems = [];
     const settled = t === 0 || t === 1;
-    if (st.mode === "ships") drawShips(obstacles, modeItems);
-    else if (st.mode === "disaster") drawDisaster(now, obstacles, modeItems);
+    if (st.mode === "ships") { if (settled) drawLanes(now); drawShips(obstacles, modeItems); }
+    if (st.focusQ) drawDisaster(now, obstacles, modeItems);
     const news = st.mode === "news";
     if (news && settled) drawArcs(now);
     if (news && settled) drawNews(obstacles, true);
@@ -869,6 +871,65 @@ export function createMap({ el, on }) {
   }
 
   /* ---------- 专题图层 ---------- */
+  // 航线：底线 + 沿线移动的船点（带短尾迹）；受阻航线画虚线、船更少更慢
+  const SHIP_SPEED = 0.00005; // 弧度 / 毫秒
+  function drawLanes(now) {
+    const still = reducedMotion();
+    const zk = Math.sqrt(v.zoom);
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const l of lanes) {
+      const col = l.blocked ? pal.lv.orange : pal.lane;
+      ctx.beginPath();
+      path({ type: "LineString", coordinates: l.line });
+      ctx.setLineDash(l.blocked ? [5, 5] : []);
+      ctx.globalAlpha = l.blocked ? 0.9 : 0.4;
+      ctx.lineWidth = (l.blocked ? 2 : 1.2 + Math.min(l.week, 230) / 110) * zk;
+      ctx.strokeStyle = col;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const tail = 0.022;
+    for (const l of lanes) {
+      const col = l.blocked ? pal.lv.orange : pal.ship;
+      const gap = l.total / l.ships;
+      const speed = SHIP_SPEED * (l.blocked ? 0.45 : 1);
+      for (let i = 0; i < l.ships; i++) {
+        const dir = i % 2 ? -1 : 1;
+        const off = (i * gap + l.seed * l.total + (still ? 0 : now * speed * dir)) % l.total;
+        const s0 = off < 0 ? off + l.total : off;
+        const head = laneAt(l, s0);
+        const p = P(head[0], head[1], 10);
+        if (!p) continue;
+        let prev = p;
+        for (let k = 1; k <= 4; k++) {
+          const ll = laneAt(l, s0 - dir * tail * k);
+          const q = P(ll[0], ll[1], 10);
+          if (!q || Math.hypot(q.x - prev.x, q.y - prev.y) > 60) break;
+          ctx.globalAlpha = p.a * (0.55 - k * 0.12);
+          ctx.lineWidth = (3.2 - k * 0.5) * zk;
+          ctx.strokeStyle = col;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(q.x, q.y);
+          ctx.stroke();
+          prev = q;
+        }
+        ctx.globalAlpha = p.a * 0.22;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5 * zk, 0, TAU);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.globalAlpha = p.a;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.5 * zk, 0, TAU);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
   function drawShips(obstacles, items) {
     for (const cp of ed.data?.chokepoints || []) {
       const p = P(cp.lng, cp.lat);
@@ -911,8 +972,10 @@ export function createMap({ el, on }) {
     ctx.globalAlpha = 1;
   }
 
+  // 地震 / 灾害不再单独成专题：只在从数据卡点过来时画这一个标记
   function drawDisaster(now, obstacles, items) {
-    for (const q of quakes) {
+    const f = st.focusQ;
+    for (const q of f.mag != null ? [f] : []) {
       const p = P(q.lng, q.lat);
       if (!p) continue;
       const r = 4 + Math.max(q.mag - 4, 0) ** 1.5 * 5;
@@ -940,7 +1003,7 @@ export function createMap({ el, on }) {
       hits.push({ x: p.x, y: p.y, r: Math.max(r, 13), type: "qk", q });
       if (strong) items.push({ key: `q-${q.time}-${q.lng}`, x: p.x, y: p.y, r: r + 2, a: p.a, fs: 12, wt: 500, parts: [{ t: `${q.mag.toFixed(1)}级 ${clipText(quakePlace(q, geo), 8)}` }], prio: q.mag * 10 });
     }
-    (ed.data?.disasters || []).forEach((d) => {
+    (f.mag == null ? [f] : []).forEach((d) => {
       const p = P(d.lng, d.lat);
       if (!p) return;
       const z = disasterZh(d, geo);
@@ -1086,6 +1149,7 @@ export function createMap({ el, on }) {
   function hideTip(force = false) {
     if (!tip) return;
     if (tip.pinned && !force) return;
+    if (tip.pinned && st.focusQ) { st.focusQ = null; invalidate(); }
     tip = null;
     tipEl.hidden = true;
   }
@@ -1459,7 +1523,8 @@ export function createMap({ el, on }) {
       stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng));
       storyIso = new Map();
       for (const s of all) if (s.iso3) { if (!storyIso.has(s.iso3)) storyIso.set(s.iso3, []); storyIso.get(s.iso3).push(s.id); }
-      quakes = [...(ed.data?.quakes || [])].filter((q) => Number.isFinite(q?.mag)).sort((a, b) => a.mag - b.mag);
+      lanes = (ed.data?.chokepoints || []).length ? buildLanes(ed.data.chokepoints) : [];
+      st.focusQ = null;
       if (countries !== mountedCountries) {
         feats = (countries?.features || []).filter((f) => f.properties?.iso);
         LAND = { type: "FeatureCollection", features: feats };
@@ -1481,7 +1546,7 @@ export function createMap({ el, on }) {
       resize();
     },
     geo: () => geo,
-    setMode(m) { st.mode = m; st.hoverIso = null; groupsCache = null; hideTip(true); blocksAt = 0; invalidate(); },
+    setMode(m) { st.mode = m; st.focusQ = null; st.hoverIso = null; groupsCache = null; hideTip(true); blocksAt = 0; invalidate(); },
     setRegion(id) {
       st.region = REGION_BOX[id] ? id : "global";
       groupsCache = null;
@@ -1542,9 +1607,10 @@ export function createMap({ el, on }) {
     focusQuake(q) {
       if (!q) return;
       const tipHtml = q.mag != null ? quakeTip(q) : disasterTip(q);
-      flyTo({ lng: q.lng, lat: q.lat, zoom: Math.max(v.zoom, viewMode === "globe" ? 2.6 : 3) }, { done: () => showTip(tipHtml, [q.lng, q.lat], { pinned: true }) });
+      flyTo({ lng: q.lng, lat: q.lat, zoom: Math.max(v.zoom, viewMode === "globe" ? 2.6 : 3) }, { done: () => { st.focusQ = q; showTip(tipHtml, [q.lng, q.lat], { pinned: true }); invalidate(); } });
     },
     hideTip: () => hideTip(true),
+    lanesBlocked: () => lanes.some((l) => l.blocked),
     setView(mode) {
       const next = mode === "flat" ? "flat" : "globe";
       if (next === viewMode && !morphAnim) return;

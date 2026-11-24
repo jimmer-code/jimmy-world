@@ -19,20 +19,34 @@ export function yieldState(k, y) {
   return { zh: "正常", cls: "ok" };
 }
 
-function curveSvg(curve, w, h, cls = "") {
-  const pts = (curve || []).filter((p) => Number.isFinite(p?.[1]) && Number.isFinite(p?.[2]));
-  if (pts.length < 2) return "";
-  const vs = pts.map((p) => p[2]);
-  const lo = Math.min(...vs) - 0.08;
-  const hi = Math.max(...vs) + 0.08;
-  const pad = 5;
-  const X = (t) => pad + (Math.log(t + 1) / Math.log(31)) * (w - pad * 2);
-  const Y = (val) => h - pad - ((val - lo) / (hi - lo || 1)) * (h - pad * 2);
-  const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[1]).toFixed(1)},${Y(p[2]).toFixed(1)}`).join("");
-  const area = `${d}L${X(pts[pts.length - 1][1]).toFixed(1)},${h}L${X(pts[0][1]).toFixed(1)},${h}Z`;
-  const dots = pts.filter((p) => ["2Y", "10Y", "30Y"].includes(p[0]))
-    .map((p) => `<circle cx="${X(p[1]).toFixed(1)}" cy="${Y(p[2]).toFixed(1)}" r="2.4"/>`).join("");
-  return `<svg class="curve ${cls}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="c-area" d="${area}"/><path class="c-line" d="${d}"/>${dots}</svg>`;
+// 四国收益率曲线画在同一张图里：横轴按期限取对数（3 个月到 30 年），刻度对着真实期限；纵轴是收益率 %
+const YT = [[0.25, "3月"], [1, "1年"], [2, "2年"], [5, "5年"], [10, "10年"], [30, "30年"]];
+function yieldChart(ys) {
+  const W = 320, H = 184, L = 30, R = 46, T = 10, B = 22;
+  const series = ys.map(([k, val]) => [k, (val.curve || []).filter((p) => Number.isFinite(p?.[1]) && Number.isFinite(p?.[2]) && p[1] > 0)])
+    .filter(([, pts]) => pts.length >= 2);
+  if (!series.length) return "";
+  const vs = series.flatMap(([, pts]) => pts.map((p) => p[2]));
+  const step = Math.max(...vs) - Math.min(...vs) > 3 ? 2 : 1;
+  const lo = Math.floor((Math.min(...vs) - 0.15) / step) * step;
+  const hi = Math.ceil((Math.max(...vs) + 0.15) / step) * step;
+  const l0 = Math.log(0.25);
+  const X = (t) => L + ((Math.log(t) - l0) / (Math.log(30) - l0)) * (W - L - R);
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
+  const grid = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) grid.push(`<line class="yc-g" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="yc-yl" x="${L - 6}" y="${(Y(v) + 3.5).toFixed(1)}">${v}%</text>`);
+  const ticks = YT.map(([t, zh]) => `<line class="yc-tk" x1="${X(t).toFixed(1)}" x2="${X(t).toFixed(1)}" y1="${T}" y2="${H - B}"/><text class="yc-xl" x="${X(t).toFixed(1)}" y="${H - 6}">${zh}</text>`);
+  // 右端国家名：按高度排开，至少隔 13
+  const ends = series.map(([k, pts]) => ({ k, y: Y(pts[pts.length - 1][2]), x: X(pts[pts.length - 1][1]) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) ends[i].ly = Math.max(ends[i].y, (ends[i - 1].ly ?? ends[i - 1].y) + 13);
+  ends.forEach((e) => { e.ly ??= e.y; });
+  const lines = series.map(([k, pts]) => {
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[1]).toFixed(1)},${Y(p[2]).toFixed(1)}`).join("");
+    const e = ends.find((x) => x.k === k);
+    return `<g class="yc-s y-${k}"><path d="${d}"/>${pts.filter((p) => p[0] === "10Y").map((p) => `<circle cx="${X(p[1]).toFixed(1)}" cy="${Y(p[2]).toFixed(1)}" r="3"/>`).join("")}
+      <text x="${(W - R + 6).toFixed(1)}" y="${(e.ly + 4).toFixed(1)}">${YZH[k]}</text></g>`;
+  });
+  return `<svg class="ychart" viewBox="0 0 ${W} ${H}" role="img" aria-label="中美日德国债收益率曲线">${grid.join("")}${ticks.join("")}${lines.join("")}</svg>`;
 }
 
 const yieldEntries = (ed) => Object.entries(ed?.data?.yields || {}).filter(([k, val]) => YZH[k] && val?.curve?.length)
@@ -364,15 +378,16 @@ function fxTile(fx, markets, note) {
 function yieldsTile(ed, note) {
   const ys = yieldEntries(ed);
   if (!ys.length) return "";
-  return tile("baro-yields", "国债收益率", "", `<ul class="ylist">${ys.map(([k, val]) => {
-    const s = yieldState(k, val);
-    return `<li class="yrow"><div class="yr-h"><b>${YZH[k]}国债</b><span class="ystate ${s.cls}">${s.zh}</span><span class="num yr-d">${dateMD(val.date)}</span></div>
-      ${curveSvg(val.curve, 240, 48, s.cls)}
-      <div class="yr-v">${["2Y", "10Y", "30Y"].map((t) => {
-        const x = tenor(val, t);
-        return x == null ? "" : `<span><small>${t.replace("Y", "年")}</small><b class="num">${fmtNum(x, 2)}%</b></span>`;
-      }).join("")}</div></li>`;
-  }).join("")}</ul>`, { cls: "t-yields", note });
+  const cell = (x) => (x == null ? `<td class="num">—</td>` : `<td class="num">${fmtNum(x, 2)}</td>`);
+  return tile("baro-yields", "国债收益率", "", `${yieldChart(ys)}
+    <table class="ytab">
+      <thead><tr><th>国家</th><th>2年</th><th>10年</th><th>30年</th><th></th></tr></thead>
+      <tbody>${ys.map(([k, val]) => {
+        const s = yieldState(k, val);
+        return `<tr class="y-${k}"><th><i class="ydot"></i>${YZH[k]}<small class="num">${dateMD(val.date)}</small></th>${cell(tenor(val, "2Y"))}${cell(tenor(val, "10Y"))}${cell(tenor(val, "30Y"))}<td><span class="ystate ${s.cls}">${s.zh}</span></td></tr>`;
+      }).join("")}</tbody>
+    </table>
+    <p class="fx-foot">单位 %，圆点是 10 年期；日期是各国最近一个交易日</p>`, { cls: "t-yields", note });
 }
 
 function shipsTile(ed, note) {

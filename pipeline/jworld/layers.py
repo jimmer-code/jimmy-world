@@ -274,7 +274,34 @@ def yields(now: datetime | None = None) -> dict:
 CN_YIELD_COLS = (("2Y", 2, "EMM00588704"), ("5Y", 5, "EMM00166462"), ("10Y", 10, "EMM00166466"), ("30Y", 30, "EMM00166469"))
 
 
+# 中债国债收益率曲线（到期）：完整期限，3 个月到 30 年；当天还没出就往前找
+CB_TENORS = (("3M", 0.25), ("1Y", 1), ("2Y", 2), ("3Y", 3), ("5Y", 5), ("7Y", 7), ("10Y", 10), ("20Y", 20), ("30Y", 30))
+
+
+def _chinabond_yields(now: datetime | None = None) -> dict | None:
+    day = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Asia/Shanghai")).date()
+    for back in range(7):
+        date = (day - timedelta(days=back)).isoformat()
+        req = urllib.request.Request(
+            "https://yield.chinabond.com.cn/cbweb-mn/yc/searchYc?xyzSelect=txy&workTimes="
+            f"{date}&dxbj=0&qxll=0,&yqqxN=N&yqqxK=K&ycDefIds=2c9081e50a2f9606010a3068cae70001&wrjxCBFlag=0&locale=zh_CN",
+            data=b"", headers={"User-Agent": UA},
+        )
+        doc = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8") or "[]")
+        series = {round(float(x), 4): float(y) for x, y in ((doc[0] if doc else {}).get("seriesData") or [])}
+        curve = [[label, years, round(series[years], 4)] for label, years in CB_TENORS if years in series]
+        if len(curve) >= 5:
+            return {"date": (doc[0].get("worktime") or date)[:10], "curve": curve}
+    return None
+
+
 def _china_yields() -> dict | None:
+    try:
+        cb = _chinabond_yields()
+        if cb:
+            return cb
+    except Exception as exc:
+        _log(f"  yields: 中债曲线失败，改用东方财富 {type(exc).__name__}")
     doc = json.loads(get(
         "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_TREASURYYIELD"
         "&columns=ALL&sortColumns=SOLAR_DATE&sortTypes=-1&pageNumber=1&pageSize=5"

@@ -69,7 +69,7 @@ site/data/
     "quakes":      [{ "lat":0,"lng":0,"mag":5.1,"place":"…","place_zh":"…","time":"ISO","depth":10 }],
     "disasters":   [{ "lat":0,"lng":0,"type":"TC|FL|WF|VO|DR","name":"…","name_zh":"…","level":"Green|Orange|Red","level_zh":"红色预警","country":"…","country_zh":"…" }],
     "chokepoints": [{ "name":"Strait of Hormuz","name_zh":"霍尔木兹海峡","lat":0,"lng":0,"week":2.3,"base":3.8,"tanker":1.1,"container":0.2,"asof":"2026-11-15","lag_days":9,"spark":[…42 个日值] }],
-    "yields":      { "US": { "date":"2026-11-20","curve":[["2Y",2,4.63],["10Y",10,4.92]] }, "DE": {…}, "JP": {…}, "CN": {…} },   // CN 来自东方财富，2/5/10/30 年；单个国家失败就缺这个 key
+    "yields":      { "US": { "date":"2026-11-20","curve":[["2Y",2,4.63],["10Y",10,4.92]] }, "DE": {…}, "JP": {…}, "CN": {…} },   // CN 优先取中债国债收益率曲线（3M/1Y/2Y/3Y/5Y/7Y/10Y/20Y/30Y），失败回退东方财富 2/5/10/30 年；单个国家失败就缺这个 key
     "fx":          { "from":"2026-11-13","to":"2026-11-23","change":{"CNY":0.11}, "rate":{"CNY":7.1}, "cny_rates":{"USD":7.1,"EUR":8.1,"JPY100":4.7,"HKD":0.91,"GBP":9.2},
                      // 网页汇率卡只用 usd：以美元为基准的主流汇率（新浪实时），rate = 1 美元换多少该货币，change_pct = 美元相对该货币当日涨跌（正 = 美元走强）
                      "asof":"2026-11-24T10:50:00Z",

@@ -38,6 +38,7 @@
   --line: rgba(0, 0, 0, 0.1);
   --line-2: rgba(0, 0, 0, 0.06);
   --accent: #0071e3;
+  --y-cn: #d70015; --y-us: #0071e3; --y-jp: #8944ab; --y-de: #c25e00;
   --accent-ink: #0066cc;
   --accent-soft: rgba(0, 113, 227, 0.1);
   --focus: rgba(0, 113, 227, 0.6);
@@ -85,6 +86,7 @@
   --g-night: #1c2c48; --g-night-a: 0.085; --g-stars: 0; --g-star: #ffffff;
   --g-heat-1: #e3ecfb; --g-heat-2: #c6d8f7; --g-heat-3: #9dbcf1; --g-heat-4: #6b9be8; --g-heat-5: #3a75d8;
   --g-count: #0066cc; --g-label-sub: #6e6e73;
+  --g-lane: #0071e3; --g-ship: #0060c7;
   --g-sel: rgba(0, 113, 227, 0.17); --g-sel-line: rgba(0, 102, 204, 0.55); --g-hover: rgba(0, 113, 227, 0.09); --g-thread: rgba(88, 86, 214, 0.11);
   --g-label-bg: rgba(255, 255, 255, 0.95); --g-label-ink: #1d1d1f; --g-label-line: rgba(0, 0, 0, 0.08); --g-label-shadow: rgba(15, 25, 45, 0.14);
   --g-ring: #ffffff; --g-pin-shadow: rgba(15, 25, 45, 0.3); --g-bubble: #ffffff; --g-bubble-ink: #1d1d1f;
@@ -105,6 +107,7 @@
   --line: rgba(255, 255, 255, 0.1);
   --line-2: rgba(255, 255, 255, 0.06);
   --accent: #0a84ff;
+  --y-cn: #ff6961; --y-us: #409cff; --y-jp: #da8fff; --y-de: #ffb340;
   --accent-ink: #2997ff;
   --accent-soft: rgba(10, 132, 255, 0.16);
   --focus: rgba(41, 151, 255, 0.7);
@@ -148,6 +151,7 @@
   --g-night: #000000; --g-night-a: 0.3; --g-stars: 1; --g-star: #dfe8ff;
   --g-heat-1: rgba(10, 132, 255, 0.14); --g-heat-2: rgba(10, 132, 255, 0.24); --g-heat-3: rgba(10, 132, 255, 0.36); --g-heat-4: rgba(10, 132, 255, 0.5); --g-heat-5: rgba(10, 132, 255, 0.66);
   --g-count: #409cff; --g-label-sub: #a1a1a6;
+  --g-lane: #4aa3ff; --g-ship: #8cc8ff;
   --g-sel: rgba(10, 132, 255, 0.3); --g-sel-line: rgba(64, 156, 255, 0.75); --g-hover: rgba(10, 132, 255, 0.15); --g-thread: rgba(125, 122, 255, 0.17);
   --g-label-bg: rgba(26, 31, 42, 0.93); --g-label-ink: #f5f5f7; --g-label-line: rgba(255, 255, 255, 0.12); --g-label-shadow: rgba(0, 0, 0, 0.55);
   --g-ring: #f5f5f7; --g-pin-shadow: rgba(0, 0, 0, 0.65); --g-bubble: #1b2130; --g-bubble-ink: #f5f5f7;
@@ -375,6 +379,10 @@ input { caret-color: var(--accent); }
 .sw.dia { width: 9px; height: 9px; border-radius: 2px; transform: rotate(45deg); }
 .sw.dia.up { background: var(--up-mk); }
 .sw.dia.down { background: var(--down-mk); }
+.sw.lane { width: 16px; height: 2px; border-radius: 1px; background: var(--g-lane); position: relative; }
+.sw.lane::after { content: ""; position: absolute; right: 2px; top: -1.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--g-ship); }
+.sw.lane.blocked { background: repeating-linear-gradient(90deg, var(--lv-orange) 0 4px, transparent 4px 7px); box-shadow: none; }
+.sw.lane.blocked::after { background: var(--lv-orange); }
 .sw.qk { border-radius: 50%; border: 1.5px solid var(--qk); background: color-mix(in srgb, var(--qk) 18%, transparent); }
 .sw.tri { width: 12px; height: 11px; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .sw.tri.red { background: var(--lv-red); }
@@ -706,21 +714,26 @@ input { caret-color: var(--accent); }
 .fx-base + .cny { margin-top: 4px; }
 .fx-foot { margin: 12px 0 0; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.5; }
 
-.ylist { display: grid; gap: 14px; margin-top: 14px; }
-.yrow + .yrow { padding-top: 14px; border-top: 0.5px solid var(--line-2); }
-.yr-h { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); }
-.yr-h b { font-weight: 600; }
-.yr-d { margin-left: auto; font-size: var(--fs-xs); color: var(--ink-2); }
-.curve { display: block; width: 100%; height: auto; margin: 8px 0 6px; overflow: visible; }
-.curve .c-line { fill: none; stroke: var(--accent); stroke-width: 1.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.curve .c-area { fill: var(--accent-soft); }
-.curve circle { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.curve.inv .c-line, .curve.inv circle { stroke: var(--up-mk); }
-.curve.inv .c-area { fill: var(--up-soft); }
-.yr-v { display: flex; justify-content: space-between; }
-.yr-v span { display: grid; }
-.yr-v small { font-size: 11px; color: var(--ink-2); }
-.yr-v b { font-size: var(--fs-sm); font-weight: 600; }
+.ychart { display: block; width: 100%; max-width: 460px; height: auto; margin: 14px auto 4px; overflow: visible; }
+.ychart text { font-family: var(--font-num, ui-monospace, monospace); font-size: 10px; fill: var(--ink-2); }
+.ychart .yc-yl { text-anchor: end; }
+.ychart .yc-xl { text-anchor: middle; }
+.ychart .yc-g { stroke: var(--line-2); stroke-width: 0.5; }
+.ychart .yc-tk { stroke: var(--line-2); stroke-width: 0.5; stroke-dasharray: 2 3; }
+.yc-s path { fill: none; stroke: var(--yc); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.yc-s circle { fill: var(--surface); stroke: var(--yc); stroke-width: 1.75; }
+.yc-s text { fill: var(--yc); font-family: inherit; font-size: 11px; font-weight: 600; }
+.y-CN { --yc: var(--y-cn); } .y-US { --yc: var(--y-us); } .y-JP { --yc: var(--y-jp); } .y-DE { --yc: var(--y-de); }
+.ytab { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: var(--fs-sm); }
+.ytab th, .ytab td { padding: 7px 0; text-align: right; font-weight: 500; }
+.ytab thead th { font-size: var(--fs-xs); color: var(--ink-2); font-weight: 500; padding-top: 0; }
+.ytab tbody tr { border-top: 0.5px solid var(--line-2); }
+.ytab tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
+.ytab tbody th small { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--ink-2); }
+.ytab td.num { font-weight: 600; }
+.ytab td:last-child { padding-left: 10px; width: 1%; white-space: nowrap; }
+.ytab thead th:first-child { text-align: left; }
+.ydot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--yc); vertical-align: 1px; }
 
 .cps { display: grid; margin-top: 12px; }
 .cps li + li .cprow { border-top: 0.5px solid var(--line-2); }
