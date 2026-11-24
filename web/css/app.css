@@ -318,6 +318,7 @@ input { caret-color: var(--accent); }
 .headline { font-size: var(--fs-xl); font-weight: 600; line-height: 1.42; letter-spacing: -0.015em; text-wrap: pretty; max-width: 76em; }
 .pulse {
   display: flex; gap: 2px; padding: 3px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
+  scroll-padding-inline: 3px; /* 吸附口径与内边距对齐，否则首项吸附会把初始 scrollLeft 推到 3，左箭头误亮 */
   background: var(--surface); border-radius: var(--r-md); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1);
 }
 .pulse::-webkit-scrollbar { display: none; }

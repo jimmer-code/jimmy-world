@@ -495,6 +495,12 @@ _FX_LABELS = {"欧元兑美元": "EUR/USD", "英镑兑美元": "GBP/USD"}
 _DIR_DOWN_WORD = re.compile(r"跌|下跌|贬值|走弱|回落|重挫|走低")
 _DIR_UP_WORD = re.compile(r"涨|上涨|升值|走强|反弹|走高|升")
 _NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别)[^。；，]{0,8}$")
+# 8. 油价方向：在同一分句里断言涨 / 跌，与当期布伦特（缺则 WTI）方向相反即违规
+_OIL_WORD = re.compile(r"油价|原油|布油|布伦特|WTI|美油", re.I)
+_OIL_DOWN = re.compile(r"跌|回落|走低|下挫|跳水|下行|走弱")
+_OIL_UP = re.compile(r"涨|走高|反弹|攀升|飙升|上行|走强")
+_OIL_HYPO = re.compile(r"若|如果|一旦|或将|可能|恐将|料将|预计|有望|担忧|风险")
+_OIL_MIN_PCT = 0.3   # 小于这个幅度视为横盘，不判方向
 
 # 正文里允许残留的拉丁词：机构/指数/公司/币种/单位等专有名词与通行缩写
 _EN_ALLOW = {
@@ -603,6 +609,14 @@ def fact_view(data: dict | None) -> dict:
         if isinstance(row, dict) and row.get("id") == "natgas":
             view["natgas"] = {"price": row.get("price"), "change_pct": row.get("change_pct")}
             break
+    # 原油方向：布伦特优先，没有用 WTI；都没有为 None（跳过检查）
+    view["oil"] = None
+    by_id = {row.get("id"): row for row in rows if isinstance(row, dict)}
+    for oid in ("brent", "wti"):
+        row = by_id.get(oid)
+        if row and _is_num(row.get("change_pct")):
+            view["oil"] = {"id": oid, "name": row.get("name") or oid, "change_pct": float(row["change_pct"])}
+            break
     return view
 
 
@@ -670,6 +684,23 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
                     hit = True
         if hit:
             out.append(("natgas", "「欧洲天然气」误用美国 Henry Hub 价格/涨跌/单位"))
+    # 8. 油价涨跌方向 vs 当期布伦特 / WTI（主线 note 沿用上一版旧方向时会撞上）
+    oil = facts.get("oil")
+    if oil and abs(oil["change_pct"]) >= _OIL_MIN_PCT and not _PAST_MARK.search(sent):
+        for clause in re.split(r"[，,、；;。：:]", sent):
+            hit = _OIL_WORD.search(clause)
+            if not hit or _OIL_HYPO.search(clause):
+                continue
+            tail = clause[hit.start():]
+            down, up = _OIL_DOWN.search(tail), _OIL_UP.search(tail)
+            if bool(down) == bool(up):
+                continue   # 没断言方向，或「涨跌互现」之类两头都有
+            word = down or up
+            if _negated(tail, word):
+                continue
+            if (down and oil["change_pct"] > 0) or (up and oil["change_pct"] < 0):
+                out.append(("oil", f"油价「{word.group(0)}」与当期{oil['name']} {oil['change_pct']:+.2f}% 方向相反"))
+                break
     # 6a. 穿帮词
     meta = GATE_META_RE.search(sent)
     if meta:

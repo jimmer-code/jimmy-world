@@ -553,8 +553,8 @@ addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTim
 function pulseOverflow() {
   if (pulseWrap.hidden) return;
   const over = pulseEl.scrollWidth - pulseEl.clientWidth > 4;
-  const atStart = pulseEl.scrollLeft <= 2;
-  const atEnd = pulseEl.scrollLeft + pulseEl.clientWidth >= pulseEl.scrollWidth - 2;
+  const atStart = pulseEl.scrollLeft <= 1;
+  const atEnd = pulseEl.scrollLeft + pulseEl.clientWidth >= pulseEl.scrollWidth - 1;
   pulseWrap.dataset.overflow = !over ? "none" : atStart ? "end" : atEnd ? "start" : "both";
 }
 pulseEl.addEventListener("scroll", () => {

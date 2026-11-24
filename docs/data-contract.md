@@ -148,7 +148,8 @@ site/data/
         { "time_bj": "2026-11-24 21:30", "country": "US", "country_zh": "美国", "title": "美国初请失业金人数", "title_en": "Unemployment Claims", "impact": "high", "forecast": "220K", "previous": "217K" }
       ],
       "fed_speakers": [                           // 美联储官员讲话 / FOMC 日程
-        { "time_bj": "2026-11-25 02:00", "speaker": "沃勒（美联储理事）", "topic": "美国经济前景", "title_en": "Speech by Governor Waller", "url": "https://…" }
+        // speaker / topic / title 为简体中文；英文原文保留在 speaker_en / topic_en / title_en
+        { "time_bj": "2026-11-25 02:00", "speaker": "沃勒（美联储理事）", "speaker_en": "Governor Christopher J. Waller", "topic": "美国经济前景", "topic_en": "Economic Outlook", "title_en": "Speech by Governor Waller", "url": "https://…" }
       ],
       "earnings": [                               // 重点美股财报（市值过滤或核心关注名单），按 time_bj 排序
         // name 一律简体中文（内置映射表 + LLM 补译，补译失败时退回 symbol，绝不输出英文全称）；name_en 保留原名
@@ -232,6 +233,7 @@ site/data/
 5. 「欧洲天然气」不得配 Henry Hub 的价格或涨跌。
 6. 穿帮词正则：`材料未提供|行情快照|暂无可用|不在当日.*范围内|根据(提供的)?材料`；正文里非专有名词的残留英文单词（如 `plurilateral`）。
 7. `tier == "deep"` 但 `market_reaction` 与 `watch_next` 都为空 → 降为 `brief`。
+8. 「油价 / 原油 / 布油 / 布伦特 / WTI」在同一分句里的涨跌断言，方向与 `commodity_facts` 中布伦特（缺则 WTI）的 `change_pct` 一致；涨跌幅不足 0.3% 不判方向；明确指向过去（上周 / 昨日 / 此前）、假设预测（若 / 或将 / 预计）、否定句不算当期断言。
 
 ## 上游接口（只读）
 
