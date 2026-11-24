@@ -16,6 +16,10 @@ COUNTRIES_PATH = Path(
 )
 CACHE_DIR = Path(os.environ.get("JW_CACHE", str(PIPELINE_DIR / ".cache" / "llm")))
 JEV_CACHE_DIR = Path(os.environ.get("JW_JEV_CACHE", str(PIPELINE_DIR / ".cache" / "jev")))
+CARD_CACHE_DIR = Path(os.environ.get("JW_CARD_CACHE", str(PIPELINE_DIR / ".cache" / "cards")))
+CACHE_TTL_DAYS = float(os.environ.get("JW_CACHE_TTL_DAYS", "7"))  # 缓存文件保留天数，过期自动清理
+CARD_CACHE_TTL_HOURS = float(os.environ.get("JW_CARD_CACHE_HOURS", "18"))  # C 步快讯卡片缓存
+CARD_CACHE_DEEP_TTL_HOURS = float(os.environ.get("JW_CARD_CACHE_DEEP_HOURS", "6"))  # deep 卡片市场解读更新更快
 
 OPENROUTER_API_KEY_ENV = "OPENROUTER_API_KEY"
 JEV_BASE_URL = os.environ.get("JW_JEV_BASE", "https://openrouter.ai/api/alpha/decisions")
@@ -28,11 +32,60 @@ JEV_DEDUP_CAP = int(os.environ.get("JW_JEV_DEDUP_CAP", "30"))  # C 步后语义�
 JEV_PAIR_CAP = int(os.environ.get("JW_JEV_PAIR_CAP", "18"))  # Top 10 成对校准的最大对数
 EMBED_MODEL = os.environ.get("JW_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 
-MODEL = os.environ.get("JW_MODEL", "opencode-go/deepseek-v4.1-flash")
+OPENCODE_DEFAULT_BASE = "https://opencode.ai/zen/go/v1"
+OPENCODE_MODEL = "deepseek-v4.1-flash"  # 直连不带 opencode-go/ 前缀
+MAGPIE_BASE_URL = "http://100.75.5.101:3425/v1/chat/completions"
+MAGPIE_MODEL = "opencode-go/deepseek-v4.1-flash"
+
+
+def _normalize_llm_base(base: str) -> str:
+    """OPENCODE_BASE_URL 允许只给到 /v1，自动补 /chat/completions。"""
+    base = (base or "").strip().rstrip("/")
+    return base if base.endswith("/chat/completions") else base + "/chat/completions"
+
+
+def resolve_llm_target() -> dict:
+    """选 LLM 端点：默认直连 OpenCode Go，缺 OPENCODE_API_KEY 时回退 Magpie。
+
+    JW_LLM_PROVIDER=magpie/opencode 可强制指定；JW_LLM_BASE、JW_MODEL 最高优先级覆盖。
+    返回 {provider, base_url, model, api_key_env}；两边都没 key 抛 SystemExit。
+    """
+    provider = (os.environ.get("JW_LLM_PROVIDER") or "").strip().lower()
+    opencode_key = (os.environ.get("OPENCODE_API_KEY") or "").strip()
+    magpie_key = (os.environ.get("MAGPIE_API_KEY") or "").strip()
+    base_override = (os.environ.get("JW_LLM_BASE") or "").strip()
+    model_override = (os.environ.get("JW_MODEL") or "").strip()
+
+    if provider == "magpie" or (provider != "opencode" and not opencode_key and magpie_key):
+        if not magpie_key:
+            raise SystemExit("JW_LLM_PROVIDER=magpie 但缺少环境变量 MAGPIE_API_KEY")
+        return {
+            "provider": "magpie",
+            "base_url": base_override or MAGPIE_BASE_URL,
+            "model": model_override or MAGPIE_MODEL,
+            "api_key_env": "MAGPIE_API_KEY",
+        }
+    if provider == "opencode" and not opencode_key:
+        raise SystemExit("JW_LLM_PROVIDER=opencode 但缺少环境变量 OPENCODE_API_KEY")
+    if not opencode_key:
+        raise SystemExit(
+            "缺少环境变量 OPENCODE_API_KEY（OpenCode Go 直连 key）；"
+            "也可设置 MAGPIE_API_KEY 回退 Magpie 网关"
+        )
+    return {
+        "provider": "opencode",
+        "base_url": base_override
+        or _normalize_llm_base(os.environ.get("OPENCODE_BASE_URL") or OPENCODE_DEFAULT_BASE),
+        "model": model_override or OPENCODE_MODEL,
+        "api_key_env": "OPENCODE_API_KEY",
+    }
+
+
+MODEL = os.environ.get("JW_MODEL", OPENCODE_MODEL)
 LLM_BASE_URL = os.environ.get(
-    "JW_LLM_BASE", "http://100.75.5.101:3425/v1/chat/completions"
+    "JW_LLM_BASE", _normalize_llm_base(os.environ.get("OPENCODE_BASE_URL") or OPENCODE_DEFAULT_BASE)
 )
-API_KEY_ENV = "MAGPIE_API_KEY"
+API_KEY_ENV = "OPENCODE_API_KEY"
 
 # 这个模型先思考，max_tokens 给小了正文会是空的。
 MAX_TOKENS = int(os.environ.get("JW_MAX_TOKENS", "32000"))
@@ -52,27 +105,45 @@ STORY_MIN = 24
 STORY_MAX = 36
 DEEP_STORIES = int(os.environ.get("JW_DEEP_STORIES", "10"))
 
-INDEX_MAX = 60  # index.json 最多保留版次
+INDEX_MAX = 210  # index.json 最多保留版次（30 天 × 每天 7 版）
 RETENTION_DAYS = 45  # editions/ 保留天数
 HISTORY_MAX = 6  # 主线 history 最多条数
 
 BEIJING = timezone(timedelta(hours=8))
+EDITION_SLOTS = (0, 6, 9, 12, 15, 18, 21)  # 每天 7 个版次档位（北京时间小时）
 REGIONS = ("asia", "europe", "mideast", "africa", "americas", "oceania", "global")
 CATS = ("conflict", "politics", "economy", "tech", "disaster", "society", "science")
 LINK_KINDS = ("cause", "same_thread", "market", "response")
 
 
 def api_key() -> str:
-    key = os.environ.get(API_KEY_ENV, "").strip()
+    """优先 OPENCODE_API_KEY（直连），回退 MAGPIE_API_KEY（网关）。"""
+    key = os.environ.get("OPENCODE_API_KEY", "").strip() or os.environ.get(
+        "MAGPIE_API_KEY", ""
+    ).strip()
     if not key:
-        raise SystemExit(f"缺少环境变量 {API_KEY_ENV}（Magpie 的 key）")
+        raise SystemExit(
+            f"缺少环境变量 {API_KEY_ENV}（OpenCode Go 直连）或 MAGPIE_API_KEY（Magpie 网关回退）"
+        )
     return key
 
 
 def edition_id(now: datetime | None = None) -> str:
-    """北京时间日期 + am（12 点前）/ pm。"""
+    """北京时间当前小时向下对齐到最近的 EDITION_SLOTS 档位，输出 YYYY-MM-DD-HH。"""
     now = (now or datetime.now(timezone.utc)).astimezone(BEIJING)
-    return f"{now.date().isoformat()}-{'am' if now.hour < 12 else 'pm'}"
+    slot = max((s for s in EDITION_SLOTS if s <= now.hour), default=EDITION_SLOTS[0])
+    return f"{now.date().isoformat()}-{slot:02d}"
+
+
+def edition_kind(edition: str | None) -> str:
+    """版次 id → "am"/"pm"：兼容 -am/-pm 旧格式与 -HH 新格式（HH < 12 为 am）。"""
+    suffix = str(edition or "").rsplit("-", 1)[-1].lower()
+    if suffix in ("am", "pm"):
+        return suffix
+    try:
+        return "am" if int(suffix) < 12 else "pm"
+    except ValueError:
+        return "am"
 
 
 def utc_now_iso() -> str:
