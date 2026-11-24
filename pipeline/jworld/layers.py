@@ -1191,7 +1191,7 @@ EARNINGS_NAME_ZH = {
     "ORCL": "甲骨文", "CRM": "赛富时", "ADBE": "奥多比", "INTC": "英特尔", "QCOM": "高通",
     "TXN": "德州仪器", "IBM": "IBM", "CSCO": "思科", "AMAT": "应用材料", "MU": "美光科技",
     "NOW": "ServiceNow", "SNOW": "Snowflake", "PLTR": "Palantir", "ARM": "Arm",
-    "SMCI": "超微电脑", "DELL": "戴尔", "HPQ": "惠普", "UBER": "优步", "ABNB": "爱彼迎",
+    "SMCI": "超微电脑", "DELL": "戴尔", "WDAY": "Workday", "SNOW": "Snowflake", "CRWD": "CrowdStrike", "ZS": "Zscaler", "MDB": "MongoDB", "HPQ": "惠普", "UBER": "优步", "ABNB": "爱彼迎",
     "COIN": "Coinbase", "DASH": "DoorDash", "CRWD": "CrowdStrike", "PANW": "派拓网络",
     "SHOP": "Shopify", "MELI": "美客多", "SE": "Sea", "GRAB": "Grab", "CPNG": "Coupang",
     "XOM": "埃克森美孚", "CVX": "雪佛龙", "SLB": "斯伦贝谢", "CAT": "卡特彼勒",
@@ -1244,6 +1244,7 @@ def _translate_earnings_names(names: list[str]) -> dict:
         client = LLMClient()
         response = client.chat_json(
             "把美股公司英文名翻成简体中文公司名（简短通用译法，如 Dell Technologies Inc. → 戴尔）。"
+            "没有通行中文名的公司保留品牌原文（如 Workday → Workday），绝不按字面意思直译成普通词语。"
             "只输出 JSON：{\"translations\":{\"英文名\":\"中文名\"}}",
             json.dumps(names, ensure_ascii=False),
             "earnings-zh",
