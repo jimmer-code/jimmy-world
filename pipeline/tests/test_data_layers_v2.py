@@ -490,3 +490,18 @@ def test_parse_wscn_json_feed():
     assert rows[0]["zh"] is True
     assert rows[0]["topic"] == "ashare"
     assert "16550.86" in rows[0]["title"]
+
+
+def test_market_get_falls_back_to_push2_mirror(monkeypatch):
+    from jworld import layers
+    seen = []
+
+    def fake_get(url, headers=None, **kw):
+        seen.append(url)
+        if "//push2.eastmoney.com/" in url:
+            raise OSError("502")
+        return b"ok"
+
+    monkeypatch.setattr(layers, "get", fake_get)
+    assert layers._market_get("https://push2.eastmoney.com/api/qt/x", {}) == b"ok"
+    assert seen[1].startswith("https://82.push2.eastmoney.com/")
