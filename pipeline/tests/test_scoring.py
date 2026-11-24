@@ -25,10 +25,10 @@ def test_materiality_gate_bounds():
 def test_verbal_response_loses_to_landed_sanctions():
     """口头回应媒体报道（materiality 低）必须输给已落地实质制裁。"""
     verbal = jev_mod.weighted_importance(
-        {"impact": 4.5, "materiality": 1.6, "durability": 4.0, "market_impact": 4.0}
+        {"impact": 3.8, "materiality": 1.6, "durability": 3.0, "market_impact": 1.5}
     )
     landed = jev_mod.weighted_importance(
-        {"impact": 4.5, "materiality": 4.5, "durability": 4.0, "market_impact": 4.0}
+        {"impact": 4.1, "materiality": 3.5, "durability": 3.9, "market_impact": 3.6}
     )
     assert verbal < landed
     # 门控力度：口头事件被压到实质事件的 7.2 折以下，进不了前五
@@ -48,9 +48,90 @@ def test_weighted_importance_weights_and_range():
         {"impact": 5.0, "materiality": 3.0, "durability": 3.0, "market_impact": 3.0}
     )
     d2 = jev_mod.weighted_importance(
-        {"impact": 3.0, "materiality": 3.0, "durability": 3.0, "market_impact": 5.0}
+        {"impact": 3.0, "materiality": 3.0, "durability": 5.0, "market_impact": 3.0}
     )
-    assert d1 > d2  # impact 权重 0.35 > market 0.25
+    assert d1 > d2  # 核心影响轴权重 0.45 > durability 0.30
+    no_mkt = jev_mod.weighted_importance(
+        {"impact": 4.0, "materiality": 3.2, "durability": 3.6, "market_impact": 1.0}
+    )
+    with_mkt = jev_mod.weighted_importance(
+        {"impact": 4.0, "materiality": 3.2, "durability": 3.6, "market_impact": 4.0}
+    )
+    assert no_mkt >= 75 and with_mkt > no_mkt  # 市场分低不倒扣，双高仍有小幅奖励
+
+
+# ---------------------------------------------------------------- 真实版次回归（2026-11-24-pm 校准）
+
+def test_cop31_low_market_not_penalized():
+    """COP31 谈崩：impact/durability 高、market=1.3 不被市场轴拖垮。"""
+    cop = jev_mod.weighted_importance(
+        {"impact": 4.0, "materiality": 3.2, "durability": 3.6, "market_impact": 1.3}
+    )
+    flash = jev_mod.weighted_importance(  # 普通单媒体行情快讯
+        {"impact": 2.4, "materiality": 3.0, "durability": 2.2, "market_impact": 3.2}
+    )
+    assert cop >= 75 and cop > flash + 15
+
+
+def test_china_major_event_beats_single_source_cap():
+    """涉华特大政治事件（陈吉宁级）：涉华加成后显著高于单源封顶 56。"""
+    score = jev_mod.weighted_importance(
+        {"impact": 3.1, "materiality": 3.9, "durability": 4.1, "market_impact": 1.9},
+        china_relevance=0.95,
+    )
+    assert score >= 75 and score > 56.0 + 15
+
+
+def test_verbal_response_gated_below_50():
+    """北约式口头回应：materiality=1.6 经门控后 <50，远低于落地大事。"""
+    score = jev_mod.weighted_importance(
+        {"impact": 3.8, "materiality": 1.6, "durability": 3.0, "market_impact": 1.5}
+    )
+    assert score < 50
+
+
+def test_top_event_reaches_urgent_threshold():
+    """头号大事（黄仁勋复职级）>=82，能触发前端「紧急」档位。"""
+    score = jev_mod.weighted_importance(
+        {"impact": 4.0, "materiality": 4.0, "durability": 3.5, "market_impact": 4.2}
+    )
+    assert score >= 82
+
+
+def test_china_bonus_requires_materiality_and_relevance():
+    """涉华加成只给实质涉华事件：materiality<3 或 china_relevance<0.7 都不加。"""
+    dims = {"impact": 3.2, "materiality": 2.4, "durability": 3.0, "market_impact": 1.5}
+    assert jev_mod.weighted_importance(dims, china_relevance=0.95) == jev_mod.weighted_importance(dims)
+    landed = {"impact": 3.2, "materiality": 3.4, "durability": 3.0, "market_impact": 1.5}
+    plain = jev_mod.weighted_importance(landed)
+    boosted = jev_mod.weighted_importance(landed, china_relevance=1.0)
+    assert 3.9 <= boosted - plain <= 4.1  # 满加成 +4
+    mild = jev_mod.weighted_importance(landed, china_relevance=0.5)
+    assert mild == plain
+
+
+def test_is_multi_source_strict_unique_media():
+    """同媒体连发（sources_unique=1, n=3）算单源；旧数据缺字段退回 n。"""
+    assert not stories._is_multi_source({"sources_unique": 1, "n": 3})
+    assert stories._is_multi_source({"sources_unique": 2, "n": 3})
+    assert stories._is_multi_source({"n": 2})          # 旧数据无 sources_unique
+    assert not stories._is_multi_source({"n": 1})
+
+
+def test_pick_top_same_media_burst_no_multi_seat():
+    """Bloomberg 单媒体连发 3 条（u=1,n=3）不得挤占多源事件的 Top 席位。"""
+    def row(sid, importance, n, unique):
+        return {
+            "id": sid, "title": f"e{sid}", "imp": int(round(importance / 10)),
+            "n": n, "sources_unique": unique, "thread": None,
+            "scores": {"importance": importance, "heat": 50},
+        }
+
+    rows = [row(0, 92, 3, 1)]                                   # 同媒体连发高分
+    rows += [row(i, 90 - i, 2, 2) for i in range(1, 7)]          # 6 件多源
+    top = stories.pick_top(rows, n=5)
+    assert top == [1, 2, 3, 4, 5]
+    assert 0 not in top
 
 
 def test_score5_parse():
