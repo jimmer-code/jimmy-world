@@ -11,6 +11,7 @@
 | `pipeline/` | Python 数据流水线：抓新闻（`feeds.json` 自选源 + news.acity.me 中文稿）、抓数据层、用 Magpie 上的 `opencode-go/deepseek-v4.1-flash` 归并成事件并写中文卡片、找关联和主线，输出版次 JSON |
 | `web/` | 纯静态网站（无构建步骤）：`index.html` + ES modules + 自带 d3（`web/vendor/`）和字体；读 `data/latest.json` |
 | `web/reference/prototype-flat.html` | 已认可的原型（2026-11-24），视觉方向以它为准 |
+| `web/reference/news-map-proto.html` | 要闻地图三方案对比原型（2026-11-24），选定「A+B 结合」：国家件数热度 + 五件大事标题卡 |
 | `docs/data-contract.md` | pipeline → web 的数据格式，两边都以它为准，改格式先改这里 |
 | `docs/ux.md` | 界面规范：给谁用、页面结构、交互 |
 | `deploy/` | 部署脚本、cron、Caddy 片段 |
