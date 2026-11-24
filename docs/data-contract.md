@@ -7,27 +7,27 @@ pipeline 每轮产出一份「版次」(edition) JSON，web 只读这些静态�
 ```
 site/data/
   latest.json              # 最新一版的完整内容（= editions/<最新>.json 的拷贝）
-  editions/2026-11-24-am.json
-  editions/2026-11-24-pm.json
-  index.json               # 版次列表，新的在前：[{"id":"2026-11-24-pm","generated":"…","headline":"…","stories":28}]
+  editions/2026-11-24-09.json
+  editions/2026-11-24-21.json
+  index.json               # 版次列表，新的在前：[{"id":"2026-11-24-21","generated":"…","headline":"…","stories":28}]
   countries.json           # 国家边界（静态，web 自带一份，pipeline 不生成）
 ```
 
-版次 id = 北京时间日期 + `am`（早报，07:30 那轮）或 `pm`（晚报，17:45 那轮）。`index.json` 最多保留 60 版（30 天早晚报）；`editions/` 下的文件保留 45 天，每次运行前先与远端双向同步并按实际文件重建 `index.json`，避免历史丢失。
+版次 id = 北京时间日期 + 两位小时档（每天 7 档：`00/06/09/12/15/18/21`，如 `2026-11-24-21`）。旧版次的 `-am`/`-pm` 后缀仍然兼容：排序与展示时 `am` 按 7 点、`pm` 按 17 点对待。`index.json` 最多保留 210 版（30 天 × 7 版）；`editions/` 下的文件保留 45 天，每次运行前先与远端双向同步并按实际文件重建 `index.json`，避免历史丢失。
 
 ## edition JSON
 
 ```jsonc
 {
   "version": 1,
-  "id": "2026-11-24-pm",
-  "edition_type": "pm",                           // "am" | "pm"（旧版次缺失时可由 id 推导）
+  "id": "2026-11-24-21",
+  "edition_type": "pm",                           // "am" | "pm"；缺失时可由 id 推导（-HH 档 HH<12 为 am）
   "generated": "2026-11-24T09:50:05Z",            // UTC ISO
   "stats": {
     "headlines": 780, "feeds": 52, "stories": 28, "links": 24,
     "clusters": 148, "jev_calls": 162, "deep_stories": 10   // 后三项可选
   },
-  "model": "opencode-go/deepseek-v4.1-flash",
+  "model": "deepseek-v4.1-flash",                 // 实际生成模型：直连 OpenCode Go 为 deepseek-v4.1-flash；回退 Magpie 网关时为 opencode-go/deepseek-v4.1-flash
 
   "headline": "40-80 字，本期世界与市场的一句话总述，具体、直白、信息密度高",
   "top": [0, 1, 2, 3, 4],                         // 「今日五件大事」的 story id，按 scores.importance 严格降序
@@ -136,6 +136,7 @@ site/data/
 
 ## 规则
 
+- 生成模型默认直连 OpenCode Go：`deepseek-v4.1-flash`（key 取 `OPENCODE_API_KEY`）；key 缺失时回退 Magpie 网关 `opencode-go/deepseek-v4.1-flash`（`MAGPIE_API_KEY`）。`model` 字段如实记录实际所用，`JW_LLM_PROVIDER=magpie|opencode` 可强制指定。
 - 所有给人看的文字都是简体中文。原标题（`sources[].title`、`calendar.*.title_en`）保留原文。
 - 任何字段拿不到就给 `null` 或空数组，不要编。`data` 里某一项抓取失败时，pipeline 可回退使用上一版有效缓存（保留原 `asof` 日期），否则输出 `null`，web 要能隐藏对应图层和面板。
 - 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next` / `scores` / `sources_unique` / `pinned`、顶层 `hot`、`data.markets.world[].extra`、`data.ashare`、`data.calendar`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
