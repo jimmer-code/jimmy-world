@@ -1,281 +1,455 @@
-// 入口：加载数据、组装页面、维护 URL 状态。
-import { getJSON, parseHash, writeHash, editionLabel, bjParts, esc, debounce, prefersReducedMotion } from "./util.js";
+// 入口：加载数据，串起地图、右侧栏 / 手机抽屉、下方各区，维护 URL 状态。
+import {
+  getJSON, parseHash, writeHash, editionLabel, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, reducedMotion,
+} from "./util.js";
+import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
-import { createDetail } from "./detail.js";
+import { renderDetail, renderList } from "./detail.js";
 import { createPanels } from "./panels.js";
-import { initSpeak } from "./speak.js";
+import { renderPulse, renderBarometer, yieldMini } from "./barometer.js";
+
+const $ = (id) => document.getElementById(id);
+const railEl = $("rail");
+const sheetEl = $("sheet");
+const sheetBody = $("sheetBody");
+const scrim = $("scrim");
 
 const state = {
-  index: [],
-  countries: null,
-  edition: null,
-  editionId: null,
-  sel: null,
-  keepE: false,
+  index: [], countries: null, ed: null, keepE: false,
+  ctx: null, mode: "news", region: "global", thread: null,
+  view: { kind: "tabs" }, stack: [], tab: "top", sel: null, seq: [],
 };
 
-const mapEl = document.getElementById("map");
+initTheme($("themeSw"));
+
 const map = createMap({
-  el: mapEl,
-  onSelect: (id) => { if (id == null) deselect(); else selectStory(id); },
+  el: $("map"),
+  on: {
+    story: (id) => openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
+    cluster: (ids, title, ll) => openList({ title, ids: sortIds(ids), zoom: ll }),
+    country: (ids, zh, ll) => openList({ title: zh, ids: sortIds(ids), zoom: ll }),
+  },
 });
-const detail = createDetail(document.getElementById("detail"), {
-  onPick: (id) => selectStory(id),
-  onClose: () => deselect(),
-});
-const panels = createPanels({
-  onPick: (id, opts) => selectStory(id, opts),
-  onRegion: (id) => map.flyToRegion(id),
-});
-const speak = initSpeak(document.getElementById("speakBtn"), () => state.edition);
+const panels = createPanels({ railEl, threadsEl: $("threads"), catalogEl: $("catalog") });
 
-const LAYER_DEFS = [
-  ["story", "今日要事", "var(--elev)"],
-  ["links", "事件关联", "var(--c-politics)"],
-  ["war", "冲突地区", "var(--crit)"],
-  ["quake", "地震与灾害", "var(--high)"],
-  ["ships", "海上咽喉", "var(--c-tech)"],
-  ["yields", "国债曲线", "var(--elev)"],
-  ["fx", "汇率涨跌", "var(--up)"],
+const MODES = [
+  ["news", "态势", () => true],
+  ["ships", "航运", (d) => d.chokepoints?.length],
+  ["fx", "汇债", (d) => (d.fx && Object.keys(d.fx.change || {}).length) || (d.yields && Object.keys(d.yields).length)],
+  ["disaster", "灾情", (d) => d.quakes?.length || d.disasters?.length],
 ];
-const LAYERS_ON = { story: true, links: true, war: true, quake: true, ships: true, yields: true, fx: false };
-const lyBox = document.getElementById("lyItems");
 
-/* ---------- 骨架 ---------- */
-function skeletons() {
-  document.getElementById("top5").innerHTML = Array.from({ length: 5 }, () =>
-    `<div class="sk-card"><div class="sk big"></div><div class="sk t"></div><div class="sk"></div><div class="sk" style="width:62%"></div></div>`).join("");
-  document.getElementById("panels").innerHTML = Array.from({ length: 3 }, () =>
-    `<div class="sk-panel"><div class="sk h"></div><div class="sk"></div><div class="sk"></div><div class="sk" style="width:82%"></div><div class="sk" style="width:68%"></div><div class="sk" style="width:74%"></div></div>`).join("");
-}
-
-/* ---------- 选中 / 取消 ---------- */
-function selectStory(id, opts = {}) {
-  const ed = state.edition;
-  if (!ed) return;
-  const s = (ed.stories || []).find((x) => x.id === id);
-  if (!s) return;
-  state.sel = id;
-  panels.setSelected(id);
-  map.select(id);
-  detail.show(s, {
-    links: ed.links || [],
-    threads: ed.threads || [],
-    byId: new Map((ed.stories || []).map((x) => [x.id, x])),
+/* ---------- 工具 ---------- */
+function sortIds(ids) {
+  const { byId, topRank } = state.ctx;
+  return [...ids].sort((a, b) => {
+    const ra = topRank.has(a) ? topRank.get(a) : 99;
+    const rb = topRank.has(b) ? topRank.get(b) : 99;
+    return ra - rb || (byId.get(b)?.imp || 0) - (byId.get(a)?.imp || 0);
   });
-  map.setInset(window.matchMedia("(max-width: 760px)").matches ? 0 : 400);
-  writeHash({ e: state.keepE ? state.editionId : null, s: id });
-  if (opts.fromCard) {
-    document.getElementById("mapbox").scrollIntoView({
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-      block: "start",
-    });
+}
+const linksOf = (id) => (state.ed.links || []).filter((l) => l.a === id || l.b === id).map((l) => [id, l.a === id ? l.b : l.a]);
+const threadById = (tid) => (state.ed.threads || []).find((t) => t.id === tid);
+const threadIds = (t) => (t?.story_ids || []).filter((id) => state.ctx.byId.has(id));
+function threadArcs(ids) {
+  const set = new Set(ids);
+  return (state.ed.links || []).filter((l) => set.has(l.a) && set.has(l.b)).map((l) => [l.a, l.b]);
+}
+function scrollToStage() {
+  const r = $("stage").getBoundingClientRect();
+  if (r.top < -40 || r.top > innerHeight * 0.4) {
+    $("stage").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }
 }
 
-function deselect() {
+/* ---------- 右侧栏 / 抽屉 ---------- */
+function ctxFor(host) { return { ...state.ctx, host }; }
+
+function renderRail() {
+  const v = isDesktop() ? state.view : { kind: "tabs" };
+  const tab = isDesktop() ? state.tab : "top";
+  let html;
+  if (v.kind === "detail") {
+    const s = state.ctx.byId.get(v.id);
+    html = renderDetail(s, { ...ctxFor("rail"), pos: seqPos(v.id) });
+  } else if (v.kind === "list") html = renderList(v, ctxFor("rail"));
+  else html = panels.railTabs(tab);
+  railEl.dataset.view = v.kind;
+  railEl.innerHTML = html;
+  railEl.querySelector(".v-body")?.scrollTo?.(0, 0);
+}
+
+function seqPos(id) {
+  const i = state.seq.indexOf(id);
+  return i < 0 ? null : { i, n: state.seq.length };
+}
+
+function sheetOpen(html) {
+  sheetBody.innerHTML = html;
+  sheetEl.hidden = false;
+  scrim.hidden = false;
+  sheetEl.classList.remove("full");
+  sheetEl.style.transform = "";
+  sheetBody.scrollTop = 0;
+  requestAnimationFrame(() => sheetEl.classList.add("open"));
+  document.body.classList.add("sheet-on");
+}
+function sheetClose({ silent = false } = {}) {
+  if (sheetEl.hidden) return;
+  sheetEl.classList.remove("open", "full");
+  sheetEl.hidden = true;
+  scrim.hidden = true;
+  document.body.classList.remove("sheet-on");
+  if (!silent) { state.view = { kind: "tabs" }; state.stack = []; clearSelection(); }
+}
+sheetEl.querySelector(".sheet-x").addEventListener("click", () => sheetClose());
+scrim.addEventListener("click", () => sheetClose());
+(function bindSheetDrag() {
+  const handle = sheetEl.querySelector(".sheet-handle");
+  let drag = null;
+  handle.addEventListener("pointerdown", (e) => {
+    drag = { y0: e.clientY, dy: 0 };
+    handle.setPointerCapture?.(e.pointerId);
+    sheetEl.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    drag.dy = e.clientY - drag.y0;
+    if (drag.dy > 0) sheetEl.style.transform = `translateY(${drag.dy}px)`;
+  });
+  const end = () => {
+    if (!drag) return;
+    sheetEl.classList.remove("dragging");
+    sheetEl.style.transform = "";
+    if (drag.dy > 90) sheetClose();
+    else if (drag.dy < -40) sheetEl.classList.add("full");
+    else if (Math.abs(drag.dy) < 4) sheetEl.classList.toggle("full");
+    drag = null;
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+})();
+
+function clearSelection() {
+  if (state.sel == null) return;
   state.sel = null;
-  panels.setSelected(null);
-  map.select(null, { fly: false });
-  map.setInset(0);
-  detail.hide();
-  writeHash({ e: state.keepE ? state.editionId : null, s: null });
-}
-
-/* ---------- 图层面板 ---------- */
-function buildLayers() {
-  const avail = map.available();
-  lyBox.innerHTML = LAYER_DEFS.filter(([k]) => avail[k]).map(([k, t, c]) =>
-    `<label><input type="checkbox" data-layer="${k}"${LAYERS_ON[k] ? " checked" : ""}><span class="sw" style="background:${c}"></span>${t}</label>`).join("");
-  for (const [k] of LAYER_DEFS) if (avail[k]) map.setLayer(k, LAYERS_ON[k]);
-}
-
-lyBox.addEventListener("change", (e) => {
-  const k = e.target.dataset.layer;
-  if (!k) return;
-  LAYERS_ON[k] = e.target.checked;
-  map.setLayer(k, e.target.checked);
-});
-
-document.getElementById("lyToggle").addEventListener("click", (e) => {
-  const box = document.getElementById("layers");
-  const open = box.classList.toggle("open");
-  const btn = e.currentTarget;
-  btn.setAttribute("aria-expanded", open ? "true" : "false");
-  btn.innerHTML = `图层 <span class="ly-caret">${open ? "▴" : "▾"}</span>`;
-  map.relabel();
-});
-
-/* ---------- 第一次访问的小提示 ---------- */
-const HINT_KEY = "jworld.hint.dots";
-function setupFirstTip() {
-  const box = document.getElementById("firstTip");
-  const close = document.getElementById("firstTipClose");
-  if (!box || !close) return;
-  let seen = false;
-  try { seen = localStorage.getItem(HINT_KEY) === "1"; } catch { seen = false; }
-  if (seen) { box.hidden = true; return; }
-  box.hidden = false;
-  close.addEventListener("click", () => {
-    box.hidden = true;
-    try { localStorage.setItem(HINT_KEY, "1"); } catch { /* 无痕模式就用不了记忆，提示照常关掉 */ }
-  });
-}
-setupFirstTip();
-
-/* ---------- 渲染 ---------- */
-function renderAll() {
-  const ed = state.edition;
-  const p = bjParts(ed.generated);
-
-  const sel = document.getElementById("edSel");
-  const opts = (state.index.length ? state.index : [{ id: ed.id }]);
-  sel.innerHTML = opts.map((x) =>
-    `<option value="${esc(x.id)}">${esc(editionLabel(x.id))}</option>`).join("");
-  if (!opts.some((x) => x.id === ed.id)) {
-    sel.insertAdjacentHTML("beforeend", `<option value="${esc(ed.id)}">${esc(editionLabel(ed.id))}</option>`);
+  map.clearSel();
+  if (state.thread) {
+    const t = threadById(state.thread);
+    map.setArcs(threadArcs(threadIds(t)));
   }
+  writeHash({ e: state.keepE ? state.ed.id : null });
+}
+
+/* ---------- 打开事件 / 列表 / 主线 ---------- */
+function openStory(id, { seq = null, scroll = false } = {}) {
+  const s = state.ctx.byId.get(id);
+  if (!s) return;
+  if (state.mode !== "news") setMode("news");
+  if (state.thread && !threadIds(threadById(state.thread)).includes(id)) setThread(null, { keepView: true });
+  if (seq && seq.includes(id)) state.seq = seq;
+  else if (!state.seq.includes(id)) state.seq = state.ctx.topRank.has(id) ? state.ctx.top : panels.sortedIds();
+  state.sel = id;
+  if (scroll) scrollToStage();
+  map.select(id, linksOf(id));
+  if (isDesktop()) {
+    if (state.view.kind !== "detail") state.stack.push(state.view);
+    state.view = { kind: "detail", id };
+    renderRail();
+  } else {
+    state.view = { kind: "detail", id };
+    sheetOpen(renderDetail(s, { ...ctxFor("sheet"), pos: seqPos(id) }));
+  }
+  writeHash({ e: state.keepE ? state.ed.id : null, s: id });
+}
+
+function openList(view) {
+  const v = { kind: "list", ...view };
+  if (isDesktop()) {
+    if (state.view.kind === "detail") clearSelection();
+    if (state.view.kind !== "list" || state.view.thread !== v.thread) state.stack.push(state.view);
+    state.view = v;
+    renderRail();
+  } else {
+    state.view = v;
+    clearSelection();
+    sheetOpen(renderList(v, ctxFor("sheet")));
+  }
+}
+
+function back() {
+  const leaving = state.view;
+  state.view = state.stack.pop() || { kind: "tabs" };
+  if (leaving.kind === "detail") clearSelection();
+  if (leaving.kind === "list" && leaving.thread && state.view.kind !== "detail") setThread(null, { keepView: true });
+  if (state.view.kind === "detail") { const id = state.view.id; state.view = state.stack.pop() || { kind: "tabs" }; openStory(id); return; }
+  renderRail();
+}
+
+function setThread(tid, { keepView = false, scroll = false } = {}) {
+  const t = tid ? threadById(tid) : null;
+  state.thread = t ? t.id : null;
+  if (t) {
+    if (state.mode !== "news") setMode("news");
+    if (state.region !== "global") setRegion("global", { fly: false });
+    const ids = threadIds(t);
+    if (scroll) scrollToStage();
+    clearSelection();
+    map.setThread(ids, threadArcs(ids));
+    if (!keepView) openList({ title: t.name, note: t.note, ids: sortIds(ids), thread: t.id });
+  } else {
+    map.setThread(null, state.sel != null ? linksOf(state.sel) : []);
+    if (!keepView && state.view.kind === "list" && state.view.thread) { state.view = state.stack.pop() || { kind: "tabs" }; renderRail(); }
+  }
+  renderCap();
+}
+
+/* ---------- 模式 / 地区 / 图例 ---------- */
+function renderModes() {
+  const d = state.ed.data || {};
+  $("modes").innerHTML = MODES.filter(([, , ok]) => ok(d)).map(([id, zh]) =>
+    `<button type="button" role="tab" data-mode="${id}" aria-selected="${id === state.mode}">${zh}</button>`).join("");
+}
+function setMode(m) {
+  state.mode = m;
+  map.setMode(m);
+  $("modes").querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === m)));
+  const yc = $("yieldCards");
+  yc.innerHTML = m === "fx" ? yieldMini(state.ed) : "";
+  yc.hidden = m !== "fx" || !yc.innerHTML;
+  renderCap();
+  renderLegend();
+}
+function renderCap() {
+  const cap = $("mapCap");
+  const d = state.ed?.data || {};
+  let html = "";
+  if (state.mode === "news" && state.thread) {
+    const t = threadById(state.thread);
+    html = `<span class="cap-k">主线</span><b>${esc(t?.name || "")}</b><button type="button" class="cap-x" data-act="thread-off" aria-label="退出主线">×</button>`;
+  } else if (state.mode === "ships") {
+    const asof = (d.chokepoints || []).map((c) => c.asof).filter(Boolean).sort().pop();
+    html = `<b>海上咽喉</b>${asof ? `<span class="pill mono">${dateMD(asof)} 数据</span>` : ""}`;
+  } else if (state.mode === "fx") {
+    html = `<b>汇率一周</b>${d.fx?.from ? `<span class="pill mono">${dateMD(d.fx.from)}–${dateMD(d.fx.to)}</span>` : ""}`;
+  } else if (state.mode === "disaster") {
+    html = `<b>地震与灾害</b>`;
+  }
+  cap.innerHTML = html;
+  cap.hidden = !html;
+}
+function renderLegend() {
+  const lg = $("mapLegend");
+  const m = state.mode;
+  let html = "";
+  if (m === "news") {
+    const hasWar = (state.ed.stories || []).some((s) => s.cat === "conflict");
+    html = hasWar ? `<span><i class="sw war"></i>战事国</span>` : "";
+  } else if (m === "ships") html = `<span><i class="sw dia up"></i>船变多</span><span><i class="sw dia down"></i>船变少</span>`;
+  else if (m === "fx") html = `<span class="grad"><em>跌</em><i></i><em>涨</em></span>`;
+  else if (m === "disaster") {
+    const lv = new Set((state.ed.data?.disasters || []).map((d) => d.level));
+    html = `${state.ed.data?.quakes?.length ? `<span><i class="sw qk"></i>地震</span>` : ""}${lv.has("Red") ? `<span><i class="sw tri red"></i>红色预警</span>` : ""}${lv.has("Orange") ? `<span><i class="sw tri orange"></i>橙色预警</span>` : ""}${lv.has("Green") ? `<span><i class="sw tri green"></i>一般</span>` : ""}`;
+  }
+  lg.innerHTML = html;
+  lg.hidden = !html;
+}
+function renderRegions() {
+  $("regions").innerHTML = REGIONS.map((r) =>
+    `<button type="button" data-region="${r.id}" aria-pressed="${r.id === state.region}">${r.zh}</button>`).join("");
+}
+function setRegion(id, { fly = true } = {}) {
+  state.region = id;
+  if (state.mode !== "news" && id !== "global") setMode("news");
+  if (fly) map.setRegion(id);
+  renderRegions();
+}
+
+/* ---------- 全局点击 ---------- */
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.closest(".mapsvg")) return;
+  const act = t.closest("[data-act]");
+  if (act) {
+    const a = act.dataset.act;
+    if (a === "back") back();
+    else if (a === "prev" || a === "next") {
+      const p = seqPos(state.sel);
+      if (p) openStory(state.seq[p.i + (a === "next" ? 1 : -1)]);
+    } else if (a === "spread" && state.view.zoom) map.flyTo(state.view.zoom[0], state.view.zoom[1], 5);
+    else if (a === "thread-off") setThread(null);
+    return;
+  }
+  const tab = t.closest("[data-tab]");
+  if (tab) { state.tab = tab.dataset.tab; renderRail(); return; }
+  const st = t.closest("[data-story]");
+  if (st) {
+    const id = Number(st.dataset.story);
+    const inDeep = !!st.closest(".sec");
+    let seq = null;
+    if (st.closest(".tcards")) seq = state.ctx.top;
+    else if (st.closest("#railAll")) seq = panels.railAllIds();
+    else if (st.closest("#catalog")) seq = panels.catalogIds();
+    else if (st.closest(".th-chips")) seq = sortIds(threadIds(threadById(st.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
+    else if (state.view.kind === "list" && st.closest(".rows")) seq = state.view.ids;
+    openStory(id, { seq, scroll: inDeep });
+    return;
+  }
+  const th = t.closest("[data-thread]");
+  if (th) { setThread(th.dataset.thread, { scroll: !!th.closest(".sec") }); return; }
+  const mode = t.closest("[data-mode]");
+  if (mode) { setMode(mode.dataset.mode); map.home(); return; }
+  const rg = t.closest("[data-region]");
+  if (rg) { setRegion(rg.dataset.region); return; }
+  const zm = t.closest("[data-zoom]");
+  if (zm) { const z = zm.dataset.zoom; if (z === "reset") { setRegion("global"); } else map.zoomBy(z === "in" ? 1.6 : 1 / 1.6); return; }
+  const jump = t.closest("[data-jump]");
+  if (jump) { $(jump.dataset.jump)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }); return; }
+  const cp = t.closest("[data-cp]");
+  if (cp) { setMode("ships"); scrollToStage(); map.focusChoke(cp.dataset.cp); return; }
+  const qk = t.closest("[data-qk]");
+  if (qk) { setMode("disaster"); scrollToStage(); map.focusQuake(state.ed.data.quakes[Number(qk.dataset.qk)]); return; }
+  const dz = t.closest("[data-dz]");
+  if (dz) { setMode("disaster"); scrollToStage(); map.focusQuake(state.ed.data.disasters[Number(dz.dataset.dz)]); return; }
+  const ex = t.closest("[data-expand]");
+  if (ex) {
+    const card = ex.closest(".bcard");
+    const open = card.classList.toggle("open");
+    ex.dataset.label ??= ex.textContent;
+    ex.textContent = open ? "收起" : ex.dataset.label;
+  }
+});
+
+railEl.addEventListener("pointerover", (e) => {
+  if (!isDesktop()) return;
+  const b = e.target.closest("[data-story]");
+  map.hover(b ? Number(b.dataset.story) : null);
+});
+railEl.addEventListener("pointerleave", () => map.hover(null));
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.("input, select, textarea")) return;
+  if (e.key === "Escape") {
+    if (!sheetEl.hidden) sheetClose();
+    else if (state.view.kind !== "tabs") back();
+    else if (state.thread) setThread(null);
+    map.hideTip();
+  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && state.sel != null) {
+    const p = seqPos(state.sel);
+    const j = p ? p.i + (e.key === "ArrowRight" ? 1 : -1) : -1;
+    if (p && j >= 0 && j < p.n) openStory(state.seq[j]);
+  }
+});
+
+let wasDesk = isDesktop();
+matchMedia("(min-width: 960px)").addEventListener("change", () => {
+  const nowDesk = isDesktop();
+  if (nowDesk === wasDesk || !state.ed) return;
+  wasDesk = nowDesk;
+  sheetClose({ silent: true });
+  if (state.view.kind === "detail" && nowDesk) state.stack = [{ kind: "tabs" }];
+  if (!nowDesk && state.view.kind === "detail") {
+    const s = state.ctx.byId.get(state.view.id);
+    sheetOpen(renderDetail(s, { ...ctxFor("sheet"), pos: seqPos(s.id) }));
+  } else if (!nowDesk && state.view.kind === "list") sheetOpen(renderList(state.view, ctxFor("sheet")));
+  renderRail();
+});
+
+/* ---------- 渲染整版 ---------- */
+function renderAll() {
+  const ed = state.ed;
+  const stories = (ed.stories || []).filter((s) => s && s.id != null);
+  const byId = new Map(stories.map((s) => [s.id, s]));
+  const top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5);
+  state.ctx = {
+    stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])),
+    links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed),
+  };
+  Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], tab: "top", sel: null, seq: [] });
+
+  const sel = $("edSel");
+  const opts = state.index.length ? [...state.index] : [{ id: ed.id }];
+  if (!opts.some((x) => x.id === ed.id)) opts.unshift({ id: ed.id });
+  sel.innerHTML = opts.map((x) => `<option value="${esc(x.id)}">${esc(editionLabel(x.id))}</option>`).join("");
   sel.value = ed.id;
   sel.disabled = false;
+  const p = bjParts(ed.generated);
+  $("edTime").textContent = p ? `${p.hh}:${p.mm}` : "";
 
-  document.getElementById("edMeta").textContent = p
-    ? `${editionLabel(ed.id)} · ${p.hh}:${p.mm} 更新`
-    : editionLabel(ed.id);
+  $("headline").textContent = ed.headline || "";
+  $("pulse").innerHTML = renderPulse(ed, null);
 
-  document.getElementById("headline").textContent = ed.headline || "今天的世界简报。";
-
-  const stats = [
-    `${(ed.stories || []).length} 件事`,
-    `${(ed.links || []).length} 条关联`,
-    `${(ed.threads || []).length} 条主线`,
-  ];
-  if (ed.stats?.headlines) stats.push(`${ed.stats.headlines} 篇报道归并`);
-  document.getElementById("stats").textContent = stats.join(" · ");
-
-  document.getElementById("mapSkeleton").hidden = true;
+  $("mapSkeleton").hidden = true;
   map.mount(ed, state.countries);
-  buildLayers();
-  panels.render(ed);
+  const geo = map.geo();
+  $("pulse").innerHTML = renderPulse(ed, geo);
+  renderModes();
+  renderRegions();
+  setMode("news");
 
-  document.getElementById("footMeta").textContent =
-    `由 ${ed.model || "—"} 生成 · 版次 ${ed.id}${p ? ` · ${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : ""}`;
+  panels.setContext(state.ctx);
+  renderRail();
+  const baro = renderBarometer(ed, geo);
+  $("baro").innerHTML = baro;
+  $("sec-baro").hidden = !baro;
+
+  $("foot").textContent = `公开新闻报道 · 美国地质调查局 · GDACS · IMF PortWatch · 美/德/日国债 · 欧洲央行${p ? ` · ${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : ""}`;
 }
 
 /* ---------- 载入 ---------- */
 async function loadEdition(id, latestId) {
   if (!id || (latestId && id === latestId)) return getJSON("data/latest.json");
-  try {
-    return await getJSON(`data/editions/${encodeURIComponent(id)}.json`);
-  } catch (err) {
-    if (latestId) return getJSON("data/latest.json");
-    throw err;
-  }
+  try { return await getJSON(`data/editions/${encodeURIComponent(id)}.json`); }
+  catch (err) { if (latestId) return getJSON("data/latest.json"); throw err; }
 }
 
-function applyEdition(edition, { keepE = false, write = true } = {}) {
-  state.edition = edition;
-  state.editionId = edition.id;
-  state.sel = null;
-  state.keepE = !!keepE;
-  speak?.stop();
-  detail.hide();
+function applyEdition(ed, { keepE = false } = {}) {
+  state.ed = ed;
+  state.keepE = keepE;
+  sheetClose({ silent: true });
   renderAll();
-  if (write) writeHash({ e: state.keepE ? edition.id : null, s: null });
 }
 
 function fail(err) {
   console.error(err);
-  state.edition = null;
-  speak?.refresh();
-  document.getElementById("edSel").innerHTML = "<option>正在加载…</option>";
-  document.getElementById("bootError").hidden = false;
-  document.getElementById("mapbox").hidden = true;
-  document.getElementById("top5").hidden = true;
-  document.getElementById("panels").hidden = true;
-  document.getElementById("speakBtn").hidden = true;
-  document.getElementById("headline").textContent = "今天的世界简报还没准备好。";
-  document.getElementById("stats").textContent = "";
-  document.getElementById("edMeta").textContent = "—";
-}
-
-function clearFail() {
-  document.getElementById("bootError").hidden = true;
-  document.getElementById("mapbox").hidden = false;
-  document.getElementById("top5").hidden = false;
-  document.getElementById("panels").hidden = false;
+  $("bootError").hidden = false;
+  $("stage").hidden = true;
+  $("headline").textContent = "今天的世界简报还没准备好。";
+  $("pulse").innerHTML = "";
 }
 
 async function boot() {
-  clearFail();
-  document.getElementById("mapSkeleton").hidden = false;
-  skeletons();
+  $("bootError").hidden = true;
+  $("stage").hidden = false;
+  const h = parseHash();
   try {
     const [index, countries] = await Promise.all([
       getJSON("data/index.json").catch(() => []),
-      getJSON("data/countries.json"),
+      state.countries ? Promise.resolve(state.countries) : getJSON("data/countries.json"),
     ]);
     state.index = Array.isArray(index) ? index : [];
     state.countries = countries;
-    const latestId = state.index[0]?.id || null;
-    const h = parseHash();
-    const edition = await loadEdition(h.e, latestId);
-    applyEdition(edition, { keepE: !!h.e && edition.id === h.e, write: false });
-    speak?.refresh();
-    if (h.s != null) selectStory(h.s);
-  } catch (err) {
-    fail(err);
-  }
+    const latestId = state.index[0]?.id;
+    const ed = await loadEdition(h.e, latestId);
+    applyEdition(ed, { keepE: !!h.e && ed.id === h.e && ed.id !== latestId });
+    if (h.s != null && state.ctx.byId.has(h.s)) openStory(h.s);
+  } catch (err) { fail(err); }
 }
 
-/* ---------- URL 与版次切换 ---------- */
-document.getElementById("edSel").addEventListener("change", async (e) => {
+$("edSel").addEventListener("change", async (e) => {
   const id = e.target.value;
-  if (!id || id === state.editionId) return;
+  const latestId = state.index[0]?.id;
   try {
-    const edition = await loadEdition(id, state.index[0]?.id || null);
-    applyEdition(edition, { keepE: true });
-  } catch (err) {
-    fail(err);
-  }
+    const ed = await loadEdition(id, latestId);
+    applyEdition(ed, { keepE: ed.id !== latestId });
+    writeHash({ e: state.keepE ? ed.id : null });
+  } catch (err) { fail(err); }
 });
-
-window.addEventListener("hashchange", async () => {
+$("retryBtn").addEventListener("click", boot);
+window.addEventListener("hashchange", () => {
   const h = parseHash();
-  if (h.e && h.e !== state.editionId) {
-    try {
-      const edition = await loadEdition(h.e, state.index[0]?.id || null);
-      applyEdition(edition, { keepE: true, write: false });
-      if (h.s != null) selectStory(h.s);
-    } catch (err) {
-      fail(err);
-    }
-    return;
-  }
-  if (h.s != null) {
-    if (h.s !== state.sel && state.edition) selectStory(h.s);
-  } else if (state.sel != null) {
-    deselect();
-  }
+  if (!state.ed) return;
+  if (h.s != null && h.s !== state.sel && state.ctx.byId.has(h.s)) openStory(h.s);
 });
-
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.sel != null) deselect();
-});
-
-document.getElementById("retryBtn").addEventListener("click", () => boot());
-
-/* ---------- 尺寸变化 ---------- */
-let lastW = 0;
-let lastH = 0;
-const onResize = debounce(() => {
-  if (!state.edition) return;
-  const w = mapEl.clientWidth;
-  const h = mapEl.clientHeight;
-  if (w === lastW && h === lastH) return;
-  lastW = w;
-  lastH = h;
-  map.resize();
-}, 160);
-new ResizeObserver(onResize).observe(mapEl);
 
 boot();
