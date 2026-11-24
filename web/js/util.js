@@ -11,7 +11,10 @@ export const CAT = {
 };
 export const CAT_KEYS = Object.keys(CAT);
 export const catOf = (c) => (CAT[c] ? c : "politics");
-export const color = (cat) => `var(--c-${catOf(cat)})`;
+export const color = (cat) => `var(--c-${catOf(cat)})`;          // 第 9 阶：点、线、菱形等不带字的标记
+export const solid = (cat) => `var(--c-${catOf(cat)}-s)`;        // 带编号的实心图钉
+export const onSolid = (cat) => (catOf(cat) === "society" ? "var(--on-dark)" : "var(--on)");
+export const ccls = (cat) => `cc-${cat === null ? "neutral" : catOf(cat)}`; // 模板用：class="cc-…" 带出整组类别色变量
 
 export const REGIONS = [
   { id: "global", zh: "全球" },
@@ -33,7 +36,7 @@ export const REGION_BOX = {
   oceania: [110, -48, 180, 0],
 };
 
-export const STATUS = { new: "新", developing: "进展", ongoing: "续" };
+export const STATUS = { new: "新", developing: "进展", ongoing: "持续" };
 
 export const CUR_ZH = {
   USD: "美元", CNY: "人民币", JPY: "日元", EUR: "欧元", GBP: "英镑", KRW: "韩元", INR: "印度卢比",
@@ -77,7 +80,7 @@ export const cpShort = (c) => cpName(c).replace(/(海峡|运河|水道)$/, "");
 export const cpPct = (c) => (c.base > 0 && c.week != null ? ((c.week - c.base) / c.base) * 100 : null);
 
 export const DISASTER_ZH = { TC: "热带气旋", FL: "洪水", WF: "山火", VO: "火山", DR: "干旱", EQ: "地震", TS: "海啸" };
-export const LEVEL_ZH = { Red: "红色预警", Orange: "橙色预警", Green: "一般" };
+export const LEVEL_ZH = { Red: "红色预警", Orange: "橙色预警", Green: "绿色预警" };
 export const levelRank = (lv) => ({ Red: 3, Orange: 2, Green: 1 }[lv] || 0);
 
 // 常见英文国名 / 海区 → 中文（灾害、地震地点没有中文时兜底）
@@ -223,7 +226,7 @@ export function chg(v, d = 2, unit = "%") {
   if (!Number.isFinite(v)) return `<span class="chg flat">—</span>`;
   const cls = v > 0.005 ? "up" : v < -0.005 ? "down" : "flat";
   const ar = cls === "up" ? "▲" : cls === "down" ? "▼" : "";
-  return `<span class="chg ${cls}">${ar}${Math.abs(v).toFixed(d)}${unit}</span>`;
+  return `<span class="chg ${cls}">${ar ? `<i>${ar}</i>` : ""}${Math.abs(v).toFixed(d)}${unit}</span>`;
 }
 export const chgCls = (v) => (v > 0.005 ? "up" : v < -0.005 ? "down" : "flat");
 

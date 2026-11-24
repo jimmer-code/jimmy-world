@@ -1,4 +1,4 @@
-// 全球脉搏条（总述下方一行）和「全球晴雨表」：市场、汇率、国债、海上咽喉、地震与灾害。
+// 全球脉搏条（总述下方一行）和「全球数据」：市场、汇率、国债、海上咽喉、地震与灾害。
 // 每块数据缺失就整块不出；新字段（markets / cny_rates / lag_days / name_zh…）有就用，没有就前端推算。
 import {
   esc, fmtNum, chg, chgCls, sparkPath, cnyRates, lagDays, dateMD, CUR_ZH,
@@ -38,9 +38,9 @@ const yieldEntries = (ed) => Object.entries(ed?.data?.yields || {}).filter(([k, 
 export function yieldMini(ed) {
   return yieldEntries(ed).map(([k, v]) => {
     const s = yieldState(k, v);
-    return `<div class="ymini"><div class="ym-h"><b>${YZH[k]}</b><span class="ystate ${s.cls}">${s.zh}</span></div>
+    return `<div class="ymini float"><div class="ym-h"><b>${YZH[k]}国债</b><span class="ystate ${s.cls}">${s.zh}</span></div>
       ${curveSvg(v.curve, 120, 38, s.cls)}
-      <div class="ym-v mono">10Y ${fmtNum(tenor(v, "10Y"), 2)}%</div></div>`;
+      <div class="ym-v mono">10年期 ${fmtNum(tenor(v, "10Y"), 2)}%</div></div>`;
   }).join("");
 }
 
@@ -67,14 +67,14 @@ export function renderPulse(ed, geo) {
     if (spx) add(spx.name || "标普500", fmtNum(spx.price, 0), spx.change_pct, "baro-markets");
     if (cn) add(cn.name || "上证", fmtNum(cn.price, 0), cn.change_pct, "baro-markets");
     if (usd) add("美元/人民币", fmtNum(usd.v, 4), usd.chg, "baro-fx");
-    if (us10 != null) add("美债10年", `${fmtNum(us10, 2)}%`, null, "baro-yields");
+    if (us10 != null) add("美债10年期", `${fmtNum(us10, 2)}%`, null, "baro-yields");
   } else {
     if (usd) add("美元/人民币", fmtNum(usd.v, 4), usd.chg, "baro-fx");
-    if (us10 != null) add("美债10年", `${fmtNum(us10, 2)}%`, null, "baro-yields");
+    if (us10 != null) add("美债10年期", `${fmtNum(us10, 2)}%`, null, "baro-yields");
     const hz = (d.chokepoints || []).find((c) => c.name === "Strait of Hormuz");
-    if (hz) add("霍尔木兹", `${fmtNum(hz.week, 1)}艘/天`, cpPct(hz), "baro-ships");
+    if (hz) add("霍尔木兹海峡", `${fmtNum(hz.week, 1)} 艘/天`, cpPct(hz), "baro-ships");
     const q = [...(d.quakes || [])].sort((a, b) => b.mag - a.mag)[0];
-    if (q) { add("最强地震", `${q.mag.toFixed(1)}级`, null, "baro-quakes"); items[items.length - 1].sub = quakePlace(q, geo); }
+    if (q) { add("最大地震", `${q.mag.toFixed(1)} 级`, null, "baro-quakes"); items[items.length - 1].sub = quakePlace(q, geo); }
   }
   return items.map((x) => `<button type="button" class="pl" data-jump="${x.jump}">
     <span class="pl-k">${esc(x.label)}</span><span class="pl-v mono">${esc(x.value)}</span>
@@ -82,10 +82,10 @@ export function renderPulse(ed, geo) {
   </button>`).join("");
 }
 
-/* ---------- 晴雨表 ---------- */
-function card(id, title, chip, body, { wide = false, note = "" } = {}) {
+/* ---------- 全球数据 ---------- */
+function card(id, title, chip, body, { wide = false, note = "", sub = "" } = {}) {
   return `<article class="bcard${wide ? " wide" : ""}" id="${id}">
-    <header class="bc-h"><h3>${title}</h3>${chip ? `<span class="pill mono">${chip}</span>` : ""}</header>
+    <header class="bc-h"><h3>${title}</h3>${chip ? `<span class="pill mono">${chip}</span>` : ""}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</header>
     ${note ? `<p class="bc-note">${esc(note)}</p>` : ""}
     ${body}
   </article>`;
@@ -101,7 +101,7 @@ function marketsCard(m, note) {
   const usd = [];
   if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(q({ name: m.dxy.name || "美元指数", ...m.dxy }));
   for (const c of m.crypto || []) usd.push(q(c, c.unit));
-  if (usd.length) groups.push(["美元与加密", usd]);
+  if (usd.length) groups.push(["美元与加密货币", usd]);
   if (!groups.length) return "";
   const asof = m.asof ? `${fmtDay(m.asof)} ${fmtClock(m.asof)}` : "";
   return card("baro-markets", "市场与商品", asof, `<div class="mk-groups">${groups.map(([t, rows]) =>
@@ -122,11 +122,11 @@ function fxCard(fx, note) {
       ${chg(v)}</li>`;
   }).join("");
   const range = fx.from && fx.to ? `${dateMD(fx.from)}–${dateMD(fx.to)}` : "";
-  return card("baro-fx", "汇率一周", range, `
+  return card("baro-fx", "汇率", range, `
     ${cny ? `<ul class="cny">${cny.map((x) => `<li><span class="cny-k">${x.k === "JPY100" ? "100 日元" : `1 ${esc(x.name)}`}</span>
       <span class="cny-v mono">${fmtNum(x.v, 4)}<small>元</small></span>${x.chg != null ? chg(x.chg) : ""}</li>`).join("")}</ul>` : ""}
-    ${rows.length ? `<div class="fx-axis"><span>▼ 对美元跌</span><span>对美元涨 ▲</span></div><ul class="fxbars">${bars}</ul>
-      ${rows.length > 10 ? `<button type="button" class="more-btn btn" data-expand>展开全部 ${rows.length} 种</button>` : ""}` : ""}`, { note });
+    ${rows.length ? `<div class="fx-axis" aria-hidden="true"><span><em>▼ 对美元贬值</em><em>对美元升值 ▲</em></span></div><ul class="fxbars">${bars}</ul>
+      ${rows.length > 10 ? `<button type="button" class="more-btn btn" data-expand>展开全部 ${rows.length} 种货币</button>` : ""}` : ""}`, { note });
 }
 
 function yieldsCard(ed, note) {
@@ -134,11 +134,11 @@ function yieldsCard(ed, note) {
   if (!ys.length) return "";
   return card("baro-yields", "国债收益率", "", `<div class="ycards">${ys.map(([k, v]) => {
     const s = yieldState(k, v);
-    return `<div class="ycard"><div class="yc-h"><b>${YZH[k]}</b><span class="ystate ${s.cls}">${s.zh}</span><span class="mono yc-d">${dateMD(v.date)}</span></div>
+    return `<div class="ycard"><div class="yc-h"><b>${YZH[k]}国债</b><span class="ystate ${s.cls}">${s.zh}</span><span class="mono yc-d">${dateMD(v.date)}</span></div>
       ${curveSvg(v.curve, 220, 64, s.cls)}
       <div class="yc-v mono">${["2Y", "10Y", "30Y"].map((t) => {
         const val = tenor(v, t);
-        return val == null ? "" : `<span><small>${t}</small>${fmtNum(val, 2)}</span>`;
+        return val == null ? "" : `<span><small>${t.replace("Y", "年")}</small>${fmtNum(val, 2)}</span>`;
       }).join("")}</div></div>`;
   }).join("")}</div>`, { note });
 }
@@ -148,7 +148,7 @@ function shipsCard(ed, note) {
   if (!cps.length) return "";
   const asof = cps.map((c) => c.asof).filter(Boolean).sort().pop();
   const lag = lagDays({ asof, lag_days: cps.find((c) => Number.isInteger(c.lag_days))?.lag_days }, ed.generated);
-  const chip = asof ? `截至 ${dateMD(asof, "zh")}${lag ? ` · 滞后${lag}天` : ""}` : "";
+  const chip = asof ? `截至 ${dateMD(asof, "zh")}` : "";
   const tier = (c) => (CP_CORE.has(c.name) ? 0 : Math.abs(cpPct(c) ?? 0) >= 15 ? 1 : 2);
   const sorted = [...cps].sort((a, b) => tier(a) - tier(b) || Math.abs(cpPct(b) ?? 0) - Math.abs(cpPct(a) ?? 0));
   const core = sorted.filter((c) => tier(c) < 2).length;
@@ -161,7 +161,7 @@ function shipsCard(ed, note) {
       ${chg(p, 0)}
       <svg class="spark ${chgCls(p ?? 0)}" viewBox="0 0 96 24" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkPath(sp, 96, 24)}"/></svg>
     </button></li>`;
-  }).join("")}</ul>${sorted.length > core ? `<button type="button" class="more-btn btn" data-expand>展开全部 ${sorted.length} 条通道</button>` : ""}`, { note, wide: false });
+  }).join("")}</ul>${sorted.length > core ? `<button type="button" class="more-btn btn" data-expand>展开全部 ${sorted.length} 条通道</button>` : ""}`, { note, sub: lag ? `数据滞后 ${lag} 天` : "" });
 }
 
 function quakesCard(ed, geo, note) {

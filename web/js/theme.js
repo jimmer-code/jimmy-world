@@ -1,6 +1,6 @@
 // 浅色 / 深色主题：默认浅色，记在 localStorage。index.html 头部有一段同样逻辑的内联脚本，避免首屏闪烁。
 const KEY = "jworld.theme";
-const META = { light: "#F4F2EC", dark: "#0E1520" };
+const META = { light: "#f9f9f8", dark: "#111113" };  // sand-2 / slateDark-1
 
 export const getTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 

@@ -30,13 +30,13 @@ const map = createMap({
     country: (ids, zh, ll) => openList({ title: zh, ids: sortIds(ids), zoom: ll }),
   },
 });
-const panels = createPanels({ railEl, threadsEl: $("threads"), catalogEl: $("catalog") });
+const panels = createPanels({ threadsEl: $("threads"), catalogEl: $("catalog"), catalogCountEl: $("catN") });
 
 const MODES = [
-  ["news", "态势", () => true],
+  ["news", "要闻", () => true],
   ["ships", "航运", (d) => d.chokepoints?.length],
-  ["fx", "汇债", (d) => (d.fx && Object.keys(d.fx.change || {}).length) || (d.yields && Object.keys(d.yields).length)],
-  ["disaster", "灾情", (d) => d.quakes?.length || d.disasters?.length],
+  ["fx", "金融", (d) => (d.fx && Object.keys(d.fx.change || {}).length) || (d.yields && Object.keys(d.yields).length)],
+  ["disaster", "灾害", (d) => d.quakes?.length || d.disasters?.length],
 ];
 
 /* ---------- 工具 ---------- */
@@ -229,9 +229,9 @@ function renderCap() {
     html = `<span class="cap-k">主线</span><b>${esc(t?.name || "")}</b><button type="button" class="cap-x" data-act="thread-off" aria-label="退出主线">×</button>`;
   } else if (state.mode === "ships") {
     const asof = (d.chokepoints || []).map((c) => c.asof).filter(Boolean).sort().pop();
-    html = `<b>海上咽喉</b>${asof ? `<span class="pill mono">${dateMD(asof)} 数据</span>` : ""}`;
+    html = `<b>海上咽喉</b>${asof ? `<span class="pill mono">截至 ${dateMD(asof, "zh")}</span>` : ""}`;
   } else if (state.mode === "fx") {
-    html = `<b>汇率一周</b>${d.fx?.from ? `<span class="pill mono">${dateMD(d.fx.from)}–${dateMD(d.fx.to)}</span>` : ""}`;
+    html = `<b>汇率与国债</b>${d.fx?.from ? `<span class="pill mono">${dateMD(d.fx.from)}–${dateMD(d.fx.to)}</span>` : ""}`;
   } else if (state.mode === "disaster") {
     html = `<b>地震与灾害</b>`;
   }
@@ -244,24 +244,28 @@ function renderLegend() {
   let html = "";
   if (m === "news") {
     const hasWar = (state.ed.stories || []).some((s) => s.cat === "conflict");
-    html = hasWar ? `<span><i class="sw war"></i>战事国</span>` : "";
-  } else if (m === "ships") html = `<span><i class="sw dia up"></i>船变多</span><span><i class="sw dia down"></i>船变少</span>`;
-  else if (m === "fx") html = `<span class="grad"><em>跌</em><i></i><em>涨</em></span>`;
+    html = hasWar ? `<span><i class="sw war"></i>冲突国家</span>` : "";
+  } else if (m === "ships") html = `<span><i class="sw dia up"></i>通行增加</span><span><i class="sw dia down"></i>通行减少</span>`;
+  else if (m === "fx") {
+    const steps = ["down-4", "down-3", "down-2", "down-1", "up-1", "up-2", "up-3", "up-4"].map((k) => `<b style="background:var(--${k})"></b>`).join("");
+    html = `<span class="grad"><em>贬值</em><i>${steps}</i><em>升值</em></span>`;
+  }
   else if (m === "disaster") {
     const lv = new Set((state.ed.data?.disasters || []).map((d) => d.level));
-    html = `${state.ed.data?.quakes?.length ? `<span><i class="sw qk"></i>地震</span>` : ""}${lv.has("Red") ? `<span><i class="sw tri red"></i>红色预警</span>` : ""}${lv.has("Orange") ? `<span><i class="sw tri orange"></i>橙色预警</span>` : ""}${lv.has("Green") ? `<span><i class="sw tri green"></i>一般</span>` : ""}`;
+    html = `${state.ed.data?.quakes?.length ? `<span><i class="sw qk"></i>地震</span>` : ""}${lv.has("Red") ? `<span><i class="sw tri red"></i>红色预警</span>` : ""}${lv.has("Orange") ? `<span><i class="sw tri orange"></i>橙色预警</span>` : ""}${lv.has("Green") ? `<span><i class="sw tri green"></i>绿色预警</span>` : ""}`;
   }
   lg.innerHTML = html;
   lg.hidden = !html;
 }
 function renderRegions() {
   $("regions").innerHTML = REGIONS.map((r) =>
-    `<button type="button" data-region="${r.id}" aria-pressed="${r.id === state.region}">${r.zh}</button>`).join("");
+    `<button type="button" class="chip" data-region="${r.id}" aria-pressed="${r.id === state.region}">${r.zh}</button>`).join("");
 }
 function setRegion(id, { fly = true } = {}) {
   state.region = id;
   if (state.mode !== "news" && id !== "global") setMode("news");
   if (fly) map.setRegion(id);
+  panels.setRegion(id);
   renderRegions();
 }
 
@@ -288,7 +292,6 @@ document.addEventListener("click", (e) => {
     const inDeep = !!st.closest(".sec");
     let seq = null;
     if (st.closest(".tcards")) seq = state.ctx.top;
-    else if (st.closest("#railAll")) seq = panels.railAllIds();
     else if (st.closest("#catalog")) seq = panels.catalogIds();
     else if (st.closest(".th-chips")) seq = sortIds(threadIds(threadById(st.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
     else if (state.view.kind === "list" && st.closest(".rows")) seq = state.view.ids;
@@ -393,7 +396,7 @@ function renderAll() {
   $("baro").innerHTML = baro;
   $("sec-baro").hidden = !baro;
 
-  $("foot").textContent = `公开新闻报道 · 美国地质调查局 · GDACS · IMF PortWatch · 美/德/日国债 · 欧洲央行${p ? ` · ${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : ""}`;
+  $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
 }
 
 /* ---------- 载入 ---------- */
@@ -414,7 +417,7 @@ function fail(err) {
   console.error(err);
   $("bootError").hidden = false;
   $("stage").hidden = true;
-  $("headline").textContent = "今天的世界简报还没准备好。";
+  $("headline").textContent = "";
   $("pulse").innerHTML = "";
 }
 
