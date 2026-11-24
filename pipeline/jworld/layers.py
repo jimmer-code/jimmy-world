@@ -432,7 +432,7 @@ def markets(now: datetime | None = None) -> dict | None:
     """抓取免费的全球市场晴雨表，单个来源或单个标的失败不影响其它标的。"""
     now = now or datetime.now(timezone.utc)
     commodities, indices = [], []
-    sina_url = "https://hq.sinajs.cn/list=hf_OIL,hf_CL,hf_GC,hf_SI,hf_NG,hf_CAD,gb_inx,gb_ixic,sh000001,rt_hkHSI,b_NKY,b_DAX,DINIW"
+    sina_url = "https://hq.sinajs.cn/list=hf_OIL,hf_CL,hf_GC,hf_SI,hf_NG,hf_CAD,gb_inx,gb_ixic,gb_dji,sh000001,rt_hkHSI,b_NKY,b_DAX,DINIW"
     try:
         sina = _sina_fields(_market_get(sina_url, {"Referer": "https://finance.sina.com.cn/"}))
     except Exception as exc:
@@ -452,11 +452,12 @@ def markets(now: datetime | None = None) -> dict | None:
         previous = _number(fields[7] if len(fields) > 7 else None)
         if price is not None:
             commodities.append({"id": ident, "name": name, "price": price, "change_pct": _pct(price, previous), "unit": unit})
-    # 新浪股指（覆盖 6 大市场，东财成功时再补全/刷新）：
+    # 新浪股指（覆盖主要市场，东财成功时再补全/刷新）：
     # gb_*:[1]=现价,[2]=涨跌幅；sh000001:[3]=现价,[2]=昨收；rt_hkHSI:[6]=现价,[8]=涨跌幅；b_*:[1]=现价,[3]=涨跌幅
     sina_index_specs = (
         ("spx", "gb_inx", "标普500", "americas", 1, 2, None),
         ("ndx", "gb_ixic", "纳斯达克", "americas", 1, 2, None),
+        ("dji", "gb_dji", "道琼斯", "americas", 1, 2, None),
         ("sse", "sh000001", "上证指数", "asia", 3, None, 2),
         ("hsi", "rt_hkHSI", "恒生指数", "asia", 6, 8, None),
         ("n225", "b_NKY", "日经225", "asia", 1, 3, None),
@@ -478,13 +479,14 @@ def markets(now: datetime | None = None) -> dict | None:
     dxy_prev = _number(dxy_fields[3] if len(dxy_fields) > 3 else None)
     dxy = {"name": "美元指数", "price": round(dxy_price, 2), "change_pct": _pct(dxy_price, dxy_prev)} if dxy_price is not None else None
     try:
-        east_url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f4&secids=100.SPX,100.NDX,100.N225,100.HSI,1.000001,100.GDAXI,101.GC00Y,102.CL00Y"
+        east_url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f4&secids=100.SPX,100.IXIC,100.DJIA,100.N225,100.HSI,1.000001,100.GDAXI,101.GC00Y,102.CL00Y"
         east = {str(row.get("f12")): row for row in _eastmoney_rows(_market_get(east_url, {"Referer": "https://quote.eastmoney.com/"}))}
     except Exception as exc:
         _log(f"  markets: 东方财富失败 {type(exc).__name__}")
         east = {}
     east_specs = {
-        "SPX": ("spx", "标普500", "americas"), "NDX": ("ndx", "纳斯达克", "americas"),
+        "SPX": ("spx", "标普500", "americas"), "IXIC": ("ndx", "纳斯达克", "americas"),
+        "DJIA": ("dji", "道琼斯", "americas"),
         "N225": ("n225", "日经225", "asia"), "HSI": ("hsi", "恒生指数", "asia"),
         "000001": ("sse", "上证指数", "asia"), "GDAXI": ("dax", "德国DAX", "europe"),
     }
@@ -540,7 +542,7 @@ WORLD_INDEX_SPECS = (
 )
 
 
-# 东财拿不到时的新浪兜底：b_* 字段 [1]=现价 [3]=涨跌幅 [6]=日期；没有日期的条目常是几个月前的旧值，一律不用
+# 东财拿不到时的新浪兜底：b_* 字段 [1]=现价 [3]=涨跌幅，日期总在最后一列（6 或 7 列不固定）；没有日期的条目常是几个月前的旧值，一律不用
 SINA_WORLD_SPECS = (
     ("b_HSI", "HKG", "恒生指数"), ("b_SPX", "USA", "标普500"), ("b_NKY", "JPN", "日经225"),
     ("b_KOSPI", "KOR", "韩国KOSPI"), ("b_SENSEX", "IND", "印度SENSEX"), ("b_AS51", "AUS", "澳洲标普200"),
@@ -552,10 +554,18 @@ SINA_WORLD_SPECS = (
 )
 
 
+# 美国主指数之外的核心指数：不单独占国家位，挂到 USA 记录的 extra 数组上（东财 secid / 新浪 b_* 兜底）
+USA_EXTRA_SPECS = (
+    ("ndx", "纳斯达克", "100.IXIC", "b_CCMP"),
+    ("dji", "道琼斯", "100.DJIA", "b_INDU"),
+)
+
+
 def _world_indices(now: datetime | None = None, extra: list[dict] | None = None) -> list[dict]:
     """全球主要股指，每个国家一只。东财不认识的代码直接缺席；东财整体失败或缺的国家用新浪兜底。"""
     now = now or datetime.now(timezone.utc)
     out, seen = [], set()
+    usa_extra: dict = {}
 
     def push(iso, name, price, change, when):
         if iso in seen or price is None or price <= 0 or change is None:
@@ -563,7 +573,11 @@ def _world_indices(now: datetime | None = None, extra: list[dict] | None = None)
         seen.add(iso)
         out.append({"iso": iso, "name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": when})
 
-    secids = ",".join(spec[0] for spec in WORLD_INDEX_SPECS)
+    def east_stamp(row: dict):
+        stamp = _number(row.get("f124"))
+        return datetime.fromtimestamp(stamp, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") if stamp else None
+
+    secids = ",".join([spec[0] for spec in WORLD_INDEX_SPECS] + [spec[2] for spec in USA_EXTRA_SPECS])
     try:
         rows = _eastmoney_rows(_market_get(
             f"https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f124&secids={secids}",
@@ -577,32 +591,62 @@ def _world_indices(now: datetime | None = None, extra: list[dict] | None = None)
         row = by_code.get(secid.split(".", 1)[1])
         if not row:
             continue
-        stamp = _number(row.get("f124"))
-        when = datetime.fromtimestamp(stamp, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") if stamp else None
-        push(iso, name, _number(row.get("f2")), _number(row.get("f3")), when)
+        push(iso, name, _number(row.get("f2")), _number(row.get("f3")), east_stamp(row))
+    for ident, name, secid, _ in USA_EXTRA_SPECS:
+        row = by_code.get(secid.split(".", 1)[1])
+        if not row:
+            continue
+        price, change = _number(row.get("f2")), _number(row.get("f3"))
+        if price is not None and price > 0 and change is not None:
+            usa_extra[ident] = {"name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": east_stamp(row)}
 
     missing = [spec for spec in SINA_WORLD_SPECS if spec[1] not in seen]
-    if missing:
+    extra_missing = [spec for spec in USA_EXTRA_SPECS if spec[0] not in usa_extra]
+    if missing or extra_missing:
         try:
-            sina = _sina_fields(_market_get("https://hq.sinajs.cn/list=" + ",".join(spec[0] for spec in missing),
-                                            {"Referer": "https://finance.sina.com.cn/"}))
+            sina = _sina_fields(_market_get(
+                "https://hq.sinajs.cn/list=" + ",".join([spec[0] for spec in missing] + [spec[3] for spec in extra_missing]),
+                {"Referer": "https://finance.sina.com.cn/"}))
         except Exception as exc:
             _log(f"  markets: 新浪全球股指失败 {type(exc).__name__}")
             sina = {}
+
+        def sina_day(fields: list[str]) -> tuple[str, bool]:
+            day = next((x.strip() for x in reversed(fields) if re.match(r"^\d{4}-\d{2}-\d{2}$", str(x).strip())), "")
+            try:
+                return day, now.date() - datetime.strptime(day, "%Y-%m-%d").date() <= timedelta(days=4)
+            except ValueError:
+                return day, False
+
         for symbol, iso, name in missing:
             fields = sina.get(symbol.replace("-", "_")) or sina.get(symbol) or []
-            day = fields[6] if len(fields) > 6 else ""
-            try:
-                fresh = now.date() - datetime.strptime(day, "%Y-%m-%d").date() <= timedelta(days=4)
-            except ValueError:
-                fresh = False
-            if fresh:
+            day, fresh = sina_day(fields)
+            if fresh and len(fields) > 3:
                 push(iso, name, _number(fields[1]), _number(fields[3]), day)
+        for ident, name, _, symbol in extra_missing:
+            fields = sina.get(symbol) or []
+            day, fresh = sina_day(fields)
+            price = _number(fields[1]) if len(fields) > 1 else None
+            change = _number(fields[3]) if len(fields) > 3 else None
+            if fresh and price is not None and price > 0 and change is not None:
+                usa_extra[ident] = {"name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": day}
     # 新浪/东财行情表里已有的上证、恒指等再补一次
     for ident, iso in (("sse", "CHN"), ("hsi", "HKG"), ("spx", "USA"), ("n225", "JPN"), ("dax", "DEU")):
         x = next((i for i in (extra or []) if i.get("id") == ident), None)
         if x:
             push(iso, x.get("name") or ident, _number(x.get("price")), _number(x.get("change_pct")), None)
+    # markets() 已抓到的纳指/道指最优先，东财与新浪全球股指只在其缺席时兜底
+    for ident, name, _, _ in USA_EXTRA_SPECS:
+        x = next((i for i in (extra or []) if i.get("id") == ident), None)
+        price = _number(x.get("price")) if x else None
+        change = _number(x.get("change_pct")) if x else None
+        if price is not None and price > 0 and change is not None:
+            usa_extra[ident] = {"name": x.get("name") or name, "price": round(price, 2), "change_pct": round(change, 2), "time": None}
+    usa = next((x for x in out if x.get("iso") == "USA"), None)
+    if usa is not None:
+        extras = [usa_extra[ident] for ident, _, _, _ in USA_EXTRA_SPECS if ident in usa_extra]
+        if extras:
+            usa["extra"] = extras
     return out
 
 

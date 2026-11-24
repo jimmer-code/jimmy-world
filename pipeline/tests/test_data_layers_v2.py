@@ -113,6 +113,126 @@ def test_fetch_layers_reuses_safe_previous_value_on_error_and_none(monkeypatch):
     assert out["calendar"] == previous["calendar"]
 
 
+def _east_diff(rows):
+    return json.dumps({"data": {"diff": rows}}).encode("utf-8")
+
+
+# 新浪美股行情：gb_* [1]=现价 [2]=涨跌幅
+SINA_GB = (
+    'var hq_str_gb_inx="标普500指数,7237.1699,4.73,0,0,0,0,0,0,0,0,0,0";\n'
+    'var hq_str_gb_ixic="纳斯达克,24089.5577,6.51,0,0,0,0,0,0,0,0,0,0";\n'
+    'var hq_str_gb_dji="道琼斯,49595.3086,3.01,0,0,0,0,0,0,0,0,0,0";\n'
+)
+
+
+def _no_network(*args, **kwargs):
+    raise OSError("offline")
+
+
+def test_markets_fetches_spx_ndx_dji_from_sina_and_eastmoney(monkeypatch):
+    east_markets = _east_diff([
+        {"f12": "SPX", "f14": "标普500", "f2": 7237.17, "f3": 4.73},
+        {"f12": "IXIC", "f14": "纳斯达克综合指数", "f2": 24089.56, "f3": 6.51},
+        {"f12": "DJIA", "f14": "道琼斯", "f2": 49595.31, "f3": 3.01},
+    ])
+    east_world = _east_diff([
+        {"f12": "SPX", "f14": "标普500", "f2": 7237.17, "f3": 4.73, "f124": 1763851353},
+    ])
+
+    def fake(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return SINA_GB.encode("gbk")
+        if "push2" in url:
+            return east_markets if "GC00Y" in url else east_world
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "_market_get", fake)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.markets(datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
+    assert out is not None
+    idx = {x["id"]: x for x in out["indices"]}
+    assert idx["spx"]["price"] == 7237.17
+    assert idx["ndx"]["name"] == "纳斯达克" and idx["ndx"]["price"] == 24089.56
+    assert idx["dji"]["name"] == "道琼斯" and idx["dji"]["price"] == 49595.31
+    usa = next(x for x in out["world"] if x["iso"] == "USA")
+    assert usa["name"] == "标普500"
+    extra = {x["name"]: x for x in usa["extra"]}
+    assert extra["纳斯达克"]["price"] == 24089.56
+    assert extra["道琼斯"]["change_pct"] == 3.01
+
+
+def test_markets_us_indices_sina_fallback_when_eastmoney_fails(monkeypatch):
+    def fake(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return SINA_GB.encode("gbk")
+        raise OSError("east down")
+
+    monkeypatch.setattr(layers, "_market_get", fake)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.markets(datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
+    idx = {x["id"]: x for x in out["indices"]}
+    assert idx["ndx"]["price"] == 24089.56 and idx["dji"]["price"] == 49595.31
+    usa = next(x for x in out["world"] if x["iso"] == "USA")
+    assert {x["name"] for x in usa["extra"]} == {"纳斯达克", "道琼斯"}
+
+
+def test_world_indices_usa_extra_from_eastmoney(monkeypatch):
+    def fake(url, headers=None):
+        if "push2" in url:
+            return _east_diff([
+                {"f12": "SPX", "f14": "标普500", "f2": 7237.17, "f3": 4.73, "f124": 1763851353},
+                {"f12": "IXIC", "f14": "纳斯达克综合指数", "f2": 24089.56, "f3": 6.51, "f124": 1763827200},
+                {"f12": "DJIA", "f14": "道琼斯", "f2": 49595.31, "f3": 3.01, "f124": 1763851359},
+            ])
+        if "hq.sinajs.cn" in url:
+            return b""
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "_market_get", fake)
+    world = layers._world_indices(datetime(2026, 11, 24, tzinfo=timezone.utc))
+    usa = next(x for x in world if x["iso"] == "USA")
+    extra = {x["name"]: x for x in usa["extra"]}
+    assert extra["纳斯达克"]["change_pct"] == 6.51
+    assert extra["道琼斯"]["price"] == 49595.31
+    # markets() 已抓到的行情优先于东财全球股指兜底
+    world = layers._world_indices(
+        datetime(2026, 11, 24, tzinfo=timezone.utc),
+        [{"id": "ndx", "name": "纳斯达克", "price": 24100.0, "change_pct": 6.6}],
+    )
+    usa = next(x for x in world if x["iso"] == "USA")
+    extra = {x["name"]: x for x in usa["extra"]}
+    assert extra["纳斯达克"]["price"] == 24100.0
+    assert extra["道琼斯"]["price"] == 49595.31
+
+
+def test_world_indices_sina_six_and_seven_column_dates(monkeypatch):
+    def fake(url, headers=None):
+        if "push2" in url:
+            raise OSError("east down")
+        if "hq.sinajs.cn" in url:
+            return (
+                # 6 列：日期在索引 [5]（此前读 [6] 导致全部被 freshness 丢掉）
+                'var hq_str_b_SPX="标准普尔500指数,7237.17,326.78,4.73,16:42:33,2026-11-23";\n'
+                'var hq_str_b_CCMP="纳斯达克综合指数,24089.56,1471.83,6.51,16:00:00,2026-11-23";\n'
+                'var hq_str_b_INDU="道琼斯30种工业股票平均价格指数,49595.31,1447.98,3.01,16:42:39,2026-11-23";\n'
+                # 7 列：日期仍在最后一列；过期数据一律丢弃
+                'var hq_str_b_DAX="德国DAX,24500.5,120.3,0.49,x,16:00:00,2026-11-23";\n'
+                'var hq_str_b_HSI="恒生指数,20000,100,0.5,16:00:00,2025-01-02";\n'
+            ).encode("gbk")
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "_market_get", fake)
+    world = layers._world_indices(datetime(2026, 11, 24, tzinfo=timezone.utc))
+    by_iso = {x["iso"]: x for x in world}
+    usa = by_iso["USA"]
+    assert usa["price"] == 7237.17 and usa["time"] == "2026-11-23"
+    extra = {x["name"]: x for x in usa["extra"]}
+    assert extra["纳斯达克"]["price"] == 24089.56
+    assert extra["道琼斯"]["change_pct"] == 3.01
+    assert by_iso["DEU"]["time"] == "2026-11-23"
+    assert "HKG" not in by_iso
+
+
 def test_parse_wscn_json_feed():
     now_ts = int(datetime.now(timezone.utc).timestamp())
     raw = json.dumps({
