@@ -558,7 +558,7 @@ export function createMap({ el, on }) {
     countryMarks = [...storyIso].map(([iso, ids]) => {
       const list = ids.map((id) => byId.get(id)).filter((s) => s && Number.isFinite(s.lng) && Number.isFinite(s.lat));
       const f = featBy.get(iso);
-      if (!list.length && !f) return null;
+      if (!f) return null;   // 只给真实国家画件数标签（UNK / 全球这类没有国土的不画）
       // 件数少的国家标在国土中心；件数多的标在新闻发生地的平均位置（美国、俄罗斯的几何中心离新闻太远）
       let ll = list.length >= 3 || !f ? [d3.mean(list, (s) => s.lng), d3.mean(list, (s) => s.lat)] : d3.geoCentroid(f);
       if (!ll.every(Number.isFinite)) ll = [list[0]?.lng, list[0]?.lat];
@@ -670,9 +670,8 @@ export function createMap({ el, on }) {
     ctx.fill();
   }
 
-  /* 标题卡槽位法：可见区外圈划槽位（左右两列为主、上下补位），锚点与槽位都按对可见区中心的极角排序，
-     保序匹配（枚举锚点 0 的落槽 + 单调队列 DP）取引线总代价最小的一组，再两两换槽 / 挪空槽修复，
-     保证引线两两不交叉、不穿透国家标签和其它卡片；平面图下逐级缩尺寸，5 张卡全部必现不丢弃。 */
+  /* 标题卡布局：外圈槽位只作兜底候选（左右两列、上下补位），主要候选在锚点附近，见 assignCards；
+     平面图下逐级缩尺寸，5 张卡全部必现不丢弃。 */
   function genSlots(tier, V, cx, cy) {
     const slots = [];
     const step = tier.h + 9;
@@ -693,110 +692,66 @@ export function createMap({ el, on }) {
     if (s.side === 2) return { x: s.x - ww / 2, y: s.y, w: ww, h: hh };
     return { x: s.x - ww / 2, y: s.y - hh, w: ww, h: hh };
   }
-  function cardViol(e, fixed, assign) {
-    let v = 0;
-    for (const r of fixed) {
-      if (r.owner === e.a.s.id) continue;
-      if (overlapR(e.b, r)) v += 2;
-      if (segRect(e.seg.a, e.seg.b, r)) v += 1;
-    }
-    for (const o of assign) {
-      if (o === e) continue;
-      if (overlapR(e.b, o.b)) v += 3;
-      if (segRect(e.seg.a, e.seg.b, o.b)) v += 3;
-      if (segSeg(e.seg.a, e.seg.b, o.seg.a, o.seg.b)) v += 3;
-    }
-    return v;
-  }
-  const totalViol = (assign, fixed) => assign.reduce((s, e) => s + cardViol(e, fixed, assign), 0);
-  function repairCards(assign, slots, tier, fixed, V) {
-    const reseat = (e, s) => {
-      const b = slotRect(s, e.info.ww, tier.h, V);
-      e.slot = s;
-      e.b = b;
-      e.seg = { a: e.a.p, b: leadTo(e.a.p, b) };
-    };
-    for (let it = 0; it < 40; it++) {
-      const base = totalViol(assign, fixed);
-      if (!base) return;
-      let improved = false;
-      for (let i = 0; i < assign.length && !improved; i++) {
-        for (let j = i + 1; j < assign.length && !improved; j++) {
-          const si = assign[i].slot, sj = assign[j].slot;
-          reseat(assign[i], sj);
-          reseat(assign[j], si);
-          if (totalViol(assign, fixed) < base) improved = true;
-          else { reseat(assign[i], si); reseat(assign[j], sj); }
-        }
+  // 锚点附近的候选位：8 个方向 × 5 档距离，卡片最近的边离锚点 r 像素
+  function nearSlots(p, ww, hh) {
+    const out = [];
+    for (const r of [26, 60, 104, 150, 210]) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]]) {
+        const x = dx > 0 ? p.x + r : dx < 0 ? p.x - r - ww : p.x - ww / 2;
+        const y = dy > 0 ? p.y + r * 0.7 : dy < 0 ? p.y - r * 0.7 - hh : p.y - hh / 2;
+        out.push({ x, y, w: ww, h: hh });
       }
-      if (improved) continue;
-      const used = new Set(assign.map((e) => e.slot));
-      for (const e of assign) {
-        if (!cardViol(e, fixed, assign)) continue;
-        const keep = e.slot;
-        let bs = keep, bv = cardViol(e, fixed, assign);
-        for (const s of slots) {
-          if (used.has(s)) continue;
-          reseat(e, s);
-          const v = cardViol(e, fixed, assign);
-          if (v < bv) { bv = v; bs = s; }
-        }
-        reseat(e, bs);
-        if (bs !== keep) improved = true;
-      }
-      if (!improved) break;
     }
+    return out;
   }
+  /* 候选位 = 锚点附近 40 个 + 外圈槽位（兜底）；按重要度顺序做束搜索（宽 48），
+     冲突（卡片互压、引线交叉、引线穿卡）计入违规数，违规优先、引线总长其次，取最优一组。 */
   function assignCards(anchors, tier, fixed, V, cx, cy) {
-    const slots = genSlots(tier, V, cx, cy);
-    const A = anchors.map((a) => ({ s: a.s, p: a.p, info: cardSize(a.s, tier), ang: Math.atan2(a.p.y - cy, a.p.x - cx) }));
-    A.sort((x, y) => x.ang - y.ang);
-    const N = A.length, S = slots.length;
-    if (!S) return { assign: [], viol: 0 };
-    const cost = A.map((a) => slots.map((s) => {
-      const b = slotRect(s, a.info.ww, tier.h, V);
-      const at = leadTo(a.p, b);
-      let pen = s.side >= 2 ? 0.4 : 0; // 上下行是补位，左右两列优先
-      if (b.x < V.x0 - 0.5 || b.y < V.y0 - 0.5 || b.x + b.w > V.x1 + 0.5 || b.y + b.h > V.y1 + 0.5) pen += 5;
-      for (const r of fixed) {
-        if (r.owner === a.s.id) continue;
-        if (overlapR(b, r)) pen += 3;
-        if (segRect(a.p, at, r)) pen += 1.5;
-      }
-      return { tot: pen * 300 + Math.hypot(at.x - a.p.x, at.y - a.p.y), b, at };
-    }));
-    let bestSel = null;
-    if (S >= N) {
-      let bt = Infinity;
-      // 保序匹配：锚点、槽位都按极角排好，保序分配本身就近乎不交叉；枚举锚点 0 落在哪个槽位
-      for (let p0 = 0; p0 < S; p0++) {
-        const rows = [new Float64Array(S).fill(Infinity)];
-        const par = [new Int16Array(S).fill(-1)];
-        for (let j = 0; j <= S - N; j++) rows[0][j] = cost[0][(p0 + j) % S].tot;
-        for (let i = 1; i < N; i++) {
-          rows.push(new Float64Array(S).fill(Infinity));
-          par.push(new Int16Array(S).fill(-1));
-          let m = Infinity, mk = -1;
-          for (let j = i; j <= S - N + i; j++) {
-            if (rows[i - 1][j - 1] < m) { m = rows[i - 1][j - 1]; mk = j - 1; }
-            rows[i][j] = m + cost[i][(p0 + j) % S].tot;
-            par[i][j] = mk;
-          }
+    const outer = genSlots(tier, V, cx, cy);
+    const inV = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1;
+    const A = anchors.map((a) => ({ s: a.s, p: a.p, info: cardSize(a.s, tier) }));
+    const cands = A.map((a) => {
+      const rects = [...nearSlots(a.p, a.info.ww, tier.h), ...outer.map((sl) => slotRect(sl, a.info.ww, tier.h, V))];
+      const list = [];
+      for (const b of rects) {
+        if (!inV(b)) continue;
+        const at = leadTo(a.p, b);
+        let v = 0;
+        for (const r of fixed) {
+          if (r.owner === a.s.id) continue;
+          if (overlapR(b, r)) v += 2;
+          else if (segRect(a.p, at, r)) v += 1;
         }
-        let bj = -1;
-        for (let j = N - 1; j < S; j++) if (rows[N - 1][j] < bt) { bt = rows[N - 1][j]; bj = j; }
-        if (bj < 0) continue;
-        bestSel = new Array(N);
-        for (let i = N - 1, j = bj; i >= 0; i--) { bestSel[i] = (p0 + j) % S; j = par[i][j]; }
+        list.push({ b, at, v, len: Math.hypot(at.x - a.p.x, at.y - a.p.y) });
       }
-    }
-    if (!bestSel) bestSel = A.map((_, i) => i % S); // 槽位比卡少的极端情况：顺序塞，交给修复兜底
-    const assign = A.map((a, i) => {
-      const c = cost[i][bestSel[i]];
-      return { a, slot: slots[bestSel[i]], b: c.b, seg: { a: a.p, b: c.at }, info: a.info };
+      list.sort((x, y) => x.v - y.v || x.len - y.len);
+      return list.slice(0, 36);
     });
-    repairCards(assign, slots, tier, fixed, V);
-    return { assign, viol: totalViol(assign, fixed) };
+    const clash = (i, c, j, o) => {
+      let v = 0;
+      if (overlapR(c.b, o.b)) v += 3;
+      if (segSeg(A[i].p, c.at, A[j].p, o.at)) v += 3;
+      if (segRect(A[i].p, c.at, o.b) || segRect(A[j].p, o.at, c.b)) v += 3;
+      return v;
+    };
+    let beam = [{ pick: [], v: 0, len: 0 }];
+    for (let i = 0; i < A.length; i++) {
+      const next = [];
+      for (const st0 of beam) {
+        for (const c of cands[i]) {
+          let v = st0.v + c.v;
+          for (let j = 0; j < i; j++) v += clash(i, c, j, st0.pick[j]);
+          next.push({ pick: [...st0.pick, c], v, len: st0.len + c.len });
+        }
+      }
+      next.sort((x, y) => x.v - y.v || x.len - y.len);
+      beam = next.slice(0, 48);
+      if (!beam.length) break;
+    }
+    const best = beam[0];
+    if (!best || best.pick.length !== A.length) return { assign: [], viol: Infinity };
+    const assign = A.map((a, i) => ({ a, slot: null, b: best.pick[i].b, seg: { a: a.p, b: best.pick[i].at }, info: a.info }));
+    return { assign, viol: best.v };
   }
   function layoutCards(anchors, V, fixed) {
     const cx = (V.x0 + V.x1) / 2, cy = (V.y0 + V.y1) / 2;
@@ -848,10 +803,13 @@ export function createMap({ el, on }) {
           return;
         }
       }
-      if (ch.must) { // 「一定显示」兜底：仍不压发生地，但允许贴着其它标签
-        for (const dy of [0, 18, -18, 30, -30, 44]) {
-          const b = { ...ch.b, y: ch.b.y + dy };
-          if (free(b) && !dots.some((q) => overlapR(q, b))) { ch.b = b; taken.push(b); ch.ok = true; return; }
+      if (ch.must) { // 「一定显示」兜底：搜得更远，但仍不压发生地、不压其它标签（宁可不标，不叠字）
+        for (const dy of [0, 26, -26, 52, -52]) {
+          for (const dx of [0, 40, -40]) {
+            const b = { ...ch.b, x: ch.b.x + dx, y: ch.b.y + dy };
+            const pad = { x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 };
+            if (free(b) && !taken.some((q) => overlapR(q, pad)) && !dots.some((q) => overlapR(q, b))) { ch.b = b; taken.push(b); ch.ok = true; return; }
+          }
         }
       }
     };
