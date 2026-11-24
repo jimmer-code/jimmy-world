@@ -1,14 +1,23 @@
-"""按 docs/data-contract.md 校验一份版次 JSON，返回错误列表。"""
+"""按 docs/data-contract.md 校验一份版次 JSON，返回错误列表。
+
+另含「语义事实闸门」（见契约同名小节）：对给人看的文字做确定性事实检查，
+命中先局部重写、仍命中则删句降级，并计数 stats.gate_violations / gate_fixed。
+"""
 
 from __future__ import annotations
 
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 
 from . import config
 from .geo import Geo
+
+
+def _log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
 
 ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -76,7 +85,7 @@ def validate_edition(
         for key in ("headlines", "feeds", "stories", "links"):
             if not _is_int(stats.get(key)):
                 err(f"stats.{key} 必须是整数")
-        for key in ("clusters", "jev_calls", "deep_stories"):
+        for key in ("clusters", "jev_calls", "deep_stories", "gate_violations", "gate_fixed"):
             if key in stats and (not _is_int(stats[key]) or stats[key] < 0):
                 err(f"stats.{key} 必须是非负整数")
     if not isinstance(doc.get("model"), str) or not doc["model"]:
@@ -168,6 +177,10 @@ def validate_edition(
                         err(f"{where}.scores.{key} 必须是 1-5 的数字")
         if story.get("tier") is not None and story.get("tier") not in ("deep", "brief"):
             err(f"{where}.tier 必须是 deep 或 brief")
+        if story.get("severity") is not None and story.get("severity") not in ("urgent", "major", "normal"):
+            err(f"{where}.severity 必须是 urgent/major/normal")
+        if story.get("published_at") is not None and not _iso(story.get("published_at")):
+            err(f"{where}.published_at 必须是 ISO 时间或 null")
         for key in ("market_reaction", "watch_next"):
             if story.get(key) is not None and not isinstance(story.get(key), str):
                 err(f"{where}.{key} 必须是字符串")
@@ -384,6 +397,9 @@ def validate_edition(
                             err(f"data.markets.world[{index}].extra[{pos}] 缺少 name/price/change_pct")
                         elif row.get("time") is not None and not isinstance(row.get("time"), str):
                             err(f"data.markets.world[{index}].extra[{pos}].time 必须是字符串或 null")
+    derived = data.get("derived_facts")
+    if derived is not None and not isinstance(derived, dict):
+        err("data.derived_facts 必须是对象或 null")
     fx = data.get("fx")
     if isinstance(fx, dict) and "usd" in fx:
         if not isinstance(fx["usd"], list):
@@ -415,3 +431,374 @@ def validate_file(path: str | Path, geo: Geo | None = None) -> tuple[list[str], 
     warnings: list[str] = []
     errors = validate_edition(doc, geo=geo, warnings=warnings)
     return errors, warnings
+
+
+# ---------------------------------------------------------------- severity（语义化紧急程度）
+# 契约：urgent 只给真正的突发高危；cat ∈ conflict/disaster/economy 且 imp ≥ 8 才有资格，每版 0-3 件
+_URGENT_CATS = {"conflict", "disaster", "economy"}
+_URGENT_RE = re.compile(
+    r"核|导弹|空袭|轰炸|大规模袭击|大规模冲突|入侵|开战|宣战|遇袭|恐袭|爆炸|人质|屠杀|政变|戒严|宵禁"
+    r"|死亡|遇难|身亡|丧生|失联|死伤|地震|强震|海啸|台风|飓风|洪水|洪灾|火山|山火|野火|坠机|坠毁|沉船|坍塌"
+    r"|红色预警|紧急状态|熔断|崩盘|闪崩|急贬|主权违约|债务违约|金融危机|货币危机"
+    r"|\b(attack|airstrike|missile|nuclear|invasion|coup|earthquake|tsunami|hurricane|typhoon|"
+    r"flood|wildfire|crash|default|meltdown|emergency)\b",
+    re.I,
+)
+
+
+def urgent_eligible(story: dict) -> bool:
+    """是否具备 urgent 资格：高危类别 + imp≥8 + 文本含突发高危信号。"""
+    if story.get("cat") not in _URGENT_CATS:
+        return False
+    try:
+        if int(story.get("imp") or 0) < 8:
+            return False
+    except (TypeError, ValueError):
+        return False
+    text = f"{story.get('title') or ''} {story.get('brief') or ''}"
+    return bool(_URGENT_RE.search(text))
+
+
+def severity_of(story: dict) -> str:
+    try:
+        imp = int(story.get("imp") or 0)
+    except (TypeError, ValueError):
+        imp = 0
+    if urgent_eligible(story):
+        return "urgent"
+    return "major" if imp >= 7 else "normal"
+
+
+def apply_severity(stories: list[dict]) -> None:
+    """就地标注 severity；urgent 每版封顶 3 件（按重要性保留），其余降 major。"""
+    for story in stories:
+        story["severity"] = severity_of(story)
+    urgent = sorted(
+        (s for s in stories if s["severity"] == "urgent"),
+        key=lambda s: -float((s.get("scores") or {}).get("importance") or (s.get("imp") or 0) * 10),
+    )
+    for story in urgent[3:]:
+        story["severity"] = "major"
+
+
+# ---------------------------------------------------------------- 语义事实闸门
+GATE_META_RE = re.compile(r"材料未提供|行情快照|暂无可用|不在当日[^。；，]{0,12}范围内|根据(?:提供的)?材料")
+_EN_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z\-']{2,}")
+_NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+_VOL_CTX = re.compile(r"成交|两市|A股|沪深|沪指|上证|创业板|大盘|量能|盘面|成交额")
+_VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|量能萎缩")
+_TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
+_TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
+_INV_SCOPE = re.compile(r"美债|国债|债券|收益率|利率|曲线|近端|远端|长端|短端|期限|中美|利差")
+_FX_LABELS = {"欧元兑美元": "EUR/USD", "英镑兑美元": "GBP/USD"}
+_DIR_DOWN_WORD = re.compile(r"跌|下跌|贬值|走弱|回落|重挫|走低")
+_DIR_UP_WORD = re.compile(r"涨|上涨|升值|走强|反弹|走高|升")
+_NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别)[^。；，]{0,8}$")
+
+# 正文里允许残留的拉丁词：机构/指数/公司/币种/单位等专有名词与通行缩写
+_EN_ALLOW = {
+    "ai", "etf", "etfs", "gdp", "cpi", "ppi", "pmi", "ipo", "ceo", "cfo", "coo", "cto",
+    "fed", "fomc", "sec", "nato", "opec", "un", "eu", "uk", "us", "usa", "imf", "wto", "who",
+    "nasa", "noaa", "usgs", "faa", "fda", "opec+", "eu3", "dxy", "spx", "ndx", "dji", "vix",
+    "brent", "wti", "henry", "hub", "lng", "lpg", "qe", "qt", "usd", "eur", "jpy", "gbp",
+    "cny", "cnh", "krw", "hkd", "twd", "aud", "cad", "chf", "brl", "inr", "rub", "mxn",
+    "btc", "eth", "sol", "nft", "defi", "web3", "bitcoin", "ethereum", "stablecoin", "meme",
+    "app", "api", "gpu", "cpu", "ev", "suv", "nvidia", "amd", "intel", "tsmc", "asml", "arm",
+    "qualcomm", "tesla", "spacex", "starlink", "openai", "chatgpt", "deepseek", "anthropic",
+    "claude", "gemini", "copilot", "google", "alphabet", "meta", "facebook", "instagram",
+    "whatsapp", "microsoft", "apple", "amazon", "netflix", "iphone", "ipad", "macbook",
+    "android", "tiktok", "shein", "temu", "byd", "nio", "xpeng", "huawei", "xiaomi",
+    "tencent", "alibaba", "baidu", "boeing", "airbus", "pfizer", "moderna", "biontech",
+    "davos", "brexit", "covid", "mers", "sars", "rna", "dna", "mrna", "hiv", "aids", "h5n1",
+    "yoy", "mom", "qoq", "mmbtu", "henry hub",
+}
+
+_GATE_SYS = """你是中文事实校对。下面这段给普通读者看的文字里，有被确定性数据证伪或违反写作规范的地方。
+按给出的「已核实事实」改写：只允许与事实一致的表述，删不掉的就整句删除。
+禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；
+除机构名/指数名/币种/通行缩写外不得残留英文单词；不要新增任何事实。
+只输出 JSON：{"text":"改写后的完整文字（可以为空串）"}"""
+
+
+def fact_view(data: dict | None) -> dict:
+    """闸门/提示词共用的事实视图：derived_facts 优先，缺失时从原始数据层推导。"""
+    data = data or {}
+    facts = data.get("derived_facts") if isinstance(data.get("derived_facts"), dict) else {}
+    view: dict = {"volume": None, "team": None, "near_inverted": None, "fx": {}, "natgas": None, "lines": []}
+
+    def add_line(value) -> None:
+        if isinstance(value, dict) and isinstance(value.get("text"), str) and value["text"]:
+            view["lines"].append(value["text"])
+
+    for key in ("ashare_volume_trend", "ashare_national_team", "us_yield_curve"):
+        add_line(facts.get(key))
+    for row in facts.get("fx_facts") or []:
+        add_line(row)
+    for row in facts.get("commodity_facts") or []:
+        add_line(row)
+
+    # 量能：derived → ashare.turnover_delta_bn 推导 → ashare 缺层时 None（跳过检查）
+    vol = facts.get("ashare_volume_trend")
+    if isinstance(vol, dict):
+        view["volume"] = vol.get("state") or "unknown"
+    elif data.get("ashare") is not None:
+        view["volume"] = "unknown"
+        ashare = data.get("ashare") or {}
+        delta = ashare.get("turnover_delta_bn")
+        prev = ashare.get("prev_turnover_bn")
+        if _is_num(delta):
+            if _is_num(prev) and prev and abs(delta) < abs(prev) * 0.01:
+                view["volume"] = "flat"
+            else:
+                view["volume"] = "up" if delta > 0 else "down"
+
+    # 国家队：derived → ashare.national_team.level；缺层时 None
+    team = facts.get("ashare_national_team")
+    if isinstance(team, dict):
+        view["team"] = team.get("state") or "unknown"
+    elif data.get("ashare") is not None:
+        raw = (data.get("ashare") or {}).get("national_team")
+        view["team"] = (raw.get("level") if isinstance(raw, dict) else None) or "unknown"
+
+    # 美债曲线近端倒挂：derived → yields.US.curve 推导；都没有为 None（跳过检查）
+    curve_fact = facts.get("us_yield_curve")
+    if isinstance(curve_fact, dict) and curve_fact.get("near_inverted") is not None:
+        view["near_inverted"] = bool(curve_fact.get("near_inverted"))
+    else:
+        us = (data.get("yields") or {}).get("US") or {}
+        curve = us.get("curve") or []
+        if curve:
+            levels = {str(label): value for label, _, value in curve if _is_num(value)}
+            short = None
+            for label, tenor, value in curve:
+                if _is_num(tenor) and tenor <= 1 and _is_num(value):
+                    if short is None or tenor < short[0]:
+                        short = (tenor, value)
+            view["near_inverted"] = bool(
+                (short and _is_num(levels.get("2Y")) and short[1] > levels["2Y"])
+                or (_is_num(levels.get("2Y")) and _is_num(levels.get("10Y")) and levels["2Y"] > levels["10Y"])
+            )
+
+    # 汇率对：derived fx_facts → fx.pairs → fx.usd 反推（EUR/USD = 1/usd_EUR）
+    for row in facts.get("fx_facts") or []:
+        if isinstance(row, dict) and row.get("pair"):
+            view["fx"][str(row["pair"])] = {"rate": row.get("rate"), "change_pct": row.get("change_pct")}
+    if not view["fx"]:
+        for row in ((data.get("fx") or {}).get("pairs") or []):
+            if isinstance(row, dict) and row.get("pair"):
+                view["fx"][str(row["pair"])] = {"rate": row.get("rate"), "change_pct": row.get("change_pct")}
+    if not view["fx"]:
+        for row in ((data.get("fx") or {}).get("usd") or []):
+            if isinstance(row, dict) and row.get("code") in ("EUR", "GBP") and _is_num(row.get("rate")) and row["rate"]:
+                cp = row.get("change_pct")
+                inv = ((1 / (1 + cp / 100)) - 1) * 100 if _is_num(cp) else None
+                view["fx"][f"{row['code']}/USD"] = {"rate": 1.0 / float(row["rate"]), "change_pct": inv}
+
+    # 美国 Henry Hub 天然气：derived commodity_facts → markets.commodities
+    rows = facts.get("commodity_facts") if isinstance(facts.get("commodity_facts"), list) else []
+    if not rows:
+        rows = (data.get("markets") or {}).get("commodities") or []
+    for row in rows:
+        if isinstance(row, dict) and row.get("id") == "natgas":
+            view["natgas"] = {"price": row.get("price"), "change_pct": row.get("change_pct")}
+            break
+    return view
+
+
+def _negated(sentence: str, match: re.Match) -> bool:
+    return bool(_NEG_TAIL.search(sentence[: match.start()]))
+
+
+def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    # 1. 放量/缩量断言 vs 量能事实（unknown 一律禁止）
+    if _VOL_CTX.search(sent) and facts.get("volume") is not None:
+        state = facts["volume"]
+        for match in _VOL_CLAIM.finditer(sent):
+            if _negated(sent, match):
+                continue
+            word = match.group(0)
+            wants_up = "放" in word
+            if state == "unknown" or (wants_up and state != "up") or (not wants_up and state != "down"):
+                out.append(("volume", f"「{word}」与两市量能事实不符（state={state}）"))
+                break
+    # 2. 国家队当日进场断言（off/unknown 禁止）
+    if _TEAM_WORD.search(sent) and facts.get("team") in ("off", "unknown"):
+        for match in _TEAM_ACT.finditer(sent):
+            if _negated(sent, match):
+                continue
+            out.append(("team", f"国家队当日「{match.group(0)}」断言与事实不符（state={facts['team']}）"))
+            break
+    # 3. 「（近端）倒挂」断言 vs us_yield_curve.near_inverted
+    if "倒挂" in sent and _INV_SCOPE.search(sent) \
+            and not re.search(r"(?:未|无|没有|不|不再|走出|结束|修复)[^。；，]{0,6}倒挂", sent):
+        if facts.get("near_inverted") is not True:
+            out.append(("inversion", f"倒挂断言与美债曲线不符（near_inverted={facts.get('near_inverted')}）"))
+    # 4. 欧元/英镑兑美元方向与报价
+    for label, pair in _FX_LABELS.items():
+        pos = sent.find(label)
+        if pos < 0:
+            continue
+        fact = facts.get("fx", {}).get(pair)
+        if not fact:
+            continue
+        win = sent[pos : pos + 30]
+        rate, cp = fact.get("rate"), fact.get("change_pct")
+        if _is_num(cp) and abs(cp) >= 0.05:
+            down = _DIR_DOWN_WORD.search(win)
+            up = _DIR_UP_WORD.search(win)
+            if down and not _negated(win, down) and cp > 0:
+                out.append(("fx", f"「{label}」方向与事实相反（change_pct={cp}）"))
+            elif up and not _negated(win, up) and cp < 0:
+                out.append(("fx", f"「{label}」方向与事实相反（change_pct={cp}）"))
+        quote = re.search(r"(?:至|到|报|为|在|=|：|:)\s*(\d+\.\d+|\d+)", win)
+        if quote and _is_num(rate) and rate:
+            value = float(quote.group(1))
+            if (rate > 1) != (value > 1) or abs(value - rate) / abs(rate) > 0.2:
+                out.append(("fx", f"「{label}」报价 {value} 与实际 {rate} 不符"))
+    # 5. 「欧洲天然气」不得配 Henry Hub 价格/涨跌/单位
+    if "欧洲天然气" in sent:
+        hit = bool(re.search(r"百万英热|mmbtu", sent, re.I))
+        natgas = facts.get("natgas")
+        if natgas:
+            for match in _NUM_RE.finditer(sent):
+                value = float(match.group(0))
+                if _is_num(natgas.get("price")) and abs(value - natgas["price"]) <= max(0.02, abs(natgas["price"]) * 0.01):
+                    hit = True
+                if _is_num(natgas.get("change_pct")) and abs(value - natgas["change_pct"]) <= 0.05:
+                    hit = True
+        if hit:
+            out.append(("natgas", "「欧洲天然气」误用美国 Henry Hub 价格/涨跌/单位"))
+    # 6a. 穿帮词
+    meta = GATE_META_RE.search(sent)
+    if meta:
+        out.append(("meta", f"穿帮词「{meta.group(0)}」"))
+    # 6b. 非专有名词残留英文
+    for match in _EN_TOKEN_RE.finditer(sent):
+        word = match.group(0)
+        if word.lower() in _EN_ALLOW or (len(word) <= 6 and word.isupper()):
+            continue
+        out.append(("english", f"残留英文「{word}」"))
+    return out
+
+
+def find_violations(text: str, facts: dict) -> list[tuple[str, str]]:
+    """对一段文字跑全部确定性检查，返回 [(check, detail)]。"""
+    out: list[tuple[str, str]] = []
+    for sent in _split_sentences(text):
+        out.extend(_check_sentence(sent, facts))
+    return out
+
+
+def _split_sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[。！？；!?;])|\n+", text or "") if s.strip()]
+
+
+def _drop_violating_sentences(text: str, facts: dict) -> str:
+    kept = [s for s in re.split(r"(?<=[。！？；!?;])|\n+", text or "")
+            if s.strip() and not _check_sentence(s, facts)]
+    return "".join(kept).strip()
+
+
+def _text_targets(doc: dict):
+    """所有给人看的文字字段：(obj, field)。sources[].title 属原文不查。"""
+    yield doc, "headline"
+    for story in doc.get("stories") or []:
+        if not isinstance(story, dict):
+            continue
+        for field in ("brief", "why", "market_reaction", "watch_next", "title"):
+            yield story, field
+    for thread in doc.get("threads") or []:
+        if isinstance(thread, dict):
+            yield thread, "note"
+    notes = doc.get("data_notes")
+    if isinstance(notes, dict):
+        for key, value in notes.items():
+            if isinstance(value, str):
+                yield notes, key
+    for link in doc.get("links") or []:
+        if isinstance(link, dict):
+            yield link, "reason"
+
+
+def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dict) -> str | None:
+    user = "已核实事实：\n" + "\n".join(f"- {line}" for line in facts.get("lines") or ["（无）"])
+    user += "\n\n违规点：\n" + "\n".join(f"- [{check}] {detail}" for check, detail in problems)
+    user += "\n\n原文：\n" + text
+    try:
+        doc = client.chat_json(_GATE_SYS, user, "gate-fix")
+        value = doc.get("text")
+        return value if isinstance(value, str) else None
+    except Exception:
+        return None
+
+
+def apply_fact_gate(doc: dict, client=None) -> dict:
+    """对 doc 就地执行语义事实闸门，返回报告并写 stats.gate_violations/gate_fixed。"""
+    report = {"found": 0, "fixed": 0, "rewrites": 0, "drops": 0, "residual": 0}
+    if not isinstance(doc, dict):
+        return report
+    facts = fact_view(doc.get("data") if isinstance(doc.get("data"), dict) else {})
+
+    # tier 完整性（契约检查 7）与 severity 合法性先走确定性修复
+    stories = [s for s in doc.get("stories") or [] if isinstance(s, dict)]
+    for story in stories:
+        if story.get("tier") == "deep" and not story.get("market_reaction") and not story.get("watch_next"):
+            story["tier"] = "brief"
+            report["found"] += 1
+            report["fixed"] += 1
+    if stories and any("severity" in s for s in stories):
+        before = [s.get("severity") for s in stories]
+        apply_severity(stories)
+        for story, old in zip(stories, before):
+            if story.get("severity") != old:
+                report["found"] += 1
+                report["fixed"] += 1
+
+    bad_links: set[int] = set()
+    for obj, field in _text_targets(doc):
+        text = obj.get(field)
+        if not isinstance(text, str) or not text.strip():
+            continue
+        problems = find_violations(text, facts)
+        if not problems:
+            continue
+        report["found"] += len(problems)
+        fixed_text = _gate_rewrite(client, text, problems, facts) if client else None
+        if fixed_text is not None and not find_violations(fixed_text, facts):
+            obj[field] = fixed_text
+            report["fixed"] += len(problems)
+            report["rewrites"] += 1
+            continue
+        cleaned = _drop_violating_sentences(text, facts)
+        report["drops"] += 1
+        report["fixed"] += len(problems)
+        if cleaned:
+            obj[field] = cleaned
+        elif field in ("market_reaction", "watch_next", "why"):
+            obj[field] = ""
+        elif field == "brief":
+            obj[field] = str(obj.get("title") or "").strip() or "见标题"
+        elif field == "title":
+            obj[field] = (str(obj.get("brief") or "")[:18] or "今日要闻")
+        elif field == "reason":
+            obj[field] = ""
+            bad_links.add(id(obj))
+        else:
+            obj[field] = ""
+        if find_violations(obj.get(field) or "", facts):
+            report["residual"] += len(find_violations(obj[field], facts))
+
+    if bad_links:
+        doc["links"] = [link for link in doc.get("links") or [] if id(link) not in bad_links]
+        stats = doc.get("stats")
+        if isinstance(stats, dict) and isinstance(stats.get("links"), int):
+            stats["links"] = len(doc["links"])
+
+    stats = doc.setdefault("stats", {})
+    if isinstance(stats, dict):
+        stats["gate_violations"] = int(report["residual"])
+        stats["gate_fixed"] = int(report["fixed"])
+    if report["found"]:
+        _log(f"  gate: 命中 {report['found']} 处（重写 {report['rewrites']}，删句 {report['drops']}，残留 {report['residual']}）")
+    return report

@@ -137,3 +137,251 @@ def test_bad_edition_id_formats():
     doc = make_edition()
     doc["id"] = "2026-11-24"  # 没有后缀
     assert validate.validate_edition(doc)
+
+
+# ---------------------------------------------------------------- 语义事实闸门
+# 2026-11-24 夜报抓到的 6 类真实翻车案例，全部要被确定性检查命中
+
+def _facts(**overrides) -> dict:
+    """按契约构造 derived_facts → fact_view。"""
+    derived = {
+        "ashare_volume_trend": {
+            "state": "up", "turnover_bn": 16550.9, "prev_turnover_bn": 15527.0, "delta_bn": 1023.9,
+            "text": "两市成交 1.66 万亿元，较上一交易日放量 1024 亿元",
+        },
+        "ashare_national_team": {
+            "state": "off", "date": "2026-11-24", "p": 0.109, "title": "没看到",
+            "text": "今日未见国家队明显进场（panel 判断：没看到，概率 0.11）",
+        },
+        "us_yield_curve": {
+            "shape": "far_inverted", "near_inverted": False, "far_inverted": True,
+            "spread_2s10s_bp": 29, "spread_3m10y_bp": 55,
+            "text": "美债曲线近端未倒挂（3M 4.37 / 2Y 4.63 / 10Y 4.92）",
+        },
+        "fx_facts": [
+            {"pair": "EUR/USD", "rate": 1.0959, "change_pct": 0.53,
+             "text": "欧元兑美元上涨 0.53% 至 1.0959"},
+        ],
+        "commodity_facts": [
+            {"id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.603, "change_pct": 2.27,
+             "text": "美国 Henry Hub 天然气上涨 2.27% 至 3.603 美元/百万英热"},
+        ],
+    }
+    derived.update(overrides)
+    return validate.fact_view({"derived_facts": derived})
+
+
+def _check_ids(text: str, facts: dict) -> set[str]:
+    return {check for check, _ in validate.find_violations(text, facts)}
+
+
+def test_gate_volume_claim_against_delta():
+    """(a) delta=+1023.9（放量）却写「A股缩量」→ 命中。"""
+    facts = _facts()
+    assert "volume" in _check_ids("A股缩量震荡，两市成交萎缩。", facts)
+    assert not _check_ids("两市成交明显放量，资金回流A股。", facts)
+    # delta 缺失（state=unknown）时放量/缩量都不许写
+    unknown = _facts(ashare_volume_trend={"state": "unknown", "text": "缺失：禁止判断"})
+    assert "volume" in _check_ids("今日两市缩量整理。", unknown)
+    assert "volume" in _check_ids("今日两市放量上攻。", unknown)
+    # 否定表述不算断言
+    assert not _check_ids("A股今日未见明显缩量。", facts)
+
+
+def test_gate_national_team_claim():
+    """(b) 国家队 title 没看到（state=off）却写「今日国家队托底」→ 命中。"""
+    facts = _facts()
+    assert "team" in _check_ids("午后国家队托底进场，沪指翻红。", facts)
+    assert "team" in _check_ids("汇金增持护盘，两市跌幅收窄。", facts)
+    # 否定句式与「未见进场」的事实本身不违规
+    assert not _check_ids("今日未见国家队明显进场。", facts)
+    assert not _check_ids("国家队没有出手迹象。", facts)
+    # unknown 同样禁止当日进场断言
+    unknown = _facts(ashare_national_team={"state": "unknown", "text": "缺失"})
+    assert "team" in _check_ids("国家队今日护盘。", unknown)
+    # state=on 时允许
+    on = _facts(ashare_national_team={"state": "on", "text": "国家队明显进场"})
+    assert "team" not in _check_ids("国家队今日护盘。", on)
+
+
+def test_gate_inversion_claim_against_normal_curve():
+    """(c) 曲线 3M4.37/2Y4.63/10Y4.92 正常，却写「近端仍倒挂」→ 命中。"""
+    facts = _facts()
+    assert "inversion" in _check_ids("美债收益率曲线近端仍倒挂。", facts)
+    assert "inversion" in _check_ids("中美利差倒挂加深。", facts)
+    # 真倒挂时合法；否定句式合法
+    inverted = _facts(us_yield_curve={"shape": "near_inverted", "near_inverted": True, "text": "近端倒挂"})
+    assert "inversion" not in _check_ids("美债收益率曲线近端仍倒挂。", inverted)
+    assert not _check_ids("美债近端未再倒挂。", facts)
+
+
+def test_gate_euro_quote_direction_and_reciprocal():
+    """(d)「欧元兑美元跌0.53%至0.9125」：方向反了且 0.9x 是倒数报价 → 命中。"""
+    facts = _facts()
+    ids = _check_ids("欧元兑美元跌0.53%至0.9125。", facts)
+    assert "fx" in ids
+    # 正确表述不违规
+    assert "fx" not in _check_ids("欧元兑美元上涨0.53%至1.0959。", facts)
+    # 事实缺失时跳过检查
+    empty = _facts(fx_facts=[])
+    assert "fx" not in _check_ids("欧元兑美元跌0.53%至0.9125。", empty)
+
+
+def test_gate_europe_gas_misuses_henry_hub():
+    """(e)「欧洲天然气涨2.27%至3.603美元」搬了 Henry Hub 数据 → 命中。"""
+    facts = _facts()
+    assert "natgas" in _check_ids("欧洲天然气上涨2.27%至3.603美元。", facts)
+    assert "natgas" in _check_ids("欧洲天然气涨至3.60美元/百万英热。", facts)
+    assert "natgas" not in _check_ids("欧洲天然气期货价格小幅回落。", facts)
+    # 正常引用美国天然气不违规
+    assert "natgas" not in _check_ids("美国天然气上涨2.27%至3.603美元。", facts)
+
+
+def test_gate_meta_language_and_residual_english():
+    """(f) 穿帮词与残留英文术语。"""
+    facts = _facts()
+    assert "meta" in _check_ids("材料未提供当日成交额。", facts)
+    assert "meta" in _check_ids("根据行情快照，两市缩量。", facts)
+    assert "meta" in _check_ids("该数据暂无可用更新。", facts)
+    assert "meta" in _check_ids("该变化不在当日行情范围内。", facts)
+    assert "english" in _check_ids("双方展开 plurilateral 谈判。", facts)
+    # 机构名/指数名/币种/通行缩写是允许的
+    assert "english" not in _check_ids("NVIDIA 财报超预期，NASDAQ 期货走高，Brent 油价回落。", facts)
+    assert "english" not in _check_ids("欧盟对 US 出口商品加征关税。", facts)
+
+
+def test_gate_deep_tier_downgrades_when_reaction_empty():
+    """tier=deep 但 market_reaction 与 watch_next 都空 → 降为 brief。"""
+    doc = make_edition()
+    story = doc["stories"][0]
+    story["tier"] = "deep"
+    story["market_reaction"] = ""
+    story["watch_next"] = ""
+    report = validate.apply_fact_gate(doc)
+    assert story["tier"] == "brief"
+    assert report["fixed"] >= 1
+    # 有内容的不动
+    doc = make_edition()
+    story = doc["stories"][0]
+    story["tier"] = "deep"
+    story["market_reaction"] = "隔夜美股相关板块上涨。"
+    story["watch_next"] = ""
+    validate.apply_fact_gate(doc)
+    assert story["tier"] == "deep"
+
+
+def test_gate_severity_rules():
+    """imp≥8 的修路/混动车/法院判例/新药类事件不得是 urgent；真高危才可以。"""
+    for title in ("某市郊区新路开工修建", "新款混动车续航突破一千公里", "最高法院公布反垄断判例", "新药获批治疗罕见病"):
+        for cat in ("economy", "society", "tech", "politics"):
+            story = {"cat": cat, "imp": 8, "title": title, "brief": "常规进展。"}
+            assert validate.severity_of(story) != "urgent", (cat, title)
+    assert validate.severity_of({"cat": "conflict", "imp": 9, "title": "边境遭大规模导弹袭击", "brief": ""}) == "urgent"
+    assert validate.severity_of({"cat": "disaster", "imp": 9, "title": "强震已致数百人遇难", "brief": ""}) == "urgent"
+    # cat 不在高危集合 / imp 不足 → 最多 major
+    assert validate.severity_of({"cat": "society", "imp": 10, "title": "仓库爆炸后社区疏散", "brief": ""}) == "major"
+    assert validate.severity_of({"cat": "conflict", "imp": 6, "title": "双方互射导弹", "brief": ""}) == "normal"
+    assert validate.severity_of({"cat": "tech", "imp": 7, "title": "新模型发布", "brief": ""}) == "major"
+    assert validate.severity_of({"cat": "tech", "imp": 5, "title": "新模型发布", "brief": ""}) == "normal"
+
+
+def test_apply_severity_caps_urgent_at_three():
+    rows = [
+        {"cat": "conflict", "imp": 9, "title": f"第{i}城遭大规模导弹袭击", "brief": "",
+         "scores": {"importance": 90 - i}}
+        for i in range(5)
+    ]
+    validate.apply_severity(rows)
+    urgent_scores = sorted(s["scores"]["importance"] for s in rows if s["severity"] == "urgent")
+    assert urgent_scores == [88, 89, 90]
+    assert [s["severity"] for s in rows].count("major") == 2
+
+
+def test_gate_corrects_urgent_on_mundane_story():
+    doc = make_edition()
+    story = doc["stories"][0]
+    story["severity"] = "urgent"
+    story["cat"] = "economy"
+    story["imp"] = 8
+    report = validate.apply_fact_gate(doc)
+    assert story["severity"] == "major"
+    assert report["fixed"] >= 1
+
+
+class _CleanRewrite:
+    """模拟 LLM 局部重写：返回干净文本。"""
+
+    def __init__(self, text: str = "改写后的合规表述。"):
+        self.text = text
+        self.calls = 0
+
+    def chat_json(self, system, user, tag):
+        self.calls += 1
+        return {"text": self.text}
+
+
+def _gate_doc(brief: str) -> dict:
+    doc = make_edition()
+    doc["data"]["derived_facts"] = {
+        "ashare_volume_trend": {"state": "up", "delta_bn": 1023.9,
+                                "text": "两市成交 1.66 万亿元，较上一交易日放量 1024 亿元"},
+    }
+    doc["stories"][0]["brief"] = brief
+    return doc
+
+
+def test_gate_drops_violating_sentence_without_client():
+    """无重写通道：直接删掉违规句，合规句保留。"""
+    doc = _gate_doc("A股缩量整理。其余两句为正常描述，不涉及行情断言。")
+    report = validate.apply_fact_gate(doc)
+    brief = doc["stories"][0]["brief"]
+    assert "缩量" not in brief
+    assert "正常描述" in brief
+    assert report["found"] >= 1 and report["fixed"] >= 1
+    assert doc["stats"]["gate_violations"] == 0
+    assert doc["stats"]["gate_fixed"] >= 1
+
+
+def test_gate_rewrites_then_drops_if_still_bad():
+    """先走 LLM 局部重写；重写仍命中 → 删句降级。"""
+    doc = _gate_doc("A股缩量整理。")
+    client = _CleanRewrite()
+    report = validate.apply_fact_gate(doc, client=client)
+    assert doc["stories"][0]["brief"] == "改写后的合规表述。"
+    assert client.calls == 1
+    assert report["rewrites"] == 1 and doc["stats"]["gate_violations"] == 0
+
+    doc = _gate_doc("A股缩量整理，两市交投活跃。")
+    client = _CleanRewrite(text="A股依然缩量。")  # 重写后仍违规 → 删句
+    validate.apply_fact_gate(doc, client=client)
+    assert "缩量" not in doc["stories"][0]["brief"]
+    assert client.calls == 1
+
+
+def test_gate_fallback_when_field_emptied():
+    """整段违规被删空后的兜底：brief 退回标题，deep 附带字段置空串。"""
+    doc = _gate_doc("A股缩量整理。")
+    story = doc["stories"][0]
+    story["watch_next"] = "材料未提供。"
+    story["market_reaction"] = "行情快照见下。"
+    validate.apply_fact_gate(doc)
+    assert story["brief"] and "缩量" not in story["brief"]
+    assert story["watch_next"] == ""
+    assert story["market_reaction"] == ""
+
+
+def test_fact_view_raw_fallback():
+    """缺 derived_facts 时从原始层推导；数据全缺 → 对应检查跳过。"""
+    view = validate.fact_view({
+        "ashare": {"turnover_delta_bn": 500.0, "prev_turnover_bn": 15000.0},
+        "yields": {"US": {"curve": [["3M", 0.25, 4.9], ["2Y", 2, 4.6], ["10Y", 10, 4.3]]}},
+        "fx": {"usd": [{"code": "EUR", "rate": 0.9125, "change_pct": -0.53}]},
+        "markets": {"commodities": [{"id": "natgas", "price": 3.603, "change_pct": 2.27}]},
+    })
+    assert view["volume"] == "up"
+    assert view["near_inverted"] is True  # 3M 4.9 > 2Y 4.6 且 2Y > 10Y
+    assert view["fx"]["EUR/USD"]["rate"] == 1 / 0.9125
+    assert view["natgas"]["price"] == 3.603
+    empty = validate.fact_view({})
+    assert empty["volume"] is None and empty["near_inverted"] is None
+    assert "fx" not in _check_ids("欧元兑美元下跌。", empty)

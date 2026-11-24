@@ -75,6 +75,53 @@ def test_thread_history_new_thread_empty():
     assert threads[0]["history"] == []
 
 
+def test_thread_history_skipped_when_editions_close():
+    """相隔 38 分钟的两版不写 history（<2h 闸）。"""
+    prev = {
+        "id": "2026-11-24-18",
+        "generated": "2026-11-24T10:00:00Z",
+        "threads": [{"id": "us-iran", "note": "上一版说明", "history": []}],
+    }
+    threads = [{"id": "us-iran", "note": "本版新说明", "story_ids": [1], "history": []}]
+    ed.apply_thread_history(threads, prev, "2026-11-24-19", "2026-11-24T10:38:00Z")
+    assert threads[0]["history"] == []
+    # 相隔 ≥2h 正常写入
+    ed.apply_thread_history(threads, prev, "2026-11-24-21", "2026-11-24T12:30:00Z")
+    assert threads[0]["history"][0] == {"edition": "2026-11-24-18", "note": "上一版说明"}
+
+
+def test_thread_history_skipped_when_note_similar():
+    """上一版 note 与本期 note 字符二元组 Jaccard ≥0.6 不写。"""
+    prev = {
+        "id": "2026-11-24-15",
+        "generated": "2026-11-24T07:00:00Z",
+        "threads": [{"id": "us-iran", "note": "美伊谈判仍陷僵局，双方互相指责对方缺乏诚意", "history": []}],
+    }
+    threads = [{"id": "us-iran", "note": "美伊谈判仍陷僵局，双方互相指责对方缺乏诚意", "story_ids": [1], "history": []}]
+    ed.apply_thread_history(threads, prev, "2026-11-24-21", "2026-11-24T13:00:00Z")
+    assert threads[0]["history"] == []
+    # note 有实质变化就写
+    threads[0]["note"] = "谈判破裂，美军宣布扩大海湾部署"
+    ed.apply_thread_history(threads, prev, "2026-11-24-21", "2026-11-24T13:00:00Z")
+    assert threads[0]["history"][0]["edition"] == "2026-11-24-15"
+
+
+def test_thread_history_never_repeats_same_edition():
+    """同一 edition 不重复出现。"""
+    prev = {
+        "id": "2026-11-24-18",
+        "generated": "2026-11-24T10:00:00Z",
+        "threads": [{
+            "id": "us-iran",
+            "note": "当前说明",
+            "history": [{"edition": "2026-11-24-21", "note": "未来版次"}],  # 异常数据
+        }],
+    }
+    threads = [{"id": "us-iran", "note": "本版新说明", "story_ids": [1], "history": []}]
+    ed.apply_thread_history(threads, prev, "2026-11-24-21", "2026-11-24T13:30:00Z")
+    assert all(item["edition"] != "2026-11-24-21" for item in threads[0]["history"])
+
+
 def test_first_seen_carried_over():
     stories = [{"id": 0}, {"id": 1}, {"id": 2}]
     prev = {
