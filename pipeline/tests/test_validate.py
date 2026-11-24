@@ -87,3 +87,53 @@ def test_links_and_counts_are_warnings_not_errors():
 def test_not_an_object():
     assert validate.validate_edition([]) == ["根节点不是对象"]
     assert validate.validate_edition(copy.deepcopy({})) != []
+
+
+def test_hh_edition_id_format_and_edition_type():
+    """-HH 新版次与 -am/-pm 旧版次都合法；edition_type 与档位一致性双向校验。"""
+    doc = make_edition()
+    doc["id"] = "2026-11-24-09"
+    doc["edition_type"] = "am"
+    assert validate.validate_edition(doc) == []
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-21"
+    doc["edition_type"] = "pm"
+    assert validate.validate_edition(doc) == []
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-00"
+    assert validate.validate_edition(doc) == []  # 不设 edition_type 也合法
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-am"
+    doc["edition_type"] = "am"
+    assert validate.validate_edition(doc) == []
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-09"
+    doc["edition_type"] = "pm"  # 09 档对应 am
+    assert any("edition_type" in e for e in validate.validate_edition(doc))
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-pm"
+    doc["edition_type"] = "am"
+    assert any("edition_type" in e for e in validate.validate_edition(doc))
+
+
+def test_bad_edition_id_formats():
+    doc = make_edition()
+    doc["id"] = "2026-11-24-25"  # 小时超界
+    assert any("小时" in e or "00-23" in e for e in validate.validate_edition(doc))
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-5"  # 单位数
+    assert validate.validate_edition(doc)
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24-noon"  # 非数字后缀
+    assert validate.validate_edition(doc)
+
+    doc = make_edition()
+    doc["id"] = "2026-11-24"  # 没有后缀
+    assert validate.validate_edition(doc)

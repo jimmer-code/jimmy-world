@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import config, edition as edition_mod, layers, news, stories, validate
 from .geo import Geo
-from .llm import LLMClient
+from .llm import LLMClient, prune_cache_dir
 
 
 def log(msg: str) -> None:
@@ -24,7 +24,22 @@ def cmd_run(args: argparse.Namespace) -> int:
     out_dir = Path(args.out)
     edition_id = args.edition or config.edition_id()
     generated = config.utc_now_iso()
-    log(f"开始：edition={edition_id} out={out_dir} model={config.MODEL}")
+    # 过期缓存自动清理（LLM/Jev/卡片/embed/layers），异常静默不阻断主流程
+    for cache_path in (
+        config.CACHE_DIR,
+        config.JEV_CACHE_DIR,
+        config.CARD_CACHE_DIR,
+        config.PIPELINE_DIR / ".cache" / "embed",
+        config.PIPELINE_DIR / ".cache" / "layers",
+    ):
+        try:
+            pruned = prune_cache_dir(cache_path, config.CACHE_TTL_DAYS)
+        except Exception:
+            pruned = 0
+        if pruned:
+            log(f"清理过期缓存 {cache_path.name}/：{pruned} 个文件")
+    target = config.resolve_llm_target()
+    log(f"开始：edition={edition_id} out={out_dir} model={target['model']}（{target['provider']}）")
 
     geo = Geo()
     prev = edition_mod.load_previous(out_dir)
@@ -104,7 +119,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         },
         data_notes=result["data_notes"],
         stats=stats,
-        model=config.MODEL,
+        model=client.model,
     )
 
     warnings: list[str] = []
