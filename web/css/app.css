@@ -739,6 +739,13 @@ input { caret-color: var(--accent); }
 .cal-n { font-size: var(--fs-xs); font-weight: 500; }
 .cal-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; color: var(--ink); }
 .cal-g li + li .cal-row { border-top: 0.5px solid var(--line-2); }
+.cal-more > ul > li .cal-row { border-top: 0.5px solid var(--line-2); }
+.cal-more > summary { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; padding: 8px 0; border-top: 0.5px solid var(--line-2); font-size: var(--fs-xs); color: var(--ink-2); cursor: pointer; list-style: none; border-radius: var(--r-xs); }
+.cal-more > summary::-webkit-details-marker { display: none; }
+.cal-more > summary:hover { background: var(--fill-2); }
+.cal-more > summary .ic { transition: transform 240ms var(--ease); }
+.cal-more[open] > summary .ic { transform: rotate(180deg); }
+.cal-more:not([open]) .cal-less-l, .cal-more[open] .cal-more-l { display: none; }
 .cal-row.is-link { border-radius: var(--r-xs); transition: background-color 160ms; }
 .cal-row.is-link:hover { background: var(--fill-2); }
 .cal-t { display: grid; line-height: 1.25; }
