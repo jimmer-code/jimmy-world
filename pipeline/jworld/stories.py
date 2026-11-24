@@ -65,9 +65,9 @@ def _imp(value, default: int = 5) -> int:
 
 
 def imp_from_importance(importance: float) -> int:
-    """0-100 慢变量重要性 → 1-10 整数（严格单调，向后兼容旧 imp 字段）。"""
+    """0-100 慢变量重要性 → 1-10 整数（四舍五入，严格单调，向后兼容旧 imp 字段）。"""
     try:
-        return max(1, min(10, int(round(float(importance) / 10))))
+        return max(1, min(10, int(float(importance) / 10 + 0.5)))
     except (TypeError, ValueError):
         return 5
 
@@ -591,8 +591,8 @@ def step_c(
         ]
         if age:
             story["_min_hours_ago"] = min(age)
-        if story["n"] <= 1:
-            cap = 50.0 if all(items[i].get("is_opinion") for i in source_ids) else 60.0
+        if story["sources_unique"] <= 1:
+            cap = 45.0 if all(items[i].get("is_opinion") for i in source_ids) else 56.0
             story["scores"]["importance"] = min(float(story["scores"].get("importance", 0)), cap)
         story["imp"] = imp_from_importance(story["scores"]["importance"])
         story["tier"] = "deep" if deep_ids is None or sid in deep_ids else "brief"
@@ -842,13 +842,18 @@ def normalize_threads(
 
 
 def _is_multi_source(story: dict) -> bool:
-    return (story.get("sources_unique") or 0) >= 2 or (story.get("n") or 0) >= 2
+    """多独立媒体报道才算多源：提供 sources_unique（正整数）时严格要求 >=2，
+    同一家媒体连发多条不算；仅旧数据缺该字段时退回归并篇数 n>=2。"""
+    sources_unique = story.get("sources_unique")
+    if _is_num(sources_unique) and sources_unique > 0:
+        return sources_unique >= 2
+    return (story.get("n") or 0) >= 2
 
 
 def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
     """今日大事：严格按 scores.importance（无则退回 imp）从高到低取 n 件。
 
-    硬约束：① 优先多源（sources_unique>=2 或 n>=2，单源仅在全版不足时补位）；
+    硬约束：① 优先多源（sources_unique>=2，缺该字段时退回 n>=2，单源仅在全版不足时补位）；
     ② 同一 thread 最多占 1 席（pinned=True 优先）。落盘顺序按 importance 单调不增。
     """
     pool = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s), s.get("id", 0)))
@@ -1231,7 +1236,7 @@ def build(
         # 剔除单源低质量非新闻（软文/八卦/琐碎地方新闻）
         if is_real < 0.35 and cluster.get("sources_n", 1) <= 1 and len(score_pool) > config.STORY_MAX:
             continue
-        importance = jev_mod.weighted_importance(dims)
+        importance = jev_mod.weighted_importance(dims, china_relevance=china_rel)
         fresh_bonus = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0)
         rank_score = (
             importance
@@ -1239,6 +1244,7 @@ def build(
             + is_real * 6.0
             + china_rel * 3.0
             + fresh_bonus * 4.0
+            - (10.0 if cluster.get("sources_n", 1) <= 1 else 0.0)
         )
         cands.append({
             "e": items[cluster["rep_idx"]].get("title", ""),
