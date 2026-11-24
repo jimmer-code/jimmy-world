@@ -80,19 +80,26 @@ def materiality_gate(materiality: float) -> float:
     return 0.72 + (materiality - 1.8) / 0.8 * 0.28
 
 
-def weighted_importance(dims: dict) -> float:
-    """4 维 1..5 → 0-100 慢变量重要性（含实质性门控），保留 1 位小数。"""
+def weighted_importance(dims: dict, china_relevance: float = 0.0) -> float:
+    """4 维 1..5 → 0-100 慢变量重要性（含实质性门控与温和涉华加成），保留 1 位小数。
+
+    market_impact 不当必考项：核心影响轴取事件影响与市场影响的较大值，仅两者
+    都高时给小幅奖励，市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在
+    1.2..4.35，按 [1.2, 4.35] 平滑拉伸到 0..100。涉华加成仅给实质事件。
+    """
     impact = float(dims.get("impact", 3.0))
     materiality = float(dims.get("materiality", 3.0))
     durability = float(dims.get("durability", 3.0))
     market = float(dims.get("market_impact", dims.get("market", 3.0)))
-    base = (
-        (impact - 1) / 4 * 0.35
-        + (durability - 1) / 4 * 0.25
-        + (market - 1) / 4 * 0.25
-        + (materiality - 1) / 4 * 0.15
-    ) * 100
-    return round(base * materiality_gate(materiality), 1)
+    eff_impact = max(
+        1.0,
+        min(5.0, max(impact, market) + 0.08 * max(0.0, min(impact, market) - 2.5)),
+    )
+    raw = 0.45 * eff_impact + 0.30 * durability + 0.25 * materiality
+    base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(materiality)
+    if china_relevance >= 0.70 and materiality >= 3.0:
+        base += 4.0 * ((china_relevance - 0.70) / 0.30)
+    return round(max(0.0, min(100.0, base)), 1)
 
 
 def _log(msg: str) -> None:
@@ -332,7 +339,7 @@ class JevClient:
 
     @staticmethod
     def _label(importance_score: float) -> str:
-        if importance_score >= 8.6:
+        if importance_score >= 9.7:  # 新量程下仅近乎全维度拉满的系统性冲击
             return "critical"
         if importance_score >= 7.0:
             return "high"
@@ -384,12 +391,13 @@ class JevClient:
                 present = [v for v in parsed.values() if v is not None]
                 fill = round(sum(present) / len(present), 2) if present else 3.0
                 dims = {dim: (parsed[dim] if parsed[dim] is not None else fill) for dim in SCORE_DIMS}
-            imp100 = weighted_importance(dims)
+            china_rel = self._prob(result.get("china_relevance"), 0.2)
+            imp100 = weighted_importance(dims, china_relevance=china_rel)
             imp_score = round(3.0 + imp100 / 100.0 * 7.0, 2)
             return index, {
                 "is_real_news": self._prob(result.get("is_real_news"), 0.5),
                 "market_moving": self._prob(result.get("market_moving"), (dims["market_impact"] - 1) / 4),
-                "china_relevance": self._prob(result.get("china_relevance"), 0.2),
+                "china_relevance": china_rel,
                 **dims,
                 "importance": self._label(imp_score),
                 "importance_score": imp_score,
@@ -418,12 +426,13 @@ class JevClient:
                     "durability": round(min(5.0, level * 0.85 + (0.4 if sources >= 3 else 0.0)), 2),
                     "market_impact": round(min(5.0, level * 0.8 + (0.6 if cluster.get("is_china_hint") else 0.0)), 2),
                 }
-                imp100 = weighted_importance(dims)
+                china_rel = 0.75 if cluster.get("is_china_hint") else 0.15
+                imp100 = weighted_importance(dims, china_relevance=china_rel)
                 imp_score = round(3.0 + imp100 / 100.0 * 7.0, 2)
                 out[i] = {
                     "is_real_news": real,
                     "market_moving": min(1.0, (dims["market_impact"] - 1) / 4),
-                    "china_relevance": 0.75 if cluster.get("is_china_hint") else 0.15,
+                    "china_relevance": china_rel,
                     **dims,
                     "importance": self._label(imp_score),
                     "importance_score": imp_score,
