@@ -439,7 +439,7 @@ document.addEventListener("click", (e) => {
     const via = st.closest("#stage") ? "stage" : "page";
     let seq = null;
     const tc = st.closest(".tcards");
-    if (tc) seq = tc.dataset.seq === "hot" ? state.ctx.hot : state.ctx.top;
+    if (tc) seq = [...new Set([...tc.querySelectorAll("[data-story]")].map((b) => Number(b.dataset.story)))];   // 跟随当前显示的榜单（含地区筛选）
     else if (st.closest("#catalog")) seq = panels.catalogIds();
     else if (st.closest(".th-chips")) seq = sortIds(threadIds(threadById(st.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
     else if (state.view.kind === "list" && st.closest(".rows")) seq = state.view.ids;
