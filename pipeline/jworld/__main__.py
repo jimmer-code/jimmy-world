@@ -47,8 +47,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         log(f"layers: {name} = {'null' if value is None else 'ok'}")
 
     client = LLMClient()
-    layer_data["quakes"] = stories.translate_quake_places(
-        client, layer_data.get("quakes") or []
+    layer_data["quakes"], layer_data["disasters"] = stories.translate_hazards(
+        client, layer_data.get("quakes") or [], layer_data.get("disasters") or []
     )
 
     try:
@@ -58,6 +58,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 3
 
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
+    edition_mod.apply_story_status(result["stories"], prev, result["prev_map"])
     edition_mod.apply_thread_history(result["threads"], prev, edition_id)
 
     stats = {
@@ -80,6 +81,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             "chokepoints": layer_data.get("chokepoints"),
             "yields": layer_data.get("yields"),
             "fx": layer_data.get("fx"),
+            "markets": layer_data.get("markets"),
         },
         data_notes=result["data_notes"],
         stats=stats,

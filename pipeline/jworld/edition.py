@@ -71,12 +71,33 @@ def apply_thread_history(threads: Sequence[dict], prev: dict | None, edition: st
         previous = prev_threads.get(thread["id"])
         history: list[dict] = []
         if previous and (prev or {}).get("id"):
-            if previous.get("note"):
-                history.append({"edition": prev["id"], "note": previous["note"]})
-            for item in previous.get("history", []):
-                if isinstance(item, dict) and item.get("edition") and item.get("note"):
+            if prev["id"] == edition:
+                source = previous.get("history", [])
+            else:
+                source = ([{"edition": prev["id"], "note": previous["note"]}] if previous.get("note") else [])
+                source += previous.get("history", [])
+            for item in source:
+                if isinstance(item, dict) and item.get("edition") and item.get("edition") != edition and item.get("note"):
                     history.append({"edition": item["edition"], "note": item["note"]})
         thread["history"] = history[: config.HISTORY_MAX]
+
+
+def apply_story_status(stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int]) -> None:
+    """标注事件相对上一版是新出现、持续中还是有实质进展。"""
+    previous = {s.get("id"): s for s in (prev or {}).get("stories", [])}
+    for story in stories:
+        old = previous.get(prev_map.get(story.get("id")))
+        if not old:
+            story["status"] = "new"
+            continue
+        title = str(story.get("title") or "")
+        brief = str(story.get("brief") or "")
+        old_text = str(old.get("title") or "") + str(old.get("brief") or "")
+        left = set(title + brief)
+        right = set(old_text)
+        similarity = len(left & right) / max(len(left | right), 1)
+        old_n = int(old.get("n") or 0)
+        story["status"] = "developing" if similarity < 0.72 or int(story.get("n") or 0) >= old_n + 2 else "ongoing"
 
 
 def build_edition(

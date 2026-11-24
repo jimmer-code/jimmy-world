@@ -54,8 +54,11 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
-def get(url: str, timeout: float = 60) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+def get(url: str, timeout: float = 60, headers: dict | None = None) -> bytes:
+    req_headers = {"User-Agent": UA}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, headers=req_headers)
     return urllib.request.urlopen(req, timeout=timeout).read()
 
 
@@ -165,6 +168,11 @@ def chokepoints(now: datetime | None = None) -> list[dict]:
             return sum((row.get(key) or 0) for row in rows_) / max(len(rows_), 1)
 
         name = port["portname"]
+        asof = _asof(rows[-1]["date"])
+        try:
+            lag_days = max(0, (now.date() - datetime.fromisoformat(asof).date()).days)
+        except ValueError:
+            lag_days = 0
         out.append(
             {
                 "name": name,
@@ -175,7 +183,8 @@ def chokepoints(now: datetime | None = None) -> list[dict]:
                 "base": round(avg(prev, "n_total"), 1),
                 "tanker": round(avg(last7, "n_tanker"), 1),
                 "container": round(avg(last7, "n_container"), 1),
-                "asof": _asof(rows[-1]["date"]),
+                "asof": asof,
+                "lag_days": lag_days,
                 "spark": [row["n_total"] for row in rows[-42:]],
             }
         )
@@ -260,12 +269,130 @@ def fx(now: datetime | None = None) -> dict:
     days = sorted(doc["rates"])
     first, last = doc["rates"][days[0]], doc["rates"][days[-1]]
     # 每 1 美元能换多少本币；本币兑美元变化 = first/last - 1（正 = 本币升值）
+    cny_rates = {}
+    for currency in ("USD", "EUR", "HKD", "GBP"):
+        if currency in last and "CNY" in last:
+            cny_rates[currency] = round(last["CNY"] / last[currency], 6)
+    if "JPY" in last and "CNY" in last:
+        cny_rates["JPY100"] = round(last["CNY"] / last["JPY"] * 100, 6)
     return {
         "from": days[0],
         "to": days[-1],
         "change": {k: round((first[k] / last[k] - 1) * 100, 2) for k in last if k in first},
         "rate": last,
+        "cny_rates": cny_rates,
     }
+
+
+def _number(value):
+    try:
+        number = float(str(value).replace(",", "").strip())
+        return number if number == number else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _pct(price, previous):
+    if price is None or previous in (None, 0):
+        return None
+    return round((price - previous) / previous * 100, 2)
+
+
+def _sina_fields(raw: bytes | str) -> dict[str, list[str]]:
+    text = raw.decode("gbk", "replace") if isinstance(raw, bytes) else str(raw)
+    out = {}
+    for symbol, fields in re.findall(r'var hq_str_([A-Za-z0-9_]+)="([^"]*)"', text):
+        out[symbol] = fields.split(",")
+    return out
+
+
+def _market_get(url: str, headers: dict) -> bytes:
+    try:
+        return get(url, headers=headers)
+    except TypeError:
+        # 兼容旧测试或调用方注入的 get(url) 函数
+        return get(url)
+
+
+def _eastmoney_rows(raw: bytes | str) -> list[dict]:
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    doc = json.loads(text)
+    diff = ((doc.get("data") or {}).get("diff") or [])
+    return list(diff.values()) if isinstance(diff, dict) else diff
+
+
+def markets(now: datetime | None = None) -> dict | None:
+    """抓取免费的全球市场晴雨表，单个来源或单个标的失败不影响其它标的。"""
+    now = now or datetime.now(timezone.utc)
+    commodities, indices = [], []
+    sina_url = "https://hq.sinajs.cn/list=hf_OIL,hf_CL,hf_GC,hf_SI,hf_NG,hf_CAD,gb_inx,gb_ixic,sh000001,b_DAX,DINIW"
+    try:
+        sina = _sina_fields(_market_get(sina_url, {"Referer": "https://finance.sina.com.cn/"}))
+    except Exception as exc:
+        _log(f"  markets: 新浪失败 {type(exc).__name__}")
+        sina = {}
+    commodity_specs = {
+        "brent": ("hf_OIL", "布伦特原油", "美元/桶"),
+        "wti": ("hf_CL", "WTI原油", "美元/桶"),
+        "gold": ("hf_GC", "黄金", "美元/盎司"),
+        "silver": ("hf_SI", "白银", "美元/盎司"),
+        "natgas": ("hf_NG", "天然气", "美元/百万英热"),
+        "copper": ("hf_CAD", "伦铜", "美元/吨"),
+    }
+    for ident, (symbol, name, unit) in commodity_specs.items():
+        fields = sina.get(symbol) or []
+        price = _number(fields[0] if len(fields) > 0 else None)
+        previous = _number(fields[7] if len(fields) > 7 else None)
+        if price is not None:
+            commodities.append({"id": ident, "name": name, "price": price, "change_pct": _pct(price, previous), "unit": unit})
+    index_specs = {
+        "spx": ("gb_inx", "标普500", "americas"), "ndx": ("gb_ixic", "纳斯达克", "americas"),
+        "sse": ("sh000001", "上证指数", "asia"), "dax": ("b_DAX", "德国DAX", "europe"),
+    }
+    for ident, (symbol, name, region) in index_specs.items():
+        fields = sina.get(symbol) or []
+        price = _number(fields[1] if symbol == "DINIW" and len(fields) > 1 else (fields[0] if fields else None))
+        previous = _number(fields[3] if symbol == "DINIW" and len(fields) > 3 else (fields[1] if len(fields) > 1 else None))
+        if price is not None:
+            indices.append({"id": ident, "name": name, "price": price, "change_pct": _pct(price, previous), "region": region})
+    dxy_fields = sina.get("DINIW") or []
+    dxy_price = _number(dxy_fields[1] if len(dxy_fields) > 1 else None)
+    dxy_prev = _number(dxy_fields[3] if len(dxy_fields) > 3 else None)
+    dxy = {"name": "美元指数", "price": dxy_price, "change_pct": _pct(dxy_price, dxy_prev)} if dxy_price is not None else None
+    try:
+        east_url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f4&secids=100.SPX,100.NDX,100.N225,100.HSI,1.000001,100.GDAXI,101.GC00Y,102.CL00Y"
+        east = {str(row.get("f12")): row for row in _eastmoney_rows(_market_get(east_url, {"Referer": "https://quote.eastmoney.com/"}))}
+    except Exception as exc:
+        _log(f"  markets: 东方财富失败 {type(exc).__name__}")
+        east = {}
+    east_specs = {
+        "SPX": ("spx", "标普500", "americas"), "NDX": ("ndx", "纳斯达克", "americas"),
+        "N225": ("n225", "日经225", "asia"), "HSI": ("hsi", "恒生指数", "asia"),
+        "000001": ("sse", "上证指数", "asia"), "GDAXI": ("dax", "德国DAX", "europe"),
+    }
+    for code, (ident, name, region) in east_specs.items():
+        row = east.get(code)
+        price = _number(row.get("f2")) if row else None
+        change = _number(row.get("f3")) if row else None
+        if price is not None:
+            indices = [x for x in indices if x["id"] != ident]
+            indices.append({"id": ident, "name": name, "price": price, "change_pct": change, "region": region})
+    for code, (ident, name, unit) in (("GC00Y", ("gold", "黄金", "美元/盎司")), ("CL00Y", ("wti", "WTI原油", "美元/桶"))):
+        row = east.get(code)
+        price = _number(row.get("f2")) if row else None
+        if price is not None:
+            commodities = [x for x in commodities if x["id"] != ident]
+            commodities.append({"id": ident, "name": name, "price": price, "change_pct": _number(row.get("f3")), "unit": unit})
+    try:
+        btc = json.loads(get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true").decode("utf-8"))
+        row = btc.get("bitcoin") or {}
+        crypto = [{"id": "btc", "name": "比特币", "price": _number(row.get("usd")), "change_pct": _number(row.get("usd_24h_change")), "unit": "美元"}] if _number(row.get("usd")) is not None else []
+    except Exception as exc:
+        _log(f"  markets: CoinGecko失败 {type(exc).__name__}")
+        crypto = []
+    if not commodities and not indices and not crypto and dxy is None:
+        return None
+    return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"), "commodities": commodities, "indices": indices, "crypto": crypto, "dxy": dxy}
 
 
 LAYERS = [
@@ -274,6 +401,7 @@ LAYERS = [
     ("chokepoints", chokepoints, "list"),
     ("yields", yields, "dict"),
     ("fx", fx, "dict"),
+    ("markets", markets, "dict"),
 ]
 
 
