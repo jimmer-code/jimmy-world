@@ -51,22 +51,92 @@ def test_session_asia_and_europe_hours():
     assert layers._exchange_session("Nowhere/Zone", utc("2026-11-25T10:00:00"), "2026-11-25") == ("close", "2026-11-25")
 
 
+def test_bj_basis_is_beijing_time():
+    # 美股盘中：抓取时刻换北京时间；美股收盘：美东 16:00 → 北京次日 05:00
+    now = utc("2026-11-24T17:06:00")
+    assert layers._bj_basis("America/New_York", "intraday", "2026-11-24", now) == "2026-11-25 01:06"
+    assert layers._bj_basis("America/New_York", "close", "2026-11-23", now) == "2026-11-24 05:00"
+    assert layers._bj_basis("Asia/Shanghai", "close", "2026-11-24", now) == "2026-11-24 15:00"
+    assert layers._bj_basis("America/New_York", None, "2026-11-24", now) is None
+    assert layers.basis_tag({"bj_time": "2026-11-25 01:06", "session": "intraday"}) == "北京时间11月25日01:06盘中"
+    # 旧版次没有 session / bj_time：按版次生成时刻推算（美东 08:28 开盘前 → 11/23 收盘）
+    rows = layers.index_rows_at({"indices": [{"id": "ndx", "name": "纳斯达克", "price": 24089.56, "change_pct": 6.51}]},
+                                utc("2026-11-24T13:28:58"))
+    assert layers.basis_tag(rows[0]) == "北京时间11月24日05:00收盘"
+
+
 def test_fact_indices_carry_date_and_session():
     markets = {"indices": [
-        {"id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "trade_date": "2026-11-24", "session": "intraday"},
-        {"id": "sh", "name": "上证指数", "price": 3912.5, "change_pct": 0.31, "trade_date": "2026-11-25", "session": "close"},
+        {"id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "trade_date": "2026-11-24", "session": "intraday",
+         "bj_time": "2026-11-25 01:06"},
+        {"id": "sh", "name": "上证指数", "price": 3912.5, "change_pct": 0.31, "trade_date": "2026-11-25", "session": "close",
+         "bj_time": "2026-11-25 15:00"},
         {"id": "old", "name": "旧数据", "price": 100.0, "change_pct": 0.1, "trade_date": "2026-11-25"},
         {"id": "none", "name": "没价格", "price": None},
     ]}
     rows = layers._fact_indices(markets)
     texts = {r["id"]: r["text"] for r in rows}
     assert "none" not in texts
-    assert texts["ndx"].endswith("（当地 11月24日盘中）") and "23603.2" in texts["ndx"]
-    assert texts["sh"].endswith("（当地 11月25日收盘）")
-    assert texts["old"].endswith("（当地 11月25日）")          # 没有 session 不武断写收盘
+    assert texts["ndx"].endswith("（北京时间11月25日01:06盘中）") and "23603.2" in texts["ndx"]
+    assert texts["sh"].endswith("（北京时间11月25日15:00收盘）")
+    assert texts["old"] == "旧数据上涨 0.1% 至 100 点"          # 没有口径就不写，不武断写收盘、不写当地日期
     # fact_view 把这些口径带进事实清单（闸门与提示词共用）
     view = validate.fact_view({"derived_facts": {"index_facts": rows}})
-    assert any("11月24日盘中" in line for line in view["lines"])
+    assert any("北京时间11月25日01:06盘中" in line for line in view["lines"])
+    assert view["indices"]["ndx"]["basis"] == "北京时间11月25日01:06盘中"
+
+
+# ---------------------------------------------------------------- 时间口径闸门（检查 9–11）
+NDX_FACTS = [{"id": "ndx", "name": "纳斯达克", "change_pct": -2.02, "basis": "北京时间11月25日01:06盘中"},
+             {"id": "dji", "name": "道琼斯", "change_pct": 0.47, "basis": "北京时间11月25日01:06盘中"}]
+
+
+def test_annotate_index_basis():
+    text, n = validate.annotate_index_basis("美股道指涨0.47%与纳指跌2.02%背离。纳斯达克指数跌2.02%。", NDX_FACTS)
+    assert n == 2
+    assert text == "美股道指（北京时间11月25日01:06盘中）涨0.47%与纳指跌2.02%背离。纳斯达克指数（北京时间11月25日01:06盘中）跌2.02%。"
+    # 已写时间、幅度对不上的不动
+    for src in ("纳指11月23日收盘涨6.51%。", "纳指涨6.51%。", "纳指盘中跌2.02%。"):
+        assert validate.annotate_index_basis(src, NDX_FACTS) == (src, 0)
+
+
+@pytest.mark.parametrize("src, check", [
+    ("黄仁勋复职效应延续，纳指涨6.51%；听证在即。", "index_basis"),
+    ("纳指大涨，科技股领涨。", "index_basis"),
+    ("复职消息令英伟达市值单日增加近1万亿美元。", "cap_basis"),
+    ("芯片股先涨后崩、新兴市场八连跌入熊；美封堵芯片漏洞。", "streak_basis"),
+    ("费半一度跌7%、新兴市场八连跌入熊。", "streak_basis"),     # 限定词在别的分句里不算
+])
+def test_basis_checks_flag(src, check):
+    view = {"indices": validate.index_view(NDX_FACTS)}
+    assert check in [c for c, _ in validate.find_violations(src, view)]
+
+
+@pytest.mark.parametrize("src", [
+    "纳指（北京时间11月24日05:00收盘）涨6.51%。",
+    "纳指跌2.02%。",
+    "英伟达市值盘中一度单日增加近1万亿美元。",
+    "新兴市场早盘终结八连跌，尾盘再度转熊。",
+    "韩股此前八连跌。",
+])
+def test_basis_checks_pass(src):
+    view = {"indices": validate.index_view(NDX_FACTS)}
+    assert not [c for c, _ in validate.find_violations(src, view) if c.endswith("_basis")]
+
+
+def test_history_notes_get_their_own_edition_basis():
+    from jworld import edition
+    old = {"id": "2026-11-24-21", "generated": "2026-11-24T13:28:58Z", "threads": [],
+           "data": {"markets": {"indices": [{"id": "ndx", "name": "纳斯达克", "price": 24089.56, "change_pct": 6.51}]}}}
+    prev = {"id": "2026-11-25-00", "generated": "2026-11-24T17:06:00Z",
+            "data": {"derived_facts": {"index_facts": NDX_FACTS}},
+            "threads": [{"id": "ai", "note": "芯片股先涨后崩、新兴市场八连跌入熊。",
+                         "history": [{"edition": "2026-11-24-21", "note": "复职效应延续，纳指涨6.51%。"}]}]}
+    threads = [{"id": "ai", "note": "新一版"}]
+    edition.apply_thread_history(threads, prev, "2026-11-25-06", "2026-11-24T22:05:00Z",
+                                 load_edition=lambda eid: old if eid == old["id"] else None)
+    # 上一版那句「八连跌入熊」过不了口径检查 → 不进往期；更早那条按它自己那一版补口径
+    assert threads[0]["history"] == [{"edition": "2026-11-24-21", "note": "复职效应延续，纳指（北京时间11月24日05:00收盘）涨6.51%。"}]
 
 
 # ---------------------------------------------------------------- 点位误带 %
@@ -106,6 +176,8 @@ const u = await import(process.argv[2]);
 console.log(JSON.stringify({
   intraday: b.mkSub({ trade_date: "2026-11-24", session: "intraday" }, "2026-11-25"),
   close: b.mkSub({ trade_date: "2026-11-24", session: "close" }, "2026-11-25"),
+  bj_intraday: b.mkSub({ trade_date: "2026-11-24", session: "intraday", bj_time: "2026-11-25 01:06" }, "2026-11-25"),
+  bj_close: b.mkSub({ trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" }, "2026-11-25"),
   legacy_other_day: b.mkSub({ trade_date: "2026-11-24" }, "2026-11-25"),
   legacy_same_day: b.mkSub({ trade_date: "2026-11-25" }, "2026-11-25"),
   no_date: b.mkSub({ session: "close" }, "2026-11-25"),
@@ -125,9 +197,21 @@ def test_frontend_session_and_history_labels():
     out = json.loads(res.stdout)
     assert out["intraday"] == "11/24 盘中"
     assert out["close"] == "11/24 收盘"
+    assert out["bj_intraday"] == "11/25 01:06 盘中"   # 有 bj_time 一律按北京时间写
+    assert out["bj_close"] == "11/25 05:00 收盘"
     assert out["legacy_other_day"] == "11/24"      # 旧数据没有 session：只写日期，不写收盘
     assert out["legacy_same_day"] == ""
     assert out["no_date"] == ""
     assert out["hist_09"] == "11/24 09:00" and out["hist_21"] == "11/24 21:00"
     assert out["hist_legacy"] == "11/20 早报"
     assert out["compact"] == "11/24 早报"            # 原有紧凑格式不变
+
+
+@pytest.mark.parametrize("src", [
+    "11月24日美股开盘，标普500指数低开0.90%，道指跌0.20%，纳指跌1.43%。",   # 日期在前一分句，整句有效
+    "上周五该指数较6月高点回落逾20%，已进入熊市。",
+    "纳指跌2%。",                                                          # 按文字小数位四舍五入算一致
+])
+def test_basis_checks_dated_or_rounded(src):
+    view = {"indices": validate.index_view(NDX_FACTS)}
+    assert not [c for c, _ in validate.find_violations(src, view) if c.endswith("_basis")]

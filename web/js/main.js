@@ -397,7 +397,7 @@ function setRegion(id, { fly = true, source = "button" } = {}) {
   if (!REGION_ZH[id]) id = "global";
   const changed = id !== state.region;
   state.region = id;
-  if (state.mode !== "news" && id !== "global") setMode("news");
+  // 地区只是视角：股市、海上咽喉等专题下点地区保持当前专题，只飞过去
   map.setRegion(id, { fly }); // fly:false 也同步地图的地区状态，避免主线等处改了 main 而地图没跟上
   panels.setRegion(id);
   renderRegions();
