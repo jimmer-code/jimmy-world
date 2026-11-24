@@ -22,6 +22,7 @@
 - 生成内容只用付费模型 `opencode-go/deepseek-v4.1-flash`（经 Magpie 网关 `http://100.75.5.101:3425/v1`），key 从环境变量 `MAGPIE_API_KEY` 读，不进仓库。这个模型会先思考，`max_tokens` 至少给 32000，否则正文为空。
 - 数据源只用免费、不用注册的；要注册的先问 Jimmy。
 - 网站不引用外部 CDN 和 Google Fonts（国内访问），所有资源放本站。
+- 唯一例外是访问统计：`index.html` 引了 ops-hub 自建 Umami 的 `https://analytics.kangupiao.cn/script.js`（站点名 `jimmy-world`，只在 world.acity.me 计数）。每天访客数看 `ops status` 面板的访问量一栏，或 `ops monitor` 打开 Umami。
 - Python 用项目自己的 `.venv`（`uv venv && uv pip install -e pipeline`）；不往系统或 Homebrew Python 装包。
 
 ## 运行
