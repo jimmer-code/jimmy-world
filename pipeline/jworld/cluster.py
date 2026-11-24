@@ -273,4 +273,4 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
             "has_zh": any(items[i].get("zh") for i in ids),
             "tightness": round(sum(sims) / len(sims), 4),
         })
-    return {"clusters": result, "gray_pairs": gray_pairs[:40], "vectors": vectors}
+    return {"clusters": result, "gray_pairs": gray_pairs[:100], "vectors": vectors}

@@ -22,6 +22,10 @@ JEV_BASE_URL = os.environ.get("JW_JEV_BASE", "https://openrouter.ai/api/alpha/de
 JEV_MODEL = os.environ.get("JW_JEV_MODEL", "typesafe/jev-1.14")
 JEV_CONCURRENCY = int(os.environ.get("JW_JEV_CONCURRENCY", "10"))
 JEV_TIMEOUT = float(os.environ.get("JW_JEV_TIMEOUT", "30"))
+JEV_MERGE_CAP = int(os.environ.get("JW_JEV_MERGE_CAP", "100"))  # 聚类灰区仲裁上限
+JEV_SCORE_POOL = int(os.environ.get("JW_JEV_SCORE_POOL", "260"))  # 送 Jev 打分的候选簇池
+JEV_DEDUP_CAP = int(os.environ.get("JW_JEV_DEDUP_CAP", "30"))  # C 步后语义去重仲裁上限
+JEV_PAIR_CAP = int(os.environ.get("JW_JEV_PAIR_CAP", "18"))  # Top 10 成对校准的最大对数
 EMBED_MODEL = os.environ.get("JW_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 
 MODEL = os.environ.get("JW_MODEL", "opencode-go/deepseek-v4.1-flash")

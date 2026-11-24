@@ -115,6 +115,7 @@ def build_edition(
     model: str,
     version: int = 1,
     edition_type: str | None = None,
+    hot: Sequence[int] | None = None,
 ) -> dict:
     clean_threads = [
         {
@@ -126,7 +127,7 @@ def build_edition(
         }
         for thread in threads
     ]
-    return {
+    doc = {
         "version": version,
         "id": edition,
         "edition_type": edition_type or ("pm" if edition.endswith("-pm") else "am"),
@@ -141,6 +142,9 @@ def build_edition(
         "data": data,
         "data_notes": data_notes,
     }
+    if hot is not None:
+        doc["hot"] = list(hot)
+    return doc
 
 
 def update_index(out_dir: str | Path, edition: dict, max_items: int = 30) -> list[dict]:
