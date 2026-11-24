@@ -677,8 +677,8 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
     # 6b. 非专有名词残留英文
     for match in _EN_TOKEN_RE.finditer(sent):
         word = match.group(0)
-        if word.lower() in _EN_ALLOW or (len(word) <= 6 and word.isupper()):
-            continue
+        if word.lower() in _EN_ALLOW or (len(word) <= 6 and word.isupper()) or word[0].isupper():
+            continue   # 契约只拦非专有名词：首字母大写的按专有名词放过（Workday、Anthropic、Netanyahu）
         out.append(("english", f"残留英文「{word}」"))
     return out
 
@@ -766,7 +766,7 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             continue
         report["found"] += len(problems)
         fixed_text = _gate_rewrite(client, text, problems, facts) if client else None
-        if fixed_text is not None and not find_violations(fixed_text, facts):
+        if fixed_text is not None and fixed_text.strip() and not find_violations(fixed_text, facts):   # 空串不算修好
             obj[field] = fixed_text
             report["fixed"] += len(problems)
             report["rewrites"] += 1
