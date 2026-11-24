@@ -116,23 +116,15 @@ export function heatScore(s) {
   const v = num(s?.scores?.heat);
   return v != null ? clamp(v, 0, 100) : (num(s?.n) ?? 0);
 }
-// 紧急 / 重要徽章：可传 story 对象或旧 imp 数字。
-// 有 scores.importance 时用严格单调阈值（与 impScore 排序同向，绝不倒挂）；无 scores 沿用 imp ≥ 9 / ≥ 8
-export function sev(sOrImp) {
-  let imp = sOrImp;
-  if (sOrImp != null && typeof sOrImp === "object") {
-    const v = num(sOrImp.scores?.importance);
-    if (v != null) {
-      if (v >= 82) return { zh: "紧急", cls: "crit" };
-      if (v >= 70) return { zh: "重要", cls: "high" };
-      return null;
-    }
-    imp = sOrImp.imp;
-  }
-  const n = Number(imp) || 5;
-  if (n >= 9) return { zh: "紧急", cls: "crit" };
-  if (n >= 8) return { zh: "重要", cls: "high" };
-  return null;
+// 紧急 / 重点徽章：新版次 severity 字段直接给语义（urgent 红「紧急」、major 中性「重点」、normal 不显示）；
+// 旧版次没有 severity 时一律按 imp ≥ 7 → 重点，绝不推断紧急（数据约定）
+export function sev(s) {
+  const v = s?.severity;
+  if (v === "urgent") return { zh: "紧急", cls: "crit" };
+  if (v === "major") return { zh: "重点", cls: "high" };
+  if (v === "normal") return null;
+  const imp = num(s?.imp) ?? (num(s?.scores?.importance) != null ? num(s.scores.importance) / 10 : null);
+  return imp != null && imp >= 7 ? { zh: "重点", cls: "high" } : null;
 }
 // 「最热关注」前 5 件：新版次 ed.hot 优先；旧版次按热度推算（无 scores 时即报道篇数），优先多人报道（n ≥ 2）的
 export function hotIds(ed) {
@@ -188,6 +180,11 @@ export function bjParts(iso) {
 }
 export const fmtClock = (iso) => { const p = bjParts(iso); return p ? `${p.hh}:${p.mm}` : ""; };
 export const fmtDay = (iso) => { const p = bjParts(iso); return p ? `${p.month}月${p.day}日` : ""; };
+// 北京时间日历日（YYYY-MM-DD）：判断行情 trade_date 是不是「当日」用
+export function bjDateStr(v) {
+  const d = v instanceof Date ? v : new Date(v);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(d);
+}
 // 只有日期的字符串（"2026-11-15"）按字面取，不做时区换算
 export function dateMD(s, sep = "/") {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? ""));
@@ -290,6 +287,38 @@ export function usdRates(fx) {
     out.push({ code, name, unit, rate: r[code], chg: Number.isFinite(c) ? (1 / (1 + c / 100) - 1) * 100 : null, daily: false });
   }
   return out.length ? out : null;
+}
+
+// 汇率卡两种视角统一成行 {label, rate, unit, chg}：
+// - cnyRows：人民币视角（默认）。fx.cny 是当日数据；旧版次退回 cnyRates / rate 推算（近一周）。
+// - pairRows：美元基准。fx.pairs 是当日国际惯例报价；旧版次退回 usdRates（1 美元换多少外币）。
+export function cnyRows(fx) {
+  if (!fx) return null;
+  if (Array.isArray(fx.cny) && fx.cny.length) {
+    const out = fx.cny.filter((x) => x && Number.isFinite(x.rate))
+      .map((x) => ({
+        label: `${x.per && x.per !== 1 ? `${fmtNum(x.per, 0)} ` : "1 "}${x.name || CUR_ZH[x.code] || x.code}`,
+        rate: x.rate, unit: "元", chg: num(x.change_pct),
+      }));
+    if (out.length) return { daily: true, rows: out };
+  }
+  const old = cnyRates(fx);
+  if (!old) return null;
+  return { daily: false, rows: old.map((x) => ({ label: x.name, rate: x.v, unit: "元", chg: x.chg })) };
+}
+export function pairRows(fx) {
+  if (!fx) return null;
+  if (Array.isArray(fx.pairs) && fx.pairs.length) {
+    const out = fx.pairs.filter((x) => x && Number.isFinite(x.rate))
+      .map((x) => ({ label: x.name || x.pair, rate: x.rate, unit: "", chg: num(x.change_pct) }));
+    if (out.length) return { daily: true, pairs: true, rows: out };
+  }
+  const usd = usdRates(fx);
+  if (!usd) return null;
+  return {
+    daily: usd[0]?.daily === true, pairs: false,
+    rows: usd.map((x) => ({ label: x.name, rate: x.rate, unit: x.unit || "", chg: x.chg })),
+  };
 }
 
 // 数字格式
@@ -423,6 +452,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
   moon: '<path d="M19.5 14.6A7.9 7.9 0 0 1 9.4 4.5a7.9 7.9 0 1 0 10.1 10.1z"/>',
   arrowDown: '<path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/>',
+  arrowUp: '<path d="M12 18.5V5M6.5 10.5 12 5l5.5 5.5"/>',
   external: '<path d="M13.5 5.5h5v5M18.5 5.5l-7.5 7.5M17.5 14v3.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V8.5A1.5 1.5 0 0 1 7 7h3.5"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
   layers: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
