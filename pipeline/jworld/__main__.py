@@ -87,7 +87,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
     edition_mod.apply_story_status(result["stories"], prev, result["prev_map"])
-    edition_mod.apply_thread_history(result["threads"], prev, edition_id)
+    edition_mod.apply_thread_history(result["threads"], prev, edition_id, generated)
 
     stats = {
         "headlines": len(items),
@@ -116,11 +116,15 @@ def cmd_run(args: argparse.Namespace) -> int:
             "markets": layer_data.get("markets"),
             "ashare": layer_data.get("ashare"),
             "calendar": layer_data.get("calendar"),
+            "derived_facts": layer_data.get("derived_facts"),
         },
         data_notes=result["data_notes"],
         stats=stats,
         model=client.model,
     )
+
+    # 语义事实闸门：确定性检查 → 局部重写 → 删句降级，计数进 stats.gate_*
+    validate.apply_fact_gate(doc, client=client)
 
     warnings: list[str] = []
     errors = validate.validate_edition(doc, geo=geo, warnings=warnings)
@@ -150,7 +154,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     summary = (
         f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/"
         f"{news_result['feeds_total']} 聚类={result.get('clusters', 0)} Jev={result.get('jev_calls', 0)} "
-        f"事件={len(result['stories'])}(深度{result.get('deep_stories', 0)}) 关联={len(result['links'])} "
+        f"事件={len(result['stories'])}(深度{result.get('deep_stories', 0)}) "
+        f"闸门={doc['stats'].get('gate_violations', 0)}/{doc['stats'].get('gate_fixed', 0)} "
+        f"关联={len(result['links'])} "
         f"主线={len(result['threads'])} 数据层={sum(1 for v in layer_data.values() if v is not None)}/{len(layer_data)} "
         f"总耗时={elapsed / 60:.1f}分钟 | {paths['latest']}"
     )

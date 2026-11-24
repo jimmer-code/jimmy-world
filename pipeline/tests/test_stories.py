@@ -305,3 +305,60 @@ def test_step_c_no_disk_cache_without_use_cache_attr(tmp_path: Path, monkeypatch
     stories.step_c(client, GEO, cands, items, groups)
     assert len(client.calls) == 2  # 每次都重新调
     assert not (tmp_path / "cards").exists()
+
+
+# ---------------------------------------------------------------- 时间线 / published_at / severity
+from datetime import datetime, timezone  # noqa: E402
+
+
+def test_item_time_label_beijing_and_stale():
+    fresh = {"time": "2026-11-24T10:30:00Z", "hours_ago": 2.0}
+    assert stories._item_time_label(fresh) == "[北京时间11-24 18:30]"
+    old = {"time": "2026-11-23T01:00:00Z", "hours_ago": 36.0}
+    assert stories._item_time_label(old) == "[旧闻·北京时间11-23 09:00]"
+    assert stories._item_time_label({"time": None}) == "[时间未知]"
+
+
+def test_item_marker_flags_stale_and_unknown():
+    assert stories._item_marker({"hours_ago": 3.5}) == "[4h前] "
+    assert stories._item_marker({"hours_ago": 30.0}) == "[旧闻] "
+    assert stories._item_marker({"time": None}) == "[时间未知] "
+    assert stories._item_marker({"hours_ago": 1.0, "is_opinion": True}) == "[1h前] [评论] "
+
+
+def test_published_at_picks_latest_real_time():
+    items = [
+        {"time": "2026-11-24T03:12:00Z"},
+        {"time": "2026-11-24T06:12:00+00:00"},
+        {"time": None},
+        {},
+    ]
+    assert stories._published_at([0, 1, 2, 3], items) == "2026-11-24T06:12:00Z"
+    assert stories._published_at([2, 3], items) is None
+
+
+def test_sources_keep_original_english_title():
+    items = [
+        {"title": "中文标题", "title_en": "Original English Title", "source": "彭博（中文）",
+         "url": "https://x/1", "zh": True},
+        {"title": "BBC headline", "source": "BBC", "url": "https://x/2", "zh": False},
+    ]
+    out = stories._sources([0, 1], items)
+    by_url = {s["url"]: s for s in out}
+    assert by_url["https://x/1"]["title"] == "Original English Title"  # 契约：原标题保留原文
+    assert by_url["https://x/1"]["name"] == "彭博"
+    assert by_url["https://x/2"]["title"] == "BBC headline"
+
+
+def test_apply_severity_mundane_high_imp_not_urgent():
+    rows = [
+        {"id": 0, "cat": "economy", "imp": 8, "title": "某市郊快速路开工修建", "brief": ""},
+        {"id": 1, "cat": "economy", "imp": 9, "title": "新款混动车续航突破一千公里", "brief": ""},
+        {"id": 2, "cat": "politics", "imp": 8, "title": "最高法院公布反垄断判例", "brief": ""},
+        {"id": 3, "cat": "science", "imp": 8, "title": "新药获批治疗罕见病", "brief": ""},
+        {"id": 4, "cat": "conflict", "imp": 9, "title": "边境城市遭大规模导弹袭击", "brief": "",
+         "scores": {"importance": 95}},
+    ]
+    stories.apply_severity(rows)
+    assert all(s["severity"] == "major" for s in rows[:4])
+    assert rows[4]["severity"] == "urgent"
