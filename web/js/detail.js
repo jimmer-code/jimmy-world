@@ -1,107 +1,104 @@
-// 事件详情：桌面在地图右侧浮层，手机是底部抽屉（可上拉、下拉关闭）。
-import { CAT, esc, sev, color, fmtClock, fmtDay } from "./util.js";
+// 事件详情与地点列表：只产出 HTML，桌面放进右侧栏，手机放进底部抽屉；点击由 main.js 统一委托处理。
+import { CAT, STATUS, esc, sev, color, catOf, usefulWhy, oneSentence } from "./util.js";
 
-export function createDetail(el, { onPick, onClose }) {
-  let open = false;
-  let lastDrag = 0;
+const KIND_ZH = { cause: "牵连", same_thread: "同一主线", market: "市场联动", response: "回应" };
 
-  el.addEventListener("click", (e) => {
-    if (e.target.closest(".d-close, .d-back")) { onClose(); return; }
-    const b = e.target.closest("[data-rel]");
-    if (b) onPick(Number(b.dataset.rel));
-  });
+export function badges(s, status, { place = true } = {}) {
+  const sv = sev(s.imp);
+  const stt = status?.get(s.id);
+  return `<div class="badges">
+    ${sv ? `<span class="b-sev ${sv.cls}">${sv.zh}</span>` : ""}
+    <span class="b-cat" style="--cc:${color(s.cat)}">${esc(CAT[catOf(s.cat)])}</span>
+    ${stt ? `<span class="b-st st-${stt}">${STATUS[stt]}</span>` : ""}
+    ${place && s.place ? `<span class="b-place">${esc(s.place)}</span>` : ""}
+  </div>`;
+}
 
-  function show(s, { links, threads, byId }) {
-    const [sv, sc] = sev(s.imp);
-    const related = (links || [])
-      .filter((l) => l.a === s.id || l.b === s.id)
-      .map((l) => ({ other: byId.get(l.a === s.id ? l.b : l.a), reason: l.reason }))
-      .filter((r) => r.other);
-    const thread = (threads || []).find((t) => t.id === s.thread);
-    const srcs = (s.sources || []).map((x) =>
-      `<a class="${x.zh ? "zh" : ""}" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${esc(x.name)}${x.zh ? " · 中文全文" : ""}</a>`).join("");
-    const firstSeen = s.first_seen ? `${fmtDay(s.first_seen)} ${fmtClock(s.first_seen)}` : "";
+export function relatedOf(s, links, byId) {
+  return (links || [])
+    .filter((l) => l.a === s.id || l.b === s.id)
+    .map((l) => ({ other: byId.get(l.a === s.id ? l.b : l.a), reason: l.reason, kind: l.kind }))
+    .filter((r) => r.other);
+}
 
-    el.innerHTML = `
-      <div class="drawer-handle" aria-hidden="true"><i></i></div>
-      <button class="d-close" type="button" aria-label="关闭详情">×</button>
-      <div class="d-scroll">
-        <button class="d-back" type="button">← 返回</button>
-        <div class="d-kicker">
-          <span class="sev" style="background:${sc}">${sv}</span>
-          <span class="cat" style="color:${color(s.cat)}">${esc(CAT[s.cat] || "")}</span>
-          <span class="place">${esc(s.place)}</span>
-        </div>
-        <h2 class="d-title">${esc(s.title)}</h2>
-        <p class="d-brief">${esc(s.brief)}</p>
-        ${s.why ? `<div class="d-why"><span class="d-label">跟我们的关系</span><span>${esc(s.why)}</span></div>` : ""}
-        ${thread ? `<div class="d-thread">主线：<b>${esc(thread.name)}</b><div>${esc(thread.note)}</div></div>` : ""}
-        ${related.length ? `<div class="d-rel"><span class="d-label">连在一起的事</span>${related.map((r) =>
-          `<button type="button" data-rel="${r.other.id}"><em>${esc(r.reason)}</em><span>${esc(r.other.title)}</span></button>`).join("")}</div>` : ""}
-        ${srcs ? `<div class="d-src"><span class="d-label">报道来源${s.n && s.n > (s.sources || []).length ? ` · 共 ${s.n} 篇` : ""}</span><div class="srcs">${srcs}</div></div>` : ""}
-        ${firstSeen ? `<div class="d-count mono">第一次出现在 ${firstSeen} 这一版</div>` : ""}
-      </div>`;
+export function renderDetail(s, ctx) {
+  const { byId, links, threads, status, pos, host, topRank } = ctx;
+  const related = relatedOf(s, links, byId);
+  const thread = (threads || []).find((t) => t.id === s.thread);
+  const why = usefulWhy(s.why);
+  const srcs = [...(s.sources || [])].filter((x) => x && (x.url || x.name))
+    .sort((a, b) => Number(!!b.zh) - Number(!!a.zh));
+  const more = Number(s.n) > srcs.length ? Number(s.n) : 0;
+  const rank = topRank?.has(s.id) ? topRank.get(s.id) + 1 : null;
 
-    el.hidden = false;
-    el.classList.remove("expanded");
-    el.style.transform = "";
-    el.querySelector(".d-scroll").scrollTop = 0;
-    open = true;
-    lockScroll();
-    bindDrag();
-  }
+  const nav = pos && pos.n > 1 ? `
+    <div class="nav-pn">
+      <button type="button" class="ib" data-act="prev" aria-label="上一件"${pos.i <= 0 ? " disabled" : ""}>‹</button>
+      <span class="mono">${pos.i + 1}/${pos.n}</span>
+      <button type="button" class="ib" data-act="next" aria-label="下一件"${pos.i >= pos.n - 1 ? " disabled" : ""}>›</button>
+    </div>` : "";
 
-  function hide() {
-    el.hidden = true;
-    el.style.transform = "";
-    el.classList.remove("expanded");
-    open = false;
-    lockScroll();
-  }
+  return `
+  <div class="v-bar">
+    ${host === "rail" ? `<button type="button" class="back" data-act="back">← 返回</button>` : "<span></span>"}
+    ${nav}
+  </div>
+  <article class="v-body detail" style="--cc:${color(s.cat)}">
+    ${badges(s, status)}
+    <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}${esc(s.title)}</h2>
+    <p class="d-brief">${esc(s.brief)}</p>
+    ${why ? `<div class="d-why"><b>影响</b><p>${esc(why)}</p></div>` : ""}
+    ${thread ? `<button type="button" class="d-thread" data-thread="${esc(thread.id)}">
+        <span class="d-k">主线</span><span class="d-tn">${esc(thread.name)}</span><span class="d-tnote">${esc(thread.note || "")}</span></button>` : ""}
+    ${related.length ? `<div class="d-sec"><h3 class="d-k">关联</h3><ul class="d-rel">${related.map((r) => `
+        <li><button type="button" data-story="${r.other.id}" style="--cc:${color(r.other.cat)}">
+          <span class="rel-why">${esc(r.reason || KIND_ZH[r.kind] || "相关")}</span>
+          <span class="rel-t">${esc(r.other.title)}</span>
+          <span class="rel-p">${esc(r.other.place || "")}</span>
+        </button></li>`).join("")}</ul></div>` : ""}
+    ${srcs.length ? `<div class="d-sec"><h3 class="d-k">报道来源${more ? `<span class="d-n">共 ${more} 篇</span>` : ""}</h3><ul class="d-src">${srcs.map((x) => `
+        <li><a href="${esc(x.url || "#")}" target="_blank" rel="noopener noreferrer" class="${x.zh ? "zh" : ""}">
+          <span class="src-m">${esc(x.name || "来源")}${x.zh ? `<i>中文</i>` : ""}</span>
+          <span class="src-t">${esc(x.title || x.name || "")}</span>
+        </a></li>`).join("")}</ul></div>` : ""}
+  </article>`;
+}
 
-  function lockScroll() {
-    const narrow = window.matchMedia("(max-width: 760px)").matches;
-    document.body.classList.toggle("no-scroll", open && narrow);
-  }
+export function storyRow(s, { status, topRank, cls = "" } = {}) {
+  const rank = topRank?.has(s.id) ? topRank.get(s.id) + 1 : null;
+  const stt = status?.get(s.id);
+  return `<li><button type="button" class="row ${cls}" data-story="${s.id}" style="--cc:${color(s.cat)}">
+    <span class="row-mark">${rank ? `<b>${rank}</b>` : "<i></i>"}</span>
+    <span class="row-main">
+      <span class="row-t">${esc(s.title)}</span>
+      <span class="row-m">${esc(CAT[catOf(s.cat)])} · ${esc(s.place || "")}${stt ? ` · <em class="st-${stt}">${STATUS[stt]}</em>` : ""}</span>
+    </span>
+  </button></li>`;
+}
 
-  function bindDrag() {
-    const handle = el.querySelector(".drawer-handle");
-    if (!handle) return;
-    let drag = null;
-    let moved = false;
+export function renderList(view, ctx) {
+  const { byId, status, topRank, host } = ctx;
+  const items = view.ids.map((id) => byId.get(id)).filter(Boolean);
+  return `
+  <div class="v-bar">
+    ${host === "rail" ? `<button type="button" class="back" data-act="back">← 返回</button>` : "<span></span>"}
+    ${view.zoom ? `<button type="button" class="chip" data-act="spread">放大散开</button>` : ""}
+  </div>
+  <div class="v-body">
+    <h2 class="l-title">${esc(view.title)}<span class="l-n">${items.length} 件</span></h2>
+    ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""}
+    <ul class="rows">${items.map((s) => storyRow(s, { status, topRank })).join("")}</ul>
+  </div>`;
+}
 
-    handle.addEventListener("pointerdown", (e) => {
-      if (window.innerWidth > 760) return;
-      drag = { y0: e.clientY, dy: 0, id: e.pointerId };
-      moved = false;
-      handle.setPointerCapture?.(e.pointerId);
-      el.classList.add("dragging");
-    });
-    handle.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      drag.dy = e.clientY - drag.y0;
-      if (Math.abs(drag.dy) > 8) moved = true;
-      if (drag.dy > 0) el.style.transform = `translateY(${drag.dy}px)`;
-    });
-    const end = () => {
-      if (!drag) return;
-      const dy = drag.dy;
-      drag = null;
-      el.classList.remove("dragging");
-      el.style.transform = "";
-      if (dy > 120 || (dy > 45 && !moved)) onClose();
-      else if (dy < -70) el.classList.toggle("expanded");
-      if (moved) lastDrag = Date.now();
-    };
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-    handle.addEventListener("click", () => {
-      if (Date.now() - lastDrag < 350) return;
-      if (window.innerWidth <= 760) el.classList.toggle("expanded");
-    });
-  }
-
-  window.addEventListener("resize", () => { if (open) lockScroll(); });
-
-  return { show, hide, get isOpen() { return open; } };
+export function topCard(s, i, { status }) {
+  const stt = status?.get(s.id);
+  return `<li><button type="button" class="tcard" data-story="${s.id}" style="--cc:${color(s.cat)}">
+    <span class="tc-n">${i + 1}</span>
+    <span class="tc-main">
+      <span class="tc-meta">${esc(CAT[catOf(s.cat)])}${s.place ? ` · ${esc(s.place)}` : ""}${stt ? ` <em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}</span>
+      <span class="tc-t">${esc(s.title)}</span>
+      <span class="tc-b">${esc(oneSentence(s.brief, 64))}</span>
+    </span>
+  </button></li>`;
 }

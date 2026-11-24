@@ -1,82 +1,89 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#08090b">
+<meta name="theme-color" content="#F4F2EC">
 <meta name="description" content="今天世界上发生了什么：一张以亚洲为中心的世界地图，五件大事，几组好懂的世界数据。">
-<title>今日世界 · 今天世界上发生了什么</title>
+<title>今日世界</title>
+<script>try{if(localStorage.getItem("jworld.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div class="app" id="app">
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="./">今日世界</a>
+    <div class="top-r">
+      <label class="ed">
+        <span class="sr-only">选择版次</span>
+        <select id="edSel" disabled><option>加载中</option></select>
+        <span class="ed-time mono" id="edTime"></span>
+      </label>
+      <div class="theme-sw" id="themeSw" role="group" aria-label="主题">
+        <button type="button" data-theme-set="light" aria-pressed="true">浅色</button>
+        <button type="button" data-theme-set="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </div>
+</header>
 
-  <header class="top">
-    <div class="brand">
-      <span class="logo">今日世界</span>
-      <span class="tagline">一张地图，五件大事</span>
-    </div>
-    <div class="edition">
-      <label class="sr-only" for="edSel">选择版次</label>
-      <select id="edSel" class="ed-sel" disabled aria-label="选择版次"><option>正在加载…</option></select>
-      <span class="ed-meta mono" id="edMeta">—</span>
-    </div>
-  </header>
-
-  <section class="lead" aria-labelledby="headline">
-    <p class="kicker mono" id="kicker">今天的世界上</p>
-    <h1 class="headline" id="headline">正在加载今天的消息…</h1>
-    <div class="lead-bar">
-      <span class="stats mono" id="stats"></span>
-      <button class="btn speak" id="speakBtn" type="button" hidden>🔊 读给我听</button>
-    </div>
+<main class="wrap">
+  <section class="lead">
+    <h1 class="headline" id="headline"><span class="sk sk-h"></span><span class="sk sk-h short"></span></h1>
+    <div class="pulse" id="pulse" aria-label="全球晴雨快报"></div>
   </section>
 
   <div class="boot-error" id="bootError" hidden>
     <p>今天的数据没加载出来。</p>
-    <p class="boot-sub">可能是网络断了，点下面再试一次。</p>
-    <button class="btn" type="button" id="retryBtn">点这里重试</button>
+    <button class="btn" type="button" id="retryBtn">再试一次</button>
   </div>
 
-  <div class="firsttip" id="firstTip" hidden>
-    <span>点地图上的圆点，看这件事是怎么回事</span>
-    <button class="firsttip-x" type="button" id="firstTipClose" aria-label="知道了，不再显示这条提示">知道了</button>
-  </div>
-
-  <section class="mapbox" id="mapbox" aria-label="世界地图">
-    <div class="maphead">
-      <div class="regions" id="regions" role="group" aria-label="地区快捷"></div>
-      <span class="hint mono">拖动 / 滚轮缩放</span>
-    </div>
-    <div class="map" id="map">
-      <div class="float layers" id="layers">
-        <button class="ly-btn" type="button" id="lyToggle" aria-expanded="false" aria-controls="lyItems">图层 <span class="ly-caret">▾</span></button>
-        <div class="ly-items" id="lyItems"></div>
+  <section class="stage" id="stage" aria-label="世界地图">
+    <div class="mapcol">
+      <div class="map" id="map">
+        <div class="modes" id="modes" role="tablist" aria-label="地图专题"></div>
+        <div class="map-cap" id="mapCap" hidden></div>
+        <div class="zoombox">
+          <button type="button" data-zoom="in" aria-label="放大">+</button>
+          <button type="button" data-zoom="out" aria-label="缩小">−</button>
+          <button type="button" data-zoom="reset" aria-label="回到全球">⌂</button>
+        </div>
+        <div class="map-legend" id="mapLegend"></div>
+        <div class="yield-cards" id="yieldCards" hidden></div>
+        <div class="maptip" id="maptip" hidden></div>
+        <div class="map-skeleton" id="mapSkeleton"></div>
       </div>
-      <div class="float zoombox">
-        <button type="button" id="zoomIn" aria-label="放大">+</button>
-        <button type="button" id="zoomOut" aria-label="缩小">−</button>
-        <button type="button" id="zoomReset" aria-label="回到全球">⌂</button>
-      </div>
-      <div class="tip" id="tip" hidden></div>
-      <div class="detail" id="detail" role="dialog" aria-label="事件详情" hidden></div>
-      <div class="map-skeleton" id="mapSkeleton"><span class="mono">地图准备中…</span></div>
+      <nav class="regions" id="regions" aria-label="地区"></nav>
     </div>
-    <div class="legendbar" id="legend" aria-label="图例"></div>
+    <aside class="rail" id="rail" aria-label="今日要闻"></aside>
   </section>
 
-  <section class="top5" id="top5" aria-label="今日五件大事"></section>
+  <section class="sec" id="sec-threads" hidden>
+    <h2 class="sec-h">主线脉络</h2>
+    <div class="threads" id="threads"></div>
+  </section>
 
-  <section class="panels" id="panels" aria-label="要闻与数据"></section>
+  <section class="sec" id="sec-baro" hidden>
+    <h2 class="sec-h">全球晴雨表</h2>
+    <div class="baro" id="baro"></div>
+  </section>
 
-  <footer class="foot">
-    <p class="foot-src" id="footSrc">数据：公开新闻 RSS · 美国地质调查局地震 · IMF PortWatch 航运 · 美国财政部 / 德国联邦银行 / 日本财务省国债 · 欧洲央行汇率</p>
-    <p class="foot-meta mono" id="footMeta"></p>
-  </footer>
+  <section class="sec" id="sec-all" hidden>
+    <h2 class="sec-h">全部要闻</h2>
+    <div id="catalog"></div>
+  </section>
+</main>
+
+<footer class="foot"><p id="foot">公开新闻报道 · 美国地质调查局 · GDACS · IMF PortWatch · 美国财政部 / 德国央行 / 日本财务省 · 欧洲央行</p></footer>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="详情" hidden>
+  <div class="sheet-handle" aria-hidden="true"><i></i></div>
+  <button class="sheet-x" type="button" aria-label="关闭">×</button>
+  <div class="sheet-body" id="sheetBody"></div>
 </div>
 
-<noscript><p class="noscript">这个页面需要 JavaScript 才能显示地图和新闻，请在浏览器里打开 JavaScript。</p></noscript>
-
+<noscript><p class="noscript">这个页面需要打开 JavaScript 才能显示地图和新闻。</p></noscript>
 <script src="vendor/d3.min.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>

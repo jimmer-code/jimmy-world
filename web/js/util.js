@@ -1,29 +1,42 @@
-// 小工具：类别、颜色、严重程度、时间格式、URL 状态。
+// 小工具：类别、地区、中文字典、格式化、派生字段（兼容新旧版次）、URL 状态。
 
 export const CAT = {
   conflict: "冲突",
-  politics: "政治外交",
+  politics: "政治",
   economy: "经济",
   tech: "科技",
   disaster: "灾害",
   society: "社会",
-  science: "科学健康",
+  science: "科学",
 };
 export const CAT_KEYS = Object.keys(CAT);
+export const catOf = (c) => (CAT[c] ? c : "politics");
+export const color = (cat) => `var(--c-${catOf(cat)})`;
 
 export const REGIONS = [
   { id: "global", zh: "全球" },
   { id: "asia", zh: "亚洲" },
-  { id: "europe", zh: "欧洲" },
   { id: "mideast", zh: "中东" },
+  { id: "europe", zh: "欧洲" },
   { id: "africa", zh: "非洲" },
   { id: "americas", zh: "美洲" },
   { id: "oceania", zh: "大洋洲" },
 ];
 export const REGION_ZH = Object.fromEntries(REGIONS.map((r) => [r.id, r.zh]));
+// 地区视野：[西经度, 南纬度, 东经度, 北纬度]
+export const REGION_BOX = {
+  asia: [60, -10, 150, 55],
+  mideast: [25, 10, 65, 42],
+  europe: [-12, 35, 45, 66],
+  africa: [-20, -36, 52, 37],
+  americas: [-130, -50, -32, 60],
+  oceania: [110, -48, 180, 0],
+};
+
+export const STATUS = { new: "新", developing: "进展", ongoing: "续" };
 
 export const CUR_ZH = {
-  CNY: "人民币", JPY: "日元", EUR: "欧元", GBP: "英镑", KRW: "韩元", INR: "印度卢比",
+  USD: "美元", CNY: "人民币", JPY: "日元", EUR: "欧元", GBP: "英镑", KRW: "韩元", INR: "印度卢比",
   AUD: "澳元", CAD: "加元", CHF: "瑞士法郎", BRL: "巴西雷亚尔", MXN: "墨西哥比索",
   ZAR: "南非兰特", TRY: "土耳其里拉", IDR: "印尼盾", THB: "泰铢", MYR: "林吉特",
   PHP: "菲律宾比索", SGD: "新加坡元", NZD: "新西兰元", NOK: "挪威克朗", SEK: "瑞典克朗",
@@ -32,13 +45,12 @@ export const CUR_ZH = {
 };
 
 const EURO_ISO = "AUT BEL HRV CYP EST FIN FRA DEU GRC IRL ITA LVA LTU LUX MLT NLD PRT SVK SVN ESP".split(" ");
-// 货币 → 使用它的国家（用来给地图上的国家按汇率涨跌着色）
 const CUR_ISO = {
   CNY: ["CHN"], JPY: ["JPN"], GBP: ["GBR"], KRW: ["KOR"], INR: ["IND"], AUD: ["AUS"],
   CAD: ["CAN"], CHF: ["CHE"], BRL: ["BRA"], MXN: ["MEX"], ZAR: ["ZAF"], TRY: ["TUR"],
   IDR: ["IDN"], THB: ["THA"], MYR: ["MYS"], PHP: ["PHL"], NZD: ["NZL"], NOK: ["NOR"],
   SEK: ["SWE"], DKK: ["DNK"], PLN: ["POL"], CZK: ["CZE"], HUF: ["HUN"], RON: ["ROU"],
-  BGN: ["BGR"], ISK: ["ISL"], ILS: ["ISR"], EUR: EURO_ISO,
+  BGN: ["BGR"], ISK: ["ISL"], ILS: ["ISR"], HKD: ["HKG"], SGD: ["SGP"], EUR: EURO_ISO,
 };
 export const ISO_CUR = {};
 for (const [cur, isos] of Object.entries(CUR_ISO)) for (const iso of isos) ISO_CUR[iso] = cur;
@@ -55,23 +67,62 @@ export const CP_ZH = {
   "Balabac Strait": "巴拉巴克海峡", "Bering Strait": "白令海峡", "Mindoro Strait": "民都洛海峡",
   "Kerch Strait": "刻赤海峡",
 };
+// 默认就要列出的核心海峡（其余有明显异动才列）
+export const CP_CORE = new Set([
+  "Strait of Hormuz", "Suez Canal", "Bab el-Mandeb Strait", "Malacca Strait", "Panama Canal",
+  "Taiwan Strait", "Bosporus Strait", "Cape of Good Hope", "Gibraltar Strait",
+]);
+export const cpName = (c) => c.name_zh || CP_ZH[c.name] || "某海峡";
+export const cpShort = (c) => cpName(c).replace(/(海峡|运河|水道)$/, "");
+export const cpPct = (c) => (c.base > 0 && c.week != null ? ((c.week - c.base) / c.base) * 100 : null);
 
-export const DISASTER_ZH = { TC: "热带气旋", FL: "洪水", WF: "野火", VO: "火山", DR: "干旱" };
+export const DISASTER_ZH = { TC: "热带气旋", FL: "洪水", WF: "山火", VO: "火山", DR: "干旱", EQ: "地震", TS: "海啸" };
+export const LEVEL_ZH = { Red: "红色预警", Orange: "橙色预警", Green: "一般" };
+export const levelRank = (lv) => ({ Red: 3, Orange: 2, Green: 1 }[lv] || 0);
+
+// 常见英文国名 / 海区 → 中文（灾害、地震地点没有中文时兜底）
+const EN_ZH = {
+  "China": "中国", "Japan": "日本", "Indonesia": "印度尼西亚", "Philippines": "菲律宾", "Thailand": "泰国",
+  "Vietnam": "越南", "Viet Nam": "越南", "Malaysia": "马来西亚", "Myanmar": "缅甸", "India": "印度",
+  "Pakistan": "巴基斯坦", "Bangladesh": "孟加拉国", "Nepal": "尼泊尔", "Afghanistan": "阿富汗", "Iran": "伊朗",
+  "Iraq": "伊拉克", "Turkey": "土耳其", "Türkiye": "土耳其", "Greece": "希腊", "Italy": "意大利",
+  "Spain": "西班牙", "Portugal": "葡萄牙", "France": "法国", "Ireland": "爱尔兰", "United Kingdom": "英国",
+  "Germany": "德国", "Russia": "俄罗斯", "Ukraine": "乌克兰", "United States": "美国", "USA": "美国",
+  "Mexico": "墨西哥", "Canada": "加拿大", "Chile": "智利", "Peru": "秘鲁", "Ecuador": "厄瓜多尔",
+  "Colombia": "哥伦比亚", "Argentina": "阿根廷", "Brazil": "巴西", "Bolivia": "玻利维亚", "Guatemala": "危地马拉",
+  "Honduras": "洪都拉斯", "Nicaragua": "尼加拉瓜", "Haiti": "海地", "Cuba": "古巴", "Australia": "澳大利亚",
+  "New Zealand": "新西兰", "Papua New Guinea": "巴布亚新几内亚", "Solomon Islands": "所罗门群岛",
+  "Vanuatu": "瓦努阿图", "Fiji": "斐济", "Fiji Islands": "斐济群岛", "Tonga": "汤加", "Samoa": "萨摩亚",
+  "Cook Islands": "库克群岛", "Palau": "帕劳", "Timor Leste": "东帝汶", "Timor-Leste": "东帝汶",
+  "Taiwan": "台湾", "South Korea": "韩国", "North Korea": "朝鲜", "Mongolia": "蒙古", "Kazakhstan": "哈萨克斯坦",
+  "Egypt": "埃及", "Libya": "利比亚", "Sudan": "苏丹", "Ethiopia": "埃塞俄比亚", "Somalia": "索马里",
+  "Kenya": "肯尼亚", "Nigeria": "尼日利亚", "Congo": "刚果", "South Africa": "南非", "Mozambique": "莫桑比克",
+  "Madagascar": "马达加斯加", "Algeria": "阿尔及利亚", "Morocco": "摩洛哥", "Iceland": "冰岛", "Alaska": "阿拉斯加",
+  "Hawaii": "夏威夷", "South Sandwich Islands": "南桑威奇群岛", "Macquarie Island": "麦夸里岛",
+  "Kermadec Islands": "克马德克群岛", "Mid-Atlantic Ridge": "大西洋中脊", "Kuril Islands": "千岛群岛",
+  "Aleutian Islands": "阿留申群岛", "Mariana Islands": "马里亚纳群岛", "Banda Sea": "班达海",
+  "Molucca Sea": "马鲁古海", "Caribbean Sea": "加勒比海", "East Pacific Rise": "东太平洋海隆",
+};
+export function enToZh(name) {
+  const t = String(name ?? "").trim();
+  if (!t) return "";
+  if (EN_ZH[t]) return EN_ZH[t];
+  const m = /^(?:the\s+)?(?:(north|south|east|west|central|southern|northern|eastern|western)[a-z]*\s+(?:of\s+)?)?(?:the\s+)?(.+?)(?:\s+region)?$/i.exec(t);
+  if (m && EN_ZH[m[2]]) return EN_ZH[m[2]];
+  return "";
+}
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
-export const color = (cat) => `var(--c-${CAT[cat] ? cat : "politics"})`;
-
 export function sev(imp) {
   const n = Number(imp) || 5;
-  if (n >= 9) return ["紧急", "var(--crit)"];
-  if (n >= 8) return ["重要", "var(--high)"];
-  return ["关注", "var(--elev)"];
+  if (n >= 9) return { zh: "紧急", cls: "crit" };
+  if (n >= 8) return { zh: "重要", cls: "high" };
+  return null;
 }
 
-// 取简介里的第一句，太长就截断（五件大事卡片用）
-export function oneSentence(text, max = 56) {
+export function oneSentence(text, max = 60) {
   const t = String(text ?? "").trim();
   if (!t) return "";
   const m = t.match(/^[\s\S]*?[。！？!?]/);
@@ -80,8 +131,30 @@ export function oneSentence(text, max = 56) {
   return s;
 }
 
+// why 为空或是一句空话就不显示
+const BOILER = /^(暂无|无|没有直接关系|与我们(关系|无关)|对世界(有|的)影响|值得关注|有待观察|影响有限)[。.]?$/;
+export const usefulWhy = (w) => {
+  const t = String(w ?? "").trim();
+  return t.length >= 10 && !BOILER.test(t) ? t : "";
+};
+
+// 演进态：新字段 status 优先；旧版次按 first_seen 推算（整版都是「新」时不标，免得满屏一样）
+export function statusMap(ed) {
+  const stories = ed.stories || [];
+  const gen = Date.parse(ed.generated);
+  const out = new Map();
+  let anyExplicit = false;
+  for (const s of stories) {
+    if (STATUS[s.status]) { out.set(s.id, s.status); anyExplicit = true; continue; }
+    const fs = Date.parse(s.first_seen);
+    if (Number.isFinite(fs) && Number.isFinite(gen)) out.set(s.id, gen - fs > 6 * 3600e3 ? "ongoing" : "new");
+  }
+  if (!anyExplicit && stories.length && [...out.values()].every((v) => v === "new")) out.clear();
+  return out;
+}
+
 const BJ = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 export function bjParts(iso) {
@@ -90,20 +163,125 @@ export function bjParts(iso) {
   const p = Object.fromEntries(BJ.formatToParts(d).map((x) => [x.type, x.value]));
   return { month: Number(p.month), day: Number(p.day), hh: p.hour, mm: p.minute };
 }
-export const fmtClock = (iso) => {
-  const p = bjParts(iso);
-  return p ? `${p.hh}:${p.mm}` : "";
-};
-export const fmtDay = (iso) => {
-  const p = bjParts(iso);
-  return p ? `${p.month}月${p.day}日` : "";
-};
+export const fmtClock = (iso) => { const p = bjParts(iso); return p ? `${p.hh}:${p.mm}` : ""; };
+export const fmtDay = (iso) => { const p = bjParts(iso); return p ? `${p.month}月${p.day}日` : ""; };
+// 只有日期的字符串（"2026-11-15"）按字面取，不做时区换算
+export function dateMD(s, sep = "/") {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? ""));
+  if (!m) return "";
+  return sep === "zh" ? `${Number(m[2])}月${Number(m[3])}日` : `${Number(m[2])}${sep}${Number(m[3])}`;
+}
 
-// "2026-11-24-am" → "11月24日 早报"
 export function editionLabel(id) {
   const m = /^(\d{4})-(\d{2})-(\d{2})-(am|pm)$/.exec(String(id ?? ""));
   if (!m) return String(id ?? "");
   return `${Number(m[2])}月${Number(m[3])}日 ${m[4] === "am" ? "早报" : "晚报"}`;
+}
+
+export function lagDays(cp, generated) {
+  if (Number.isInteger(cp?.lag_days)) return cp.lag_days;
+  const a = Date.parse(String(cp?.asof ?? "").slice(0, 10) + "T00:00:00Z");
+  const g = Date.parse(generated) + 8 * 3600e3; // 按北京日期算
+  if (!Number.isFinite(a) || !Number.isFinite(g)) return null;
+  return Math.max(0, Math.floor((g - a) / 86400e3));
+}
+
+// 人民币参考价：新字段 cny_rates 优先；否则用「每美元多少外币」的 rate 推算
+export const CNY_CURS = ["USD", "EUR", "JPY100", "HKD", "GBP"];
+export function cnyRates(fx) {
+  if (!fx) return null;
+  const given = fx.cny_rates && typeof fx.cny_rates === "object" ? fx.cny_rates : null;
+  const r = fx.rate || {};
+  const ch = fx.change || {};
+  const out = [];
+  for (const k of CNY_CURS) {
+    const cur = k === "JPY100" ? "JPY" : k;
+    let v = given && Number.isFinite(given[k]) ? given[k] : null;
+    if (v == null && Number.isFinite(r.CNY)) {
+      const per = cur === "USD" ? 1 : r[cur];
+      if (Number.isFinite(per) && per > 0) v = (r.CNY / per) * (k === "JPY100" ? 100 : 1);
+    }
+    if (v == null) continue;
+    // 一周变化：外币兑人民币 ≈ (1+外币兑美元)/(1+人民币兑美元) − 1
+    let chg = null;
+    const cc = ch.CNY;
+    const cx = cur === "USD" ? 0 : ch[cur];
+    if (Number.isFinite(cc) && Number.isFinite(cx)) chg = ((1 + cx / 100) / (1 + cc / 100) - 1) * 100;
+    out.push({ k, cur, name: k === "JPY100" ? "100日元" : CUR_ZH[cur], v, chg });
+  }
+  return out.length ? out : null;
+}
+
+// 数字格式
+export function fmtNum(v, d) {
+  if (!Number.isFinite(v)) return "—";
+  const dd = d ?? (Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2);
+  return v.toLocaleString("zh-CN", { minimumFractionDigits: dd, maximumFractionDigits: dd });
+}
+// 涨跌：红涨绿跌（国内习惯），配 ▲▼
+export function chg(v, d = 2, unit = "%") {
+  if (!Number.isFinite(v)) return `<span class="chg flat">—</span>`;
+  const cls = v > 0.005 ? "up" : v < -0.005 ? "down" : "flat";
+  const ar = cls === "up" ? "▲" : cls === "down" ? "▼" : "";
+  return `<span class="chg ${cls}">${ar}${Math.abs(v).toFixed(d)}${unit}</span>`;
+}
+export const chgCls = (v) => (v > 0.005 ? "up" : v < -0.005 ? "down" : "flat");
+
+export function sparkPath(vals, w, h, pad = 2) {
+  const vs = (vals || []).filter(Number.isFinite);
+  if (vs.length < 2) return "";
+  const lo = Math.min(...vs);
+  const hi = Math.max(...vs);
+  const X = (i) => pad + (i / (vs.length - 1)) * (w - pad * 2);
+  const Y = (v) => h - pad - ((v - lo) / (hi - lo || 1)) * (h - pad * 2);
+  return vs.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+}
+
+// 国家查询：坐标 → 中文国名（灾害 / 地震的地点兜底）
+export function makeGeo(countries) {
+  const feats = (countries?.features || []).filter((f) => f.properties?.zh);
+  const cents = feats.map((f) => ({ zh: f.properties.zh, c: d3.geoCentroid(f), f }));
+  const byIso = new Map(feats.map((f) => [f.properties.iso, f.properties]));
+  return {
+    byIso,
+    at(lng, lat) {
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+      const hit = feats.find((f) => d3.geoContains(f, [lng, lat]));
+      if (hit) return { zh: hit.properties.zh, sea: false };
+      let best = null;
+      let bd = Infinity;
+      for (const x of cents) {
+        const dd = d3.geoDistance(x.c, [lng, lat]);
+        if (dd < bd) { bd = dd; best = x; }
+      }
+      return best && bd * 6371 < 1600 ? { zh: best.zh, sea: true } : null;
+    },
+  };
+}
+export function coordZh(lng, lat) {
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return "某地";
+  return `${lat >= 0 ? "北纬" : "南纬"}${Math.abs(lat).toFixed(0)}° ${lng >= 0 ? "东经" : "西经"}${Math.abs(lng).toFixed(0)}°`;
+}
+export function quakePlace(q, geo) {
+  if (q.place_zh) return q.place_zh;
+  const tail = String(q.place || "").split(",").pop().trim();
+  const hit = geo?.at(q.lng, q.lat);
+  if (hit && !hit.sea) return hit.zh;
+  const zh = enToZh(tail);
+  if (zh) return /海|洋|脊|隆/.test(zh) ? zh : `${zh}附近${hit?.sea || /of|region/i.test(q.place) ? "海域" : ""}`;
+  if (hit) return `${hit.zh}附近海域`;
+  return coordZh(q.lng, q.lat);
+}
+export function disasterZh(d, geo) {
+  const country = d.country_zh || enToZh(d.country) || geo?.at(d.lng, d.lat)?.zh || "";
+  const type = DISASTER_ZH[d.type] || "灾害";
+  return {
+    name: d.name_zh || `${country}${type}`,
+    country,
+    type,
+    level: d.level_zh || LEVEL_ZH[d.level] || "",
+    rank: levelRank(d.level),
+  };
 }
 
 export function parseHash() {
@@ -113,28 +291,23 @@ export function parseHash() {
   if (p.get("e")) out.e = p.get("e");
   return out;
 }
-
 let hashTimer = 0;
 export function writeHash(params) {
   const p = new URLSearchParams();
   if (params.e) p.set("e", params.e);
   if (params.s != null && Number.isFinite(Number(params.s))) p.set("s", String(params.s));
   const next = p.toString() ? `#${p}` : location.pathname + location.search;
-  if (location.hash.replace(/^#/, "") === p.toString() && p.toString()) return;
   clearTimeout(hashTimer);
   hashTimer = setTimeout(() => history.replaceState(null, "", next), 60);
 }
 
 export const debounce = (fn, ms = 120) => {
   let t = 0;
-  return (...args) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...args), ms);
-  };
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 };
-
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-export const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const isDesktop = () => matchMedia("(min-width: 960px)").matches;
 
 export async function getJSON(url) {
   const res = await fetch(url, { cache: "no-store" });
