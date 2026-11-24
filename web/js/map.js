@@ -1,6 +1,6 @@
 // 世界地图：米勒投影（以 105°E 为中心，可左右无缝循环拖动）、屏幕空间聚合、标签防碰撞、按需连线、专题模式。
 import {
-  color, esc, clamp, isDesktop, reducedMotion, REGION_BOX, ISO_CUR, CUR_ZH,
+  color, solid, onSolid, esc, clamp, isDesktop, reducedMotion, REGION_BOX, ISO_CUR, CUR_ZH,
   cpShort, cpName, cpPct, CP_CORE, chg, chgCls, quakePlace, disasterZh, makeGeo, fmtNum, dateMD,
 } from "./util.js";
 
@@ -89,7 +89,7 @@ export function createMap({ el, on }) {
   function setView(t, dur = 750) {
     const target = constrain(t);
     if (!dur || reducedMotion()) svg.interrupt().call(zoom.transform, target);
-    else svg.interrupt().transition().duration(dur).ease(d3.easeCubicInOut).call(zoom.transform, target);
+    else svg.interrupt().transition().duration(dur).ease(d3.easeCubicOut).call(zoom.transform, target);
   }
   // 让视野中心移到 base 坐标 (bx, by)，选离当前最近的那份循环副本
   function centerOn(bx, by, k, dur) {
@@ -148,7 +148,7 @@ export function createMap({ el, on }) {
       .style("fill", "var(--shore)").style("stroke", "var(--shore)").style("stroke-width", "5px").style("stroke-linejoin", "round");
     countryPaths = gBase.append("g").attr("class", "countries").selectAll("path").data(feats).join("path")
       .attr("d", path).attr("vector-effect", "non-scaling-stroke")
-      .style("stroke-width", "0.7px").style("stroke-linejoin", "round");
+      .style("stroke-width", "0.5px").style("stroke-linejoin", "round");
   }
 
   function restyle() {
@@ -167,8 +167,10 @@ export function createMap({ el, on }) {
         const cur = ISO_CUR[iso];
         const v = cur && fx[cur];
         if (Number.isFinite(v) && Math.abs(v) >= 0.05) {
-          const pct = Math.round(clamp(Math.abs(v) / 3, 0.12, 1) * 72);
-          fill = `color-mix(in srgb, var(--${v > 0 ? "up" : "down"}) ${pct}%, var(--land))`;
+          // 按幅度分 4 档，直接取 Radix 第 4/6/8/9 阶（不做混色）
+          const a = Math.abs(v);
+          const step = a >= 2 ? 4 : a >= 1 ? 3 : a >= 0.4 ? 2 : 1;
+          fill = `var(--${v > 0 ? "up" : "down"}-${step})`;
         }
       }
       this.style.fill = fill;
@@ -227,9 +229,8 @@ export function createMap({ el, on }) {
           const pin = node.append("g").attr("class", "pin").attr("data-id", s.id).attr("transform", `translate(${dx},0)`)
             .classed("hot", Number(s.imp) >= 9 && !c.dim);
           pin.append("circle").attr("class", "hit").attr("r", pr + 5);
-          if (Number(s.imp) >= 9 && !c.dim && !reducedMotion()) pin.append("circle").attr("class", "pulse").attr("r", pr).style("stroke", color(s.cat));
-          pin.append("circle").attr("class", "pin-c").attr("r", pr).style("fill", color(s.cat));
-          pin.append("text").attr("class", "pin-n").attr("dy", "0.36em").text(topRank.get(s.id) + 1);
+          pin.append("circle").attr("class", "pin-c").attr("r", pr).style("fill", solid(s.cat));
+          pin.append("text").attr("class", "pin-n").attr("dy", "0.36em").style("fill", onSolid(s.cat)).text(topRank.get(s.id) + 1);
           obstacles.push({ x: c.x + dx - pr, y: c.y - pr, w: pr * 2, h: pr * 2 });
           pinPos.set(s.id, [c.x + dx, c.y]);
         });
@@ -239,7 +240,7 @@ export function createMap({ el, on }) {
           const b = node.append("g").attr("class", "more").attr("data-cluster", "1").attr("transform", `translate(${bx},${-pr * 0.8})`);
           b.append("circle").attr("class", "hit").attr("r", 13);
           const t = `+${rest}`;
-          const w = Math.max(20, textW(t, 11) + 10);
+          const w = Math.max(20, textW(t, 12) + 10);
           b.append("rect").attr("x", -w / 2).attr("y", -9).attr("width", w).attr("height", 18).attr("rx", 9);
           b.append("text").attr("dy", "0.35em").text(t);
         }
@@ -312,7 +313,7 @@ export function createMap({ el, on }) {
       .each(function (d) {
         const g = d3.select(this);
         g.select("rect").attr("width", d.w).attr("height", d.h).attr("rx", 6);
-        g.select("text").attr("x", 7).attr("y", d.h / 2).attr("dy", "0.35em").style("font-size", `${d.fs}px`).html(d.html || esc(d.text));
+        g.select("text").attr("x", 7).attr("y", d.h / 2).attr("dy", "0.35em").html(d.html || esc(d.text));
       });
   }
 
@@ -350,9 +351,8 @@ export function createMap({ el, on }) {
       }
     }
     gArcs.selectAll("path").data(arcs, (d) => d.key).join(
-      (enter) => enter.append("path").attr("class", "arc draw"),
-      (update) => update.classed("draw", false),
-    ).attr("d", (d) => d.d).style("stroke", (d) => color(d.cat)).style("stroke-width", desk ? 2.2 : 2);
+      (enter) => enter.append("path").attr("class", "arc"),
+    ).attr("d", (d) => d.d).style("stroke", (d) => color(d.cat)).style("stroke-width", desk ? 2 : 1.8);
     gArcs.selectAll("circle").data(arcs, (d) => d.key).join("circle").attr("class", "arc-end")
       .attr("cx", (d) => d.end[0]).attr("cy", (d) => d.end[1]).attr("r", 4).style("stroke", (d) => color(d.cat));
     const ge = gEdge.selectAll("g.edge").data(edges, (d) => d.key).join((enter) => {
@@ -451,8 +451,8 @@ export function createMap({ el, on }) {
       const top = topRank.has(s.id);
       const r = top ? pinR() + 2 : 8;
       g.select(".mk-ring").attr("r", r + 7).style("stroke", color(s.cat));
-      g.select(".mk-c").attr("r", r).style("fill", color(s.cat));
-      g.select(".mk-n").text(top ? topRank.get(s.id) + 1 : "");
+      g.select(".mk-c").attr("r", r).style("fill", top ? solid(s.cat) : color(s.cat));
+      g.select(".mk-n").style("fill", onSolid(s.cat)).text(top ? topRank.get(s.id) + 1 : "");
     });
     gNews.selectAll("g.cl").classed("partner", (c) => c.members.some((s) => partners.has(s.id) && s.id !== st.sel));
 
@@ -461,10 +461,11 @@ export function createMap({ el, on }) {
     const { items: modeItems, obstacles: modeObs } = drawMode();
 
     // 标签：选中/悬停必显示；全局只放最重要的 6–8 条（手机端只显示选中的）
-    const fs = 13;
+    // 字号与 CSS 一致：普通标签 --fs-sm 12px，选中/悬停 --fs-md 15px
+    const fs = 12;
     const forced = marks.map((s) => ({
       key: `s-${s.id}`, id: s.id, x: posOf(s)[0], y: posOf(s)[1], r: (topRank.has(s.id) ? pinR() + 2 : 8) + 4,
-      fs: s.id === st.sel ? 14 : 13, text: clip(s.title, 18), cls: s.id === st.sel ? "sel" : "hov", forced: true,
+      fs: 15, text: clip(s.title, 18), cls: s.id === st.sel ? "sel" : "hov", forced: true,
     }));
     let items = [];
     if (news) {
@@ -548,32 +549,38 @@ export function createMap({ el, on }) {
     const p = screen(cp.lng, cp.lat);
     const pct = cpPct(cp);
     const sp = cp.spark || [];
+    const kv = [
+      ["常态", Number.isFinite(cp.base) ? `${fmtNum(cp.base, 1)} 艘/天` : null],
+      ["油轮", cp.tanker != null ? `${fmtNum(cp.tanker, 1)} 艘/天` : null],
+      ["集装箱船", cp.container != null ? `${fmtNum(cp.container, 1)} 艘/天` : null],
+    ].filter(([, v]) => v);
     showTip(`<div class="tip-h">${esc(cpName(cp))}</div>
-      <div class="tip-big">${fmtNum(cp.week, 1)}<small> 艘/天</small> ${chg(pct, 0)}</div>
-      <div class="tip-sub">平常 ${fmtNum(cp.base, 1)} 艘/天${cp.tanker != null ? ` · 油轮 ${fmtNum(cp.tanker, 1)}` : ""}${cp.container != null ? ` · 集装箱 ${fmtNum(cp.container, 1)}` : ""}</div>
-      ${sp.length > 1 ? `<svg class="tip-spark" viewBox="0 0 200 36" preserveAspectRatio="none"><path d="${sparkD(sp)}"/></svg>` : ""}
-      <div class="tip-sub mono">${dateMD(cp.asof)} 数据</div>`, p[0], p[1]);
+      <div class="tip-big">${fmtNum(cp.week, 1)}<small>艘/天</small>${chg(pct, 0)}</div>
+      ${kv.length ? `<dl class="tip-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
+      ${sp.length > 1 ? `<svg class="tip-spark" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkD(sp)}"/></svg>` : ""}
+      ${cp.asof ? `<div class="tip-sub mono">截至 ${dateMD(cp.asof, "zh")}</div>` : ""}`, p[0], p[1]);
   }
   function showQuakeTip(q) {
     if (!q) return;
     const p = screen(q.lng, q.lat);
     showTip(`<div class="tip-h">${q.mag.toFixed(1)} 级地震</div>
-      <div class="tip-sub">${esc(quakePlace(q, geo))}${Number.isFinite(q.depth) ? ` · 震源深 ${Math.round(q.depth)} 公里` : ""}</div>
-      <div class="tip-sub mono">${esc(dayClock(q.time))}${q.tsunami ? " · 有海啸提醒" : ""}</div>`, p[0], p[1]);
+      <div class="tip-sub">${esc(quakePlace(q, geo))}</div>
+      <dl class="tip-kv">${Number.isFinite(q.depth) ? `<dt>震源深度</dt><dd>${Math.round(q.depth)} 公里</dd>` : ""}<dt>时间</dt><dd>${esc(dayClock(q.time))}</dd></dl>
+      ${q.tsunami ? `<div class="tip-sub"><span class="lvtag lv-red">海啸预警</span></div>` : ""}`, p[0], p[1]);
   }
   function showDisasterTip(d) {
     if (!d) return;
     const p = screen(d.lng, d.lat);
     const z = disasterZh(d, geo);
     showTip(`<div class="tip-h">${esc(z.name)}</div>
-      <div class="tip-sub"><span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span>${z.country ? ` ${esc(z.country)}` : ""}</div>`, p[0], p[1]);
+      <div class="tip-sub"><span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span>${z.country ? `<span>${esc(z.country)}</span>` : ""}</div>`, p[0], p[1]);
   }
   function showFxTip(iso, zh, x, y) {
     const cur = ISO_CUR[iso];
     const v = cur && ed?.data?.fx?.change?.[cur];
-    if (!cur) { showTip(`<div class="tip-h">${esc(zh)}</div><div class="tip-sub">没有这国货币的数据</div>`, x, y); return; }
-    showTip(`<div class="tip-h">${esc(zh)} · ${esc(CUR_ZH[cur] || cur)}</div>
-      <div class="tip-big">${chg(v)}</div><div class="tip-sub">一周，对美元</div>`, x, y);
+    if (!cur) { showTip(`<div class="tip-h">${esc(zh)}</div><div class="tip-sub">暂无该国汇率数据</div>`, x, y); return; }
+    showTip(`<div class="tip-h">${esc(zh)}</div>
+      <div class="tip-big">${chg(v)}</div><div class="tip-sub">${esc(CUR_ZH[cur] || cur)}对美元近一周</div>`, x, y);
   }
 
   /* ---------- 对外 ---------- */
@@ -653,7 +660,7 @@ export function createMap({ el, on }) {
     setArcs(arcs) { st.arcs = arcs; render(); },
     hover(id) { if (st.hover === id) return; st.hover = id; render(); },
     flyTo(lng, lat, kMul = 2) { const p = proj([lng, lat]); centerOn(p[0], p[1], Math.max(T.k, home.k * kMul)); },
-    zoomBy(f) { svg.transition().duration(300).call(zoom.scaleBy, f); },
+    zoomBy(f) { if (reducedMotion()) svg.call(zoom.scaleBy, f); else svg.transition().duration(250).ease(d3.easeCubicOut).call(zoom.scaleBy, f); },
     home() { setView(home); },
     focusChoke(name) {
       const cp = (ed?.data?.chokepoints || []).find((c) => c.name === name);

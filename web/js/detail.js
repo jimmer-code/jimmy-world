@@ -1,14 +1,14 @@
 // 事件详情与地点列表：只产出 HTML，桌面放进右侧栏，手机放进底部抽屉；点击由 main.js 统一委托处理。
-import { CAT, STATUS, esc, sev, color, catOf, usefulWhy, oneSentence } from "./util.js";
+import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence } from "./util.js";
 
-const KIND_ZH = { cause: "牵连", same_thread: "同一主线", market: "市场联动", response: "回应" };
+const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "市场联动", response: "回应" };
 
 export function badges(s, status, { place = true } = {}) {
   const sv = sev(s.imp);
   const stt = status?.get(s.id);
   return `<div class="badges">
     ${sv ? `<span class="b-sev ${sv.cls}">${sv.zh}</span>` : ""}
-    <span class="b-cat" style="--cc:${color(s.cat)}">${esc(CAT[catOf(s.cat)])}</span>
+    <span class="b-cat ${ccls(s.cat)}">${esc(CAT[catOf(s.cat)])}</span>
     ${stt ? `<span class="b-st st-${stt}">${STATUS[stt]}</span>` : ""}
     ${place && s.place ? `<span class="b-place">${esc(s.place)}</span>` : ""}
   </div>`;
@@ -40,18 +40,19 @@ export function renderDetail(s, ctx) {
 
   return `
   <div class="v-bar">
-    ${host === "rail" ? `<button type="button" class="back" data-act="back">← 返回</button>` : "<span></span>"}
+    ${host === "rail" ? `<button type="button" class="back" data-act="back"><span aria-hidden="true">←</span>返回</button>` : "<span></span>"}
     ${nav}
   </div>
-  <article class="v-body detail" style="--cc:${color(s.cat)}">
+  <article class="v-body detail ${ccls(s.cat)}">
     ${badges(s, status)}
     <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}${esc(s.title)}</h2>
     <p class="d-brief">${esc(s.brief)}</p>
-    ${why ? `<div class="d-why"><b>影响</b><p>${esc(why)}</p></div>` : ""}
+    ${why ? `<section class="d-why"><h3 class="d-k">影响</h3><p>${esc(why)}</p></section>` : ""}
     ${thread ? `<button type="button" class="d-thread" data-thread="${esc(thread.id)}">
-        <span class="d-k">主线</span><span class="d-tn">${esc(thread.name)}</span><span class="d-tnote">${esc(thread.note || "")}</span></button>` : ""}
-    ${related.length ? `<div class="d-sec"><h3 class="d-k">关联</h3><ul class="d-rel">${related.map((r) => `
-        <li><button type="button" data-story="${r.other.id}" style="--cc:${color(r.other.cat)}">
+        <span class="d-k">所属主线</span><span class="d-tn">${esc(thread.name)}</span><span class="d-tnote">${esc(thread.note || "")}</span></button>` : ""}
+    ${related.length ? `<div class="d-sec"><h3 class="d-k">相关事件</h3><ul class="d-rel">${related.map((r) => `
+        <li><button type="button" class="${ccls(r.other.cat)}" data-story="${r.other.id}">
+          <i class="dotc" aria-hidden="true"></i>
           <span class="rel-why">${esc(r.reason || KIND_ZH[r.kind] || "相关")}</span>
           <span class="rel-t">${esc(r.other.title)}</span>
           <span class="rel-p">${esc(r.other.place || "")}</span>
@@ -64,14 +65,19 @@ export function renderDetail(s, ctx) {
   </article>`;
 }
 
+// 次要信息行：类别、地点、演进态并列，靠间距分组
+export function metaBits(s, stt) {
+  return `<span class="cat">${esc(CAT[catOf(s.cat)])}</span>${s.place ? `<span>${esc(s.place)}</span>` : ""}${stt ? `<em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}`;
+}
+
 export function storyRow(s, { status, topRank, cls = "" } = {}) {
   const rank = topRank?.has(s.id) ? topRank.get(s.id) + 1 : null;
   const stt = status?.get(s.id);
-  return `<li><button type="button" class="row ${cls}" data-story="${s.id}" style="--cc:${color(s.cat)}">
+  return `<li><button type="button" class="row ${ccls(s.cat)} ${cls}" data-story="${s.id}">
     <span class="row-mark">${rank ? `<b>${rank}</b>` : "<i></i>"}</span>
     <span class="row-main">
       <span class="row-t">${esc(s.title)}</span>
-      <span class="row-m">${esc(CAT[catOf(s.cat)])} · ${esc(s.place || "")}${stt ? ` · <em class="st-${stt}">${STATUS[stt]}</em>` : ""}</span>
+      <span class="meta">${metaBits(s, stt)}</span>
     </span>
   </button></li>`;
 }
@@ -81,8 +87,8 @@ export function renderList(view, ctx) {
   const items = view.ids.map((id) => byId.get(id)).filter(Boolean);
   return `
   <div class="v-bar">
-    ${host === "rail" ? `<button type="button" class="back" data-act="back">← 返回</button>` : "<span></span>"}
-    ${view.zoom ? `<button type="button" class="chip" data-act="spread">放大散开</button>` : ""}
+    ${host === "rail" ? `<button type="button" class="back" data-act="back"><span aria-hidden="true">←</span>返回</button>` : "<span></span>"}
+    ${view.zoom ? `<button type="button" class="btn" data-act="spread">放大查看</button>` : ""}
   </div>
   <div class="v-body">
     <h2 class="l-title">${esc(view.title)}<span class="l-n">${items.length} 件</span></h2>
@@ -93,10 +99,10 @@ export function renderList(view, ctx) {
 
 export function topCard(s, i, { status }) {
   const stt = status?.get(s.id);
-  return `<li><button type="button" class="tcard" data-story="${s.id}" style="--cc:${color(s.cat)}">
+  return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}">
     <span class="tc-n">${i + 1}</span>
     <span class="tc-main">
-      <span class="tc-meta">${esc(CAT[catOf(s.cat)])}${s.place ? ` · ${esc(s.place)}` : ""}${stt ? ` <em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}</span>
+      <span class="meta">${metaBits(s, stt)}</span>
       <span class="tc-t">${esc(s.title)}</span>
       <span class="tc-b">${esc(oneSentence(s.brief, 64))}</span>
     </span>
