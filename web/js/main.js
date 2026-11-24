@@ -37,7 +37,6 @@ const MODES = [
   ["news", "要闻", () => true],
   ["ships", "航运", (d) => d.chokepoints?.length],
   ["stocks", "股市", (d) => d.markets?.world?.length],
-  ["disaster", "灾害", (d) => d.quakes?.length || d.disasters?.length],
 ];
 
 /* ---------- 工具 ---------- */
@@ -267,8 +266,6 @@ function renderCap() {
   } else if (state.mode === "stocks") {
     const n = d.markets?.world?.length || 0;
     html = `<b>全球股市</b><span class="cap-sub">各国主要股指最近一个交易日涨跌${n ? ` · ${n} 个市场` : ""}</span>`;
-  } else if (state.mode === "disaster") {
-    html = `<b>地震与灾害</b>`;
   }
   cap.innerHTML = html;
   cap.hidden = !html;
@@ -281,13 +278,11 @@ function renderLegend() {
   if (m === "news") {
     const steps = [1, 2, 3, 4, 5].map((i) => `<b style="background:var(--g-heat-${i})"></b>`).join("");
     html = `<span class="grad"><em>新闻少</em><i>${steps}</i><em>多</em></span><span><i class="sw card"></i>今日五件大事</span>`;
-  } else if (m === "ships") html = `<span><i class="sw dia up"></i>通行增加</span><span><i class="sw dia down"></i>通行减少</span>`;
+  } else if (m === "ships") html = `<span><i class="sw lane"></i>主要航线与船流</span>${map.lanesBlocked() ? `<span><i class="sw lane blocked"></i>航线受阻</span>` : ""}<span><i class="sw dia up"></i>通行增加</span><span><i class="sw dia down"></i>通行减少</span>`;
   else if (m === "stocks") {
     const steps = ["down-4", "down-3", "down-2", "down-1", "up-1", "up-2", "up-3", "up-4"].map((k) => `<b style="background:var(--fx-${k})"></b>`).join("");
     html = `<span class="grad"><em>跌</em><i>${steps}</i><em>涨</em></span>`;
-  } else if (m === "disaster") {
-    const lv = new Set((state.ed.data?.disasters || []).map((d) => d.level));
-    html = `${state.ed.data?.quakes?.length ? `<span><i class="sw qk"></i>地震</span>` : ""}${lv.has("Red") ? `<span><i class="sw tri red"></i>红色预警</span>` : ""}${lv.has("Orange") ? `<span><i class="sw tri orange"></i>橙色预警</span>` : ""}${lv.has("Green") ? `<span><i class="sw tri green"></i>绿色预警</span>` : ""}`;
+
   }
   lg.innerHTML = html;
   lg.hidden = !html;
@@ -349,9 +344,9 @@ document.addEventListener("click", (e) => {
   const cp = t.closest("[data-cp]");
   if (cp) { setMode("ships"); scrollToStage(); map.focusChoke(cp.dataset.cp); return; }
   const qk = t.closest("[data-qk]");
-  if (qk) { setMode("disaster"); scrollToStage(); map.focusQuake(state.ed.data.quakes[Number(qk.dataset.qk)]); return; }
+  if (qk) { setMode("news"); scrollToStage(); map.focusQuake(state.ed.data.quakes[Number(qk.dataset.qk)]); return; }
   const dz = t.closest("[data-dz]");
-  if (dz) { setMode("disaster"); scrollToStage(); map.focusQuake(state.ed.data.disasters[Number(dz.dataset.dz)]); return; }
+  if (dz) { setMode("news"); scrollToStage(); map.focusQuake(state.ed.data.disasters[Number(dz.dataset.dz)]); return; }
   const ex = t.closest("[data-expand]");
   if (ex) {
     const card = ex.closest(".tile");
