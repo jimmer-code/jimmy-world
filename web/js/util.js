@@ -104,11 +104,45 @@ export function enToZh(name) {
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
-export function sev(imp) {
+// 重要度（0-100）：新版次 scores.importance 优先，旧版次按 imp×10 推算；都没有为 null
+export function impScore(s) {
+  const v = num(s?.scores?.importance);
+  if (v != null) return clamp(v, 0, 100);
+  const imp = num(s?.imp);
+  return imp != null ? imp * 10 : null;
+}
+// 热度排序值：新版次 scores.heat（0-100）优先，旧版次退回报道篇数 n；只用于排序，不直接展示
+export function heatScore(s) {
+  const v = num(s?.scores?.heat);
+  return v != null ? clamp(v, 0, 100) : (num(s?.n) ?? 0);
+}
+// 紧急 / 重要徽章：可传 story 对象或旧 imp 数字。
+// 有 scores.importance 时用严格单调阈值（与 impScore 排序同向，绝不倒挂）；无 scores 沿用 imp ≥ 9 / ≥ 8
+export function sev(sOrImp) {
+  let imp = sOrImp;
+  if (sOrImp != null && typeof sOrImp === "object") {
+    const v = num(sOrImp.scores?.importance);
+    if (v != null) {
+      if (v >= 82) return { zh: "紧急", cls: "crit" };
+      if (v >= 70) return { zh: "重要", cls: "high" };
+      return null;
+    }
+    imp = sOrImp.imp;
+  }
   const n = Number(imp) || 5;
   if (n >= 9) return { zh: "紧急", cls: "crit" };
   if (n >= 8) return { zh: "重要", cls: "high" };
   return null;
+}
+// 「最热关注」前 5 件：新版次 ed.hot 优先；旧版次按热度推算（无 scores 时即报道篇数），优先多人报道（n ≥ 2）的
+export function hotIds(ed) {
+  const stories = (ed?.stories || []).filter((s) => s && s.id != null);
+  const have = new Set(stories.map((s) => s.id));
+  const given = (Array.isArray(ed?.hot) ? ed.hot : []).filter((id) => have.has(id)).slice(0, 5);
+  if (given.length) return given;
+  const byHeat = (a, b) => heatScore(b) - heatScore(a) || (impScore(b) ?? 0) - (impScore(a) ?? 0);
+  const multi = stories.filter((s) => (num(s.n) ?? 0) >= 2);
+  return (multi.length >= 5 ? multi : stories).slice().sort(byHeat).slice(0, 5).map((s) => s.id);
 }
 
 export function oneSentence(text, max = 60) {

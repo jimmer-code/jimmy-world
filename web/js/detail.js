@@ -1,18 +1,52 @@
 // 事件详情（四段式）与地点列表：只产出 HTML，桌面放进右侧栏，手机放进底部抽屉；点击由 main.js 统一委托处理。
-import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon } from "./util.js";
+import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon, num, clamp } from "./util.js";
 
 const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "市场联动", response: "回应" };
 
 export function badges(s, status, { place = true } = {}) {
-  const sv = sev(s.imp);
+  const sv = sev(s);
   const stt = status?.get(s.id);
   return `<div class="badges">
     ${sv ? `<span class="b-sev ${sv.cls}">${sv.zh}</span>` : ""}
     <span class="b-cat ${ccls(s.cat)}"><i class="dotc" aria-hidden="true"></i>${esc(CAT[catOf(s.cat)])}</span>
     ${s.tier === "deep" ? `<span class="b-deep">深度</span>` : ""}
+    ${s.pinned === true ? `<span class="b-pin">编辑置顶</span>` : ""}
     ${stt ? `<span class="b-st st-${stt}">${STATUS[stt]}</span>` : ""}
     ${place && s.place ? `<span class="b-place">${esc(s.place)}</span>` : ""}
   </div>`;
+}
+
+// 极简评分条：新版次有 scores 才渲染；默认收起一行（重要度 / 关注度），展开看四个维度（0–5）
+const DIMS = [["impact", "影响规模"], ["materiality", "实质行动"], ["durability", "持续先例"], ["market", "市场传导"]];
+function scoreBlock(s) {
+  const sc = s?.scores;
+  if (!sc || typeof sc !== "object") return "";
+  const imp = num(sc.importance), heat = num(sc.heat);
+  if (imp == null && heat == null) return "";
+  const pair = (k, v) => `<span class="ds-p"><em>${k}</em><b class="num">${(v / 10).toFixed(1)}</b></span>`;
+  const dims = DIMS.map(([k, zh]) => ({ zh, v: num(sc[k]) })).filter((d) => d.v != null);
+  return `<details class="d-score">
+    <summary>${imp != null ? pair("重要度", imp) : ""}${heat != null ? pair("关注度", heat) : ""}<span class="ds-more">评分依据${icon("chevD", 14)}</span></summary>
+    ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><b class="num">${d.v.toFixed(1)}</b></div>`).join("")}</div>` : ""}
+  </details>`;
+}
+
+// 报道来源计数：始终标数。归并多于展示时拆开讲清（精选 / 共归并 / 家媒体），否则一枚「共 N 篇」
+function srcCount(s, nShown) {
+  const nAll = num(s.n), nMedia = num(s.sources_unique);
+  if (nAll != null && nAll > nShown) {
+    return `<span class="d-n num">精选 ${nShown} 篇</span><span class="d-n num">共归并 ${nAll} 篇</span>${nMedia != null && nMedia > 0 ? `<span class="d-n num">${nMedia} 家媒体</span>` : ""}`;
+  }
+  return `<span class="d-n num">共 ${nShown} 篇</span>`;
+}
+
+// 热榜 / 最热排序卡上的报道规模提示：优先「N 篇」，没有篇数但有 heat 分数时给「关注度 X.X」
+export function heatBit(s, { brief = false } = {}) {
+  const n = num(s?.n);
+  if (n != null && n >= 2) return `<span class="m-heat num">${n} ${brief ? "篇" : "篇报道"}</span>`;
+  const h = num(s?.scores?.heat);
+  if (h != null) return `<span class="m-heat">关注度 <b class="num">${(h / 10).toFixed(1)}</b></span>`;
+  return "";
 }
 
 export function relatedOf(s, links, byId) {
@@ -38,7 +72,6 @@ export function renderDetail(s, ctx) {
     .filter(([, , t]) => t);
   const srcs = [...(s.sources || [])].filter((x) => x && (x.url || x.name))
     .sort((a, b) => Number(!!b.zh) - Number(!!a.zh));
-  const more = Number(s.n) > srcs.length ? Number(s.n) : 0;
   const rank = topRank?.has(s.id) ? topRank.get(s.id) + 1 : null;
 
   const nav = pos && pos.n > 1 ? `
@@ -52,6 +85,7 @@ export function renderDetail(s, ctx) {
   <article class="v-body detail ${ccls(s.cat)}">
     ${badges(s, status)}
     <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}<span>${esc(s.title)}</span></h2>
+    ${scoreBlock(s)}
     ${s.brief ? `<section class="d-fact"><h3 class="d-k">核心事实</h3><p class="d-brief">${esc(s.brief)}</p></section>` : ""}
     ${deep.length ? `<div class="d-deep">${deep.map(([k, label, t]) => `<section class="d-card k-${k}"><h3 class="d-k">${label}</h3><p>${esc(t)}</p></section>`).join("")}</div>` : ""}
     ${thread ? `<button type="button" class="d-thread" data-thread="${esc(thread.id)}">
@@ -62,7 +96,7 @@ export function renderDetail(s, ctx) {
           <span class="rel-main"><span class="rel-why">${esc(r.reason || KIND_ZH[r.kind] || "相关")}</span><span class="rel-t">${esc(r.other.title)}</span></span>
           <span class="rel-p">${esc(r.other.place || "")}</span>
         </button></li>`).join("")}</ul></section>` : ""}
-    ${srcs.length ? `<section class="d-sec"><h3 class="d-k">报道来源${more ? `<span class="d-n">共 ${more} 篇</span>` : ""}</h3><ul class="d-src">${srcs.map((x) => `
+    ${srcs.length ? `<section class="d-sec"><h3 class="d-k">报道来源${srcCount(s, srcs.length)}</h3><ul class="d-src">${srcs.map((x) => `
         <li><a href="${esc(x.url || "#")}" target="_blank" rel="noopener noreferrer" class="${x.zh ? "zh" : ""}">
           <span class="src-m">${esc(x.name || "来源")}${x.zh ? `<i>中文</i>` : ""}</span>
           <span class="src-t">${esc(x.title || x.name || "")}</span>
@@ -101,14 +135,14 @@ export function renderList(view, ctx) {
   </div>`;
 }
 
-export function topCard(s, i, { status }) {
+export function topCard(s, i, { status, heat = false } = {}) {
   const stt = status?.get(s.id);
   return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}">
     <span class="tc-n">${i + 1}</span>
     <span class="tc-main">
       <span class="tc-t">${esc(s.title)}</span>
       <span class="tc-b">${esc(oneSentence(s.brief, 64))}</span>
-      <span class="meta">${metaBits(s, stt, { deep: false })}</span>
+      <span class="meta">${metaBits(s, stt, { deep: false })}${heat ? heatBit(s) : ""}</span>
     </span>
   </button></li>`;
 }
