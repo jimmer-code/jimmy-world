@@ -462,3 +462,21 @@ def test_fact_gate_rewrites_stale_oil_thread_note():
     report = validate.apply_fact_gate(doc, Fixer())
     assert report["residual"] == 0 and report["rewrites"] >= 1
     assert doc["threads"][0]["note"].startswith("布伦特原油小幅上涨")
+
+
+def test_gate_rejects_overlong_title_rewrite():
+    doc = make_edition()
+    doc.setdefault("data", {}).setdefault("derived_facts", {})["commodity_facts"] = _OIL_UP_FACTS
+    story = doc["stories"][0]
+    story["title"] = "油价延续跌势 美伊外交现迹象"
+    seen = {}
+
+    class LongFixer:
+        def chat_json(self, system, user, tag=""):
+            seen["user"] = user
+            return {"text": "油价上涨，布伦特原油上涨0.89%至87.451美元/桶，WTI原油上涨0.68%至80.715美元/桶"}
+
+    report = validate.apply_fact_gate(doc, LongFixer())
+    assert "不超过 24 字" in seen["user"]
+    assert len(story["title"]) <= 24 and "跌势" not in story["title"]
+    assert report["residual"] == 0

@@ -753,9 +753,16 @@ def _text_targets(doc: dict):
             yield link, "reason"
 
 
-def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dict) -> str | None:
+# 有硬性字数上限的字段：闸门改写不得超过（标题与契约检查一致，>24 字即违规）
+_FIELD_MAX = {"title": 24}
+
+
+def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dict, field: str = "") -> str | None:
     user = "已核实事实：\n" + "\n".join(f"- {line}" for line in facts.get("lines") or ["（无）"])
     user += "\n\n违规点：\n" + "\n".join(f"- [{check}] {detail}" for check, detail in problems)
+    cap = _FIELD_MAX.get(field)
+    if cap:
+        user += f"\n\n这是事件标题：改写后仍是一句简短标题，不超过 {cap} 字，不要罗列具体价格和百分比。"
     user += "\n\n原文：\n" + text
     try:
         doc = client.chat_json(_GATE_SYS, user, "gate-fix")
@@ -796,7 +803,10 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if not problems:
             continue
         report["found"] += len(problems)
-        fixed_text = _gate_rewrite(client, text, problems, facts) if client else None
+        fixed_text = _gate_rewrite(client, text, problems, facts, field) if client else None
+        cap = _FIELD_MAX.get(field)
+        if cap and fixed_text is not None and len(fixed_text.strip()) > cap:
+            fixed_text = None   # 超长的改写不算修好（曾把标题改成 49 字的行情罗列）
         if fixed_text is not None and fixed_text.strip() and not find_violations(fixed_text, facts):   # 空串不算修好
             obj[field] = fixed_text
             report["fixed"] += len(problems)
