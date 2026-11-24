@@ -16,6 +16,20 @@ LATEST = "latest.json"
 INDEX = "index.json"
 EDITIONS = "editions"
 
+_SLOT_ALIAS = {"am": 7, "pm": 17}  # 旧版次后缀折算小时档：am≈早7点，pm≈傍晚17点
+
+
+def _edition_sort_key(edition_id: str) -> tuple[str, int]:
+    """（日期, 档位小时）倒序键：新旧版次混排，旧 am=7、pm=17，无法解析的排最后。"""
+    date_part, _, suffix = str(edition_id or "").rpartition("-")
+    slot = _SLOT_ALIAS.get(suffix)
+    if slot is None:
+        try:
+            slot = int(suffix)
+        except ValueError:
+            slot = -1
+    return (date_part, slot)
+
 
 def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
@@ -130,7 +144,7 @@ def build_edition(
     doc = {
         "version": version,
         "id": edition,
-        "edition_type": edition_type or ("pm" if edition.endswith("-pm") else "am"),
+        "edition_type": edition_type or config.edition_kind(edition),
         "generated": generated,
         "stats": stats,
         "model": model,
@@ -147,7 +161,7 @@ def build_edition(
     return doc
 
 
-def update_index(out_dir: str | Path, edition: dict, max_items: int = 30) -> list[dict]:
+def update_index(out_dir: str | Path, edition: dict, max_items: int = config.INDEX_MAX) -> list[dict]:
     path = Path(out_dir) / INDEX
     entries: list[dict] = []
     if path.exists():
@@ -166,6 +180,7 @@ def update_index(out_dir: str | Path, edition: dict, max_items: int = 30) -> lis
     }
     entries = [row for row in entries if row.get("id") != edition["id"]]
     entries.insert(0, entry)
+    entries.sort(key=lambda row: _edition_sort_key(row.get("id")), reverse=True)
     entries = entries[:max_items]
     atomic_write_json(path, entries)
     return entries
@@ -183,7 +198,7 @@ def rebuild_index(out_dir: str | Path, max_items: int = config.INDEX_MAX) -> lis
         if not isinstance(doc, dict) or not doc.get("id"):
             continue
         entries.append({"id": doc["id"], "generated": doc.get("generated", ""), "headline": doc.get("headline", ""), "stories": len(doc.get("stories", [])) if isinstance(doc.get("stories"), list) else doc.get("stories", 0)})
-    entries.sort(key=lambda row: row["id"], reverse=True)
+    entries.sort(key=lambda row: _edition_sort_key(row["id"]), reverse=True)
     entries = entries[:max_items]
     atomic_write_json(Path(out_dir) / INDEX, entries)
     return entries

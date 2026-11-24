@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import time
+from pathlib import Path
+
 from jworld import stories
 from jworld.geo import Geo
 
@@ -184,3 +188,120 @@ def test_ensure_headline_fits_rewrite():
     out = stories.ensure_headline(FakeClient(long), "太短", [{"title": "测试", "imp": 5}])
     assert len(out) <= 70
     assert out.endswith("推高油价")
+
+
+# ---------------------------------------------------------------- C 步事件级卡片缓存
+
+class CardLLM:
+    """模拟 LLM：按 user 里的「事件 N」行回卡，记录调用次数。"""
+
+    def __init__(self):
+        self.calls: list[str] = []
+        self.concurrency = 2
+        self.use_cache = True
+        self.model = "test-model"
+
+    def chat_json(self, system, user, tag=""):
+        self.calls.append(tag)
+        ids = [
+            int(line.split("事件 ", 1)[1].split()[0].split("（", 1)[0])
+            for line in user.splitlines()
+            if line.startswith("事件 ")
+        ]
+        return {
+            "cards": [
+                {
+                    "id": sid,
+                    "title": f"伊朗事件{sid}",
+                    "brief": "伊朗发生了一件大事。",
+                    "why": "影响油价。",
+                    "cat": "politics",
+                    "place": "德黑兰，伊朗",
+                    "country": "伊朗",
+                    "iso3": "IRN",
+                    "lat": 35.7,
+                    "lng": 51.4,
+                }
+                for sid in ids
+            ]
+        }
+
+
+def _step_c_args(n_items: int = 3):
+    items = [
+        {"source": f"S{i}", "title": f"标题{i}", "url": f"https://x/{i}", "summary": "s"}
+        for i in range(n_items)
+    ]
+    cands = [{"e": "伊朗发生大事", "ids": list(range(n_items)), "imp": 8, "where": "德黑兰，伊朗"}]
+    groups = [{"cands": [0], "imp": 8}]
+    return items, cands, groups
+
+
+def _age_cache(path: Path, hours: float) -> None:
+    old = time.time() - hours * 3600
+    for file in path.glob("*.json"):
+        os.utime(file, (old, old))
+
+
+def test_step_c_card_cache_reuses_same_event(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(stories.config, "CARD_CACHE_DIR", tmp_path / "cards")
+    items, cands, groups = _step_c_args(3)
+    client = CardLLM()
+    out1 = stories.step_c(client, GEO, cands, items, groups)
+    assert len(out1) == 1 and len(client.calls) == 1
+
+    out2 = stories.step_c(client, GEO, cands, items, groups)  # 同事件二次调用
+    assert len(out2) == 1
+    assert len(client.calls) == 1  # 0 次新 LLM 调用
+    assert out2[0]["n"] == 3 and out2[0]["sources"]  # n/sources/scores 仍绑最新
+
+
+def test_step_c_card_cache_bucket_jump_misses(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(stories.config, "CARD_CACHE_DIR", tmp_path / "cards")
+    client = CardLLM()
+    items, cands, groups = _step_c_args(3)  # n=3 → 桶 2-3
+    stories.step_c(client, GEO, cands, items, groups)
+    assert len(client.calls) == 1
+
+    items5, cands5, groups5 = _step_c_args(5)  # n=5 → 桶 4-7，量级跃升
+    out = stories.step_c(client, GEO, cands5, items5, groups5)
+    assert out[0]["n"] == 5
+    assert len(client.calls) == 2  # 桶变了 → miss 重跑
+
+
+def test_step_c_card_cache_expired_misses(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(stories.config, "CARD_CACHE_DIR", tmp_path / "cards")
+    items, cands, groups = _step_c_args(3)
+    client = CardLLM()
+    stories.step_c(client, GEO, cands, items, groups, deep_ids=set())  # brief 档
+    _age_cache(tmp_path / "cards", 19)  # brief TTL=18h → 过期
+    stories.step_c(client, GEO, cands, items, groups, deep_ids=set())
+    assert len(client.calls) == 2
+
+
+def test_step_c_deep_card_ttl_shorter(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(stories.config, "CARD_CACHE_DIR", tmp_path / "cards")
+    items, cands, groups = _step_c_args(3)
+    client = CardLLM()
+    stories.step_c(client, GEO, cands, items, groups, deep_ids={0})
+    _age_cache(tmp_path / "cards", 7)  # deep TTL=6h → 过期；brief 18h 则还没过
+    stories.step_c(client, GEO, cands, items, groups, deep_ids={0})
+    assert len(client.calls) == 2
+
+    client2 = CardLLM()
+    items, cands, groups = _step_c_args(3)
+    stories.step_c(client2, GEO, cands, items, groups, deep_ids=set())  # brief
+    _age_cache(tmp_path / "cards", 7)
+    stories.step_c(client2, GEO, cands, items, groups, deep_ids=set())
+    assert len(client2.calls) == 1  # brief 7h 未过 18h TTL，仍命中
+
+
+def test_step_c_no_disk_cache_without_use_cache_attr(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(stories.config, "CARD_CACHE_DIR", tmp_path / "cards")
+    items, cands, groups = _step_c_args(3)
+    client = CardLLM()
+    del client.use_cache  # 未设 use_cache 的 mock client 不启用磁盘缓存
+    stories.step_c(client, GEO, cands, items, groups)
+    stories.step_c(client, GEO, cands, items, groups)
+    assert len(client.calls) == 2  # 每次都重新调
+    assert not (tmp_path / "cards").exists()

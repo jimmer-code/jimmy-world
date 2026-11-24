@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import concurrent.futures as cf
+import hashlib
 import json
 import math
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Iterable, Sequence
 
 from . import config
@@ -425,6 +428,19 @@ def _iso_list(geo: Geo) -> str:
     return "、".join(f"{c['zh']}={c['iso']}" for c in geo.countries.values())
 
 
+def _count_bucket(n: int) -> str:
+    """报道篇数桶：量级明显跃升时卡片指纹变化、缓存自然 miss 重写。"""
+    if n <= 1:
+        return "1"
+    if n <= 3:
+        return "2-3"
+    if n <= 7:
+        return "4-7"
+    if n <= 15:
+        return "8-15"
+    return "16+"
+
+
 def normalize_card(card: dict, geo: Geo, plan: str) -> dict | None:
     """把模型卡片收拾干净：iso3 必须真实，坐标不合规就换质心。"""
     if not isinstance(card, dict):
@@ -504,6 +520,53 @@ def step_c(
 ) -> list[dict]:
     system = SYS_C.replace("__ISO_LIST__", _iso_list(geo))
 
+    # 事件级卡片缓存：同一事件（模型+tier+头部源指纹+篇数桶）直接复用卡片，
+    # 只把没命中的送给 LLM。client 没开磁盘缓存（如单测 mock）时整体不启用。
+    use_card_cache = bool(getattr(client, "use_cache", False))
+    card_dir = Path(config.CARD_CACHE_DIR)
+
+    def _card_key(sid: int) -> str:
+        group = groups[sid]
+        tier = "deep" if (deep_ids is None or sid in deep_ids) else "brief"
+        source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
+        markers = sorted(str(items[i].get("url") or items[i].get("title") or "") for i in source_ids)
+        raw = "\x00".join(
+            [str(getattr(client, "model", "") or ""), tier, _count_bucket(len(source_ids))]
+            + markers[:6]
+        )
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _card_ttl(sid: int) -> float:
+        deep = deep_ids is None or sid in deep_ids
+        return config.CARD_CACHE_DEEP_TTL_HOURS if deep else config.CARD_CACHE_TTL_HOURS
+
+    def _read_card(sid: int) -> dict | None:
+        if not use_card_cache:
+            return None
+        try:
+            path = card_dir / f"{_card_key(sid)}.json"
+            if not path.exists() or time.time() - path.stat().st_mtime > _card_ttl(sid) * 3600:
+                return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+            card = data.get("card") if isinstance(data, dict) else None
+            return dict(card) if isinstance(card, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def _write_card(sid: int, card: dict) -> None:
+        if not use_card_cache:
+            return
+        try:
+            card_dir.mkdir(parents=True, exist_ok=True)
+            path = card_dir / f"{_card_key(sid)}.json"
+            tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+            tmp.write_text(
+                json.dumps({"card": card, "ts": time.time()}, ensure_ascii=False), encoding="utf-8"
+            )
+            tmp.replace(path)
+        except OSError:
+            pass  # 缓存写失败不影响主流程
+
     def render(chunk: list[int]) -> str:
         parts = []
         for sid in chunk:
@@ -552,12 +615,26 @@ def step_c(
             mid = len(chunk) // 2
             return {**run(chunk[:mid], tag + "a"), **run(chunk[mid:], tag + "b")}
 
-    chunks = [list(range(i, min(i + config.BATCH_C, len(groups)))) for i in range(0, len(groups), config.BATCH_C)]
     raw_cards: dict[int, dict] = {}
+    todo: list[int] = []
+    for sid in range(len(groups)):
+        hit = _read_card(sid)
+        if hit is None:
+            todo.append(sid)
+        else:
+            hit["id"] = sid  # 指纹是内容级的，sid 可能换过，绑回当前编号
+            raw_cards[sid] = hit
+    cache_hits = len(raw_cards)
+
+    chunks = [todo[i : i + config.BATCH_C] for i in range(0, len(todo), config.BATCH_C)]
     with cf.ThreadPoolExecutor(max_workers=client.concurrency) as pool:
         futures = [pool.submit(run, chunk, f"C-{i}") for i, chunk in enumerate(chunks)]
         for future in futures:
             raw_cards.update(future.result())
+
+    for sid in todo:
+        if sid in raw_cards:
+            _write_card(sid, raw_cards[sid])
 
     stories = []
     for sid, group in enumerate(groups):
@@ -600,6 +677,7 @@ def step_c(
             story["market_reaction"] = ""
             story["watch_next"] = ""
         stories.append(story)
+    _log(f"  stories: C 步卡片 {len(stories)} 件（缓存命中 {cache_hits}，新生成 {len(todo)}）")
     return stories
 
 
@@ -988,7 +1066,7 @@ def step_d(
         f"{s['id']}. {s['title']}｜{s['brief'][:120]}｜{s['place']}" for s in stories
     )
     context = previous_context(prev)
-    edition_type = "pm" if str(edition or "").endswith("-pm") else "am"
+    edition_type = config.edition_kind(edition)
     edition_hint = (
         "这是早报（am）：重点概括隔夜全球大事与美欧市场动态，并点出今天白天与 A 股需要关注的焦点。"
         if edition_type == "am" else
@@ -1328,7 +1406,6 @@ def build(
     _enrich_deep_items(items, cands, groups, set(ranked_deep))
     stories = step_c(client, geo, cands, items, groups, layers=layers, deep_ids=set(ranked_deep))
     timings["C"] = time.time() - started
-    _log(f"  stories: C 步卡片 {len(stories)} 件（{_seconds(started)}）")
 
     stories = dedupe_stories(stories, jev=jev)
     stories = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s)))
