@@ -320,9 +320,20 @@ def validate_edition(
                 err(f"data.calendar.{key} 必须是数组")
     markets = data.get("markets")
     if isinstance(markets, dict):
-        for key in ("commodities", "indices", "crypto"):
+        for key in ("commodities", "indices", "crypto", "world"):
             if key in markets and not isinstance(markets[key], list):
                 err(f"data.markets.{key} 必须是数组")
+        for index, item in enumerate(markets.get("world") or []):
+            if not isinstance(item, dict) or not item.get("iso") or not _is_num(item.get("change_pct")):
+                err(f"data.markets.world[{index}] 缺少 iso/change_pct")
+    fx = data.get("fx")
+    if isinstance(fx, dict) and "usd" in fx:
+        if not isinstance(fx["usd"], list):
+            err("data.fx.usd 必须是数组")
+        else:
+            for index, item in enumerate(fx["usd"]):
+                if not isinstance(item, dict) or not item.get("code") or not _is_num(item.get("rate")):
+                    err(f"data.fx.usd[{index}] 缺少 code/rate")
 
     notes = doc.get("data_notes")
     if not isinstance(notes, dict):

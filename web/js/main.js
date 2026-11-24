@@ -7,7 +7,7 @@ import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { renderDetail, renderList } from "./detail.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, renderBriefing, yieldMini, marketTab } from "./barometer.js";
+import { renderPulse, renderBarometer, renderBriefing, marketTab } from "./barometer.js";
 
 const $ = (id) => document.getElementById(id);
 const railEl = $("rail");
@@ -37,7 +37,7 @@ const panels = createPanels({ threadsEl: $("threads"), catalogEl: $("catalog"), 
 const MODES = [
   ["news", "要闻", () => true],
   ["ships", "航运", (d) => d.chokepoints?.length],
-  ["fx", "金融", (d) => (d.fx && Object.keys(d.fx.change || {}).length) || (d.yields && Object.keys(d.yields).length)],
+  ["stocks", "股市", (d) => d.markets?.world?.length],
   ["disaster", "灾害", (d) => d.quakes?.length || d.disasters?.length],
 ];
 
@@ -239,9 +239,6 @@ function setMode(m) {
   const el = $("modes");
   const btns = [...el.querySelectorAll("[data-mode]")];
   btns.forEach((b, i) => { const on = b.dataset.mode === m; b.setAttribute("aria-selected", String(on)); if (on) el.style.setProperty("--i", i); });
-  const yc = $("yieldCards");
-  yc.innerHTML = m === "fx" ? yieldMini(state.ed) : "";
-  yc.hidden = m !== "fx" || !yc.innerHTML;
   renderCap();
   renderLegend();
   map.refresh();
@@ -268,8 +265,9 @@ function renderCap() {
   } else if (state.mode === "ships") {
     const asof = (d.chokepoints || []).map((c) => c.asof).filter(Boolean).sort().pop();
     html = `<b>海上咽喉</b>${asof ? `<span class="cap-sub num">截至 ${dateMD(asof, "zh")}</span>` : ""}`;
-  } else if (state.mode === "fx") {
-    html = `<b>汇率与国债</b>${d.fx?.from ? `<span class="cap-sub num">${dateMD(d.fx.from)}–${dateMD(d.fx.to)}</span>` : ""}`;
+  } else if (state.mode === "stocks") {
+    const n = d.markets?.world?.length || 0;
+    html = `<b>全球股市</b><span class="cap-sub">各国主要股指最近一个交易日涨跌${n ? ` · ${n} 个市场` : ""}</span>`;
   } else if (state.mode === "disaster") {
     html = `<b>地震与灾害</b>`;
   }
@@ -285,9 +283,9 @@ function renderLegend() {
     const hasWar = (state.ed.stories || []).some((s) => s.cat === "conflict");
     html = hasWar ? `<span><i class="sw war"></i>冲突国家</span>` : "";
   } else if (m === "ships") html = `<span><i class="sw dia up"></i>通行增加</span><span><i class="sw dia down"></i>通行减少</span>`;
-  else if (m === "fx") {
+  else if (m === "stocks") {
     const steps = ["down-4", "down-3", "down-2", "down-1", "up-1", "up-2", "up-3", "up-4"].map((k) => `<b style="background:var(--fx-${k})"></b>`).join("");
-    html = `<span class="grad"><em>贬值</em><i>${steps}</i><em>升值</em></span>`;
+    html = `<span class="grad"><em>跌</em><i>${steps}</i><em>涨</em></span>`;
   } else if (m === "disaster") {
     const lv = new Set((state.ed.data?.disasters || []).map((d) => d.level));
     html = `${state.ed.data?.quakes?.length ? `<span><i class="sw qk"></i>地震</span>` : ""}${lv.has("Red") ? `<span><i class="sw tri red"></i>红色预警</span>` : ""}${lv.has("Orange") ? `<span><i class="sw tri orange"></i>橙色预警</span>` : ""}${lv.has("Green") ? `<span><i class="sw tri green"></i>绿色预警</span>` : ""}`;

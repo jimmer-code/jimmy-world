@@ -44,17 +44,6 @@ export const CUR_ZH = {
   RON: "罗马尼亚列伊", BGN: "保加利亚列弗", ISK: "冰岛克朗", ILS: "以色列谢克尔", HKD: "港币",
 };
 
-const EURO_ISO = "AUT BEL HRV CYP EST FIN FRA DEU GRC IRL ITA LVA LTU LUX MLT NLD PRT SVK SVN ESP".split(" ");
-const CUR_ISO = {
-  CNY: ["CHN"], JPY: ["JPN"], GBP: ["GBR"], KRW: ["KOR"], INR: ["IND"], AUD: ["AUS"],
-  CAD: ["CAN"], CHF: ["CHE"], BRL: ["BRA"], MXN: ["MEX"], ZAR: ["ZAF"], TRY: ["TUR"],
-  IDR: ["IDN"], THB: ["THA"], MYR: ["MYS"], PHP: ["PHL"], NZD: ["NZL"], NOK: ["NOR"],
-  SEK: ["SWE"], DKK: ["DNK"], PLN: ["POL"], CZK: ["CZE"], HUF: ["HUN"], RON: ["ROU"],
-  BGN: ["BGR"], ISK: ["ISL"], ILS: ["ISR"], HKD: ["HKG"], SGD: ["SGP"], EUR: EURO_ISO,
-};
-export const ISO_CUR = {};
-for (const [cur, isos] of Object.entries(CUR_ISO)) for (const iso of isos) ISO_CUR[iso] = cur;
-
 export const CP_ZH = {
   "Suez Canal": "苏伊士运河", "Panama Canal": "巴拿马运河", "Bosporus Strait": "博斯普鲁斯海峡",
   "Bab el-Mandeb Strait": "曼德海峡", "Malacca Strait": "马六甲海峡", "Strait of Hormuz": "霍尔木兹海峡",
@@ -213,6 +202,27 @@ export function cnyRates(fx) {
     const cx = cur === "USD" ? 0 : ch[cur];
     if (Number.isFinite(cc) && Number.isFinite(cx)) chg = ((1 + cx / 100) / (1 + cc / 100) - 1) * 100;
     out.push({ k, cur, name: k === "JPY100" ? "100日元" : CUR_ZH[cur], v, chg });
+  }
+  return out.length ? out : null;
+}
+
+// 以美元为基准的主流汇率：1 美元 = rate 个该货币；chg 为美元相对该货币的涨跌（正 = 美元走强）。
+// 新字段 fx.usd（新浪当日实时）优先；旧版次用 frankfurter 的 rate / change 推算（近一周变化）。
+const USD_MAIN = [["CNY", "人民币", "元"], ["JPY", "日元", "日元"], ["EUR", "欧元", "欧元"], ["GBP", "英镑", "英镑"], ["HKD", "港币", "港元"], ["KRW", "韩元", "韩元"]];
+export function usdRates(fx) {
+  if (!fx) return null;
+  if (Array.isArray(fx.usd) && fx.usd.length) {
+    const out = fx.usd.filter((x) => x && Number.isFinite(x.rate))
+      .map((x) => ({ code: x.code, name: x.name || CUR_ZH[x.code] || x.code, unit: x.unit || "", rate: x.rate, chg: num(x.change_pct), daily: true }));
+    if (out.length) return out;
+  }
+  const r = fx.rate || {};
+  const ch = fx.change || {};
+  const out = [];
+  for (const [code, name, unit] of USD_MAIN) {
+    if (!Number.isFinite(r[code])) continue;
+    const c = ch[code];
+    out.push({ code, name, unit, rate: r[code], chg: Number.isFinite(c) ? (1 / (1 + c / 100) - 1) * 100 : null, daily: false });
   }
   return out.length ? out : null;
 }
