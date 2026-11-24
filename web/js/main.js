@@ -9,6 +9,7 @@ import { renderDetail, renderList } from "./detail.js";
 import { createPanels, TABS } from "./panels.js";
 import { renderPulse, renderBarometer, renderBriefing, calendarCard, marketTab, FX_KEY } from "./barometer.js";
 import { LIVE_URL, TICK_MS, REFRESH_MS, mergeCalendar, pollPlan } from "./livecal.js";
+import { MARKET_LIVE_URL, marketPlan, marketLiveCard } from "./marketlive.js";
 
 const $ = (id) => document.getElementById(id);
 const railEl = $("rail");
@@ -646,7 +647,7 @@ function renderAll() {
   const opt = liveOpt();
   const calView = liveEd();
   const briefing = renderBriefing(calView, opt);
-  $("briefing").innerHTML = briefing;
+  $("briefing").innerHTML = (isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "") + briefing;
   $("sec-briefing").hidden = !briefing;
   $("briefingTitle").textContent = kind === "pm" ? "收盘与今晚" : "今日市场";
   state.marketHtml = marketTab(calView, { hasBriefing: !!briefing, live: opt });
@@ -716,7 +717,30 @@ function liveSync() {
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && live.timer) fetchLive(); // 切回页面立即拉一次
+  if (!document.hidden && isLatest()) mktFetch();
 });
+
+/* ---------- 实时大盘（data/market-live.json，只叠加到最新版次） ---------- */
+const mkt = { doc: null, timer: 0, busy: false };
+// 局部重渲染：只换 #mkt-live，不动其它卡；卡出现 / 消失时连带「今日市场」整段显隐
+function renderMarketLive() {
+  const html = isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "";
+  const card = $("mkt-live");
+  if (card) { if (html) card.outerHTML = html; else card.remove(); }
+  else if (html) $("briefing").insertAdjacentHTML("afterbegin", html);
+  $("sec-briefing").hidden = !$("briefing").children.length;
+}
+async function mktFetch() {
+  clearTimeout(mkt.timer);
+  if (!isLatest()) { mkt.doc = null; renderMarketLive(); return; }
+  if (!document.hidden && !mkt.busy) {
+    mkt.busy = true;
+    try { mkt.doc = await getJSON(MARKET_LIVE_URL); } catch { /* 实时缺失：静默不出卡 */ }
+    mkt.busy = false;
+    renderMarketLive();
+  }
+  mkt.timer = setTimeout(mktFetch, marketPlan(mkt.doc, Date.now()).wait);
+}
 
 /* ---------- 版次翻页与往期 ---------- */
 const WEEK = "日一二三四五六";
@@ -795,8 +819,10 @@ function applyEdition(ed, { keepE = false } = {}) {
   sheetClose({ silent: true });
   closeReader({ silent: true });
   if (keepE) live.doc = null; // 往期版次：丢掉快轨，严格隔离
+  if (keepE) mkt.doc = null;
   renderAll();
   liveSync();
+  mktFetch();
 }
 
 function fail(err) {
