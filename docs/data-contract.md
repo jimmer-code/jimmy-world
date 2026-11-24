@@ -105,6 +105,7 @@ site/data/
                      // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time}]
                      // indices 与 world 来自同一次抓取：同一指数在两处 price / change_pct 完全一致（不再出现 DAX 两个数）
                      // world 必含（抓得到时）：USA CHN HKG TWN JPN KOR IND DEU GBR FRA AUS BRA CAN SGP；label 是地图上的短国名（「美」「中」「港」「台」…）
+                     // TWN 与欧洲、巴西等指数目前只有东方财富一个可用源（新浪 b_* 已陈旧，超 4 天的报价一律丢弃）；东财不可达时这些国家缺席，不用旧数据凑
                      "world":[{"iso":"KOR","label":"韩","name":"韩国KOSPI","price":5006.03,"change_pct":6.32,"time":"2026-11-24T06:30:00Z","trade_date":"2026-11-24",
                                "extra":[{"name":"韩国KOSDAQ","price":890.1,"change_pct":1.2,"time":"2026-11-24T06:30:00Z"}]}] },
 
