@@ -96,7 +96,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
           `<li><button type="button" class="schip ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i>${esc(s.title)}</button></li>`).join("")}
           ${items.length > 8 ? `<li><button type="button" class="schip more" data-thread="${esc(t.id)}">+${items.length - 8}</button></li>` : ""}</ul>
         ${hist.length ? `<div class="th-past"><h4>往期回顾</h4><ol class="th-hist">${hist.map((h) =>
-          `<li><span class="th-ed">${esc(editionLabel(h.edition))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol></div>` : ""}
+          `<li><span class="th-ed">${esc(editionLabel(h.edition, { compact: true }))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol></div>` : ""}
       </article>`;
     }).join("");
   }
