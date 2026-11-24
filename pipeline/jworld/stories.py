@@ -12,6 +12,7 @@ from typing import Iterable, Sequence
 from . import config
 from .geo import Geo, is_china
 from .llm import LLMClient, LLMError
+from .edition import apply_story_status
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -58,7 +59,7 @@ SYS_A = """你是国际新闻编辑，为一个给中国家庭看的「今日世
 去掉：体育比分、娱乐八卦、明星、地方小事（某地交通事故、个别案件）、评论软文、广告、图片集锦、一周回顾、重复的直播贴、纯个股涨跌。
 输出 JSON：
 {"events":[{"e":"一句中文概括（30字内，说清谁做了什么）","ids":[标题编号],"imp":1到10的整数,"where":"最主要发生地，中文「城市，国家」"}]}
-要求：ids 只能用给你的编号；同一件事的不同报道必须放进同一组；每组至少一个编号；不要漏掉重要新闻。"""
+要求：ids 只能用给你的编号；同一件事的不同报道必须放进同一组；每组至少一个编号；不要漏掉重要新闻。带[评论]或明显旧闻回顾的材料不能单独当作今天突发事件。"""
 
 SYS_B = """你是「今日世界」网站的总编辑。下面是今天全球的候选事件（候选编号 + 概括 + 重要性 + 地点）。
 任务：
@@ -67,12 +68,12 @@ SYS_B = """你是「今日世界」网站的总编辑。下面是今天全球的
 2) 选出今天最值得看的 45-55 件事。标准：对世界有影响、对普通中国家庭有意义（物价、油价、汇率、出行、科技产品、安全）、信息量足。
 3) 各大洲要均衡：亚洲、欧洲、中东、非洲、美洲、大洋洲，候选里有的地区至少留 3 件。
 4) 每件给最终重要性 imp（1-10 整数）。
-5) 不要选体育比分、娱乐八卦、地方小事、软文、纯个股行情、图片集锦、一周回顾、单一来源的重大传闻。
+5) 不要选体育比分、娱乐八卦、地方小事、软文、纯个股行情、图片集锦、一周回顾、单一来源的重大传闻和纯评论。
 输出 JSON：{"stories":[{"ids":[候选编号],"imp":8}]}
 ids 只能用给你的候选编号；同一候选编号只能出现在一组里；按重要性从高到低排。"""
 
 SYS_C = """你为家庭版「今日世界」地图写事件卡片，读者是不看英文新闻的普通中国家人（父母、伴侣），要用大白话。
-每个事件给你若干原始标题和摘要。只根据给的材料写，材料里没有的事实不要编；不确定的细节就略过。
+每个事件给你若干原始标题和摘要。只根据给的材料写，材料里没有的事实不要编；不确定的细节就略过。地点填写事件实际发生地，不要把媒体或评论员所在地当成事件地点。
 写这些字段：
 - title：中文标题，16 字以内，像人说话，不要标题党，不要引号
 - brief：2-3 句大白话：发生了什么、为什么重要；不用术语；不要提新闻机构的名字，不要写「据报道」「外媒称」，直接说发生了什么
@@ -93,17 +94,51 @@ SYS_D = """你是「今日世界」网站的总编辑。给你本版的事件卡
 3) threads：今天最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-race），
    如果是上一版已有的主线，必须沿用上一版的 id（看给你的上一版主线）；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线今天走到哪了。
 4) prev：把本版和上一版讲同一件事的卡片对上，输出 [{"id":本版编号,"prev":上一版编号}]；没有对应就不写。
-最后 data_notes：对给你的每一项数据写一句给普通人看的解读（key 用给你的数据名），没什么特别就写「今天比较平稳」。
+最后 data_notes：对给你的每一项数据写一句给普通人看的解读（key 用给你的数据名），没什么特别就写「今天比较平稳」。数据滞后超过2天时，严禁把旧数据变化归因于今天的新闻突发，必须说清截至日期。
 输出 JSON：
 {"headline":"","links":[{"a":1,"b":2,"kind":"cause","reason":""}],
  "threads":[{"id":"","name":"","ids":[],"note":""}],
  "prev":[{"id":1,"prev":3}],
- "data_notes":{"chokepoints":"","yields":"","fx":"","quakes":""}}"""
+ "data_notes":{"markets":"","chokepoints":"","yields":"","fx":"","quakes":""}}"""
 
 
 # ---------------------------------------------------------------- A
+def _cluster_key(item: dict) -> set[str]:
+    text = f"{item.get('title', '')} {item.get('summary', '')}".lower()
+    text = re.sub(r"https?://\S+|[^\w\u4e00-\u9fff]+", " ", text)
+    words = {w for w in text.split() if len(w) >= 2}
+    words.update(CJK.findall(text))
+    return words
+
+
+def _precluster_items(items: Sequence[dict]) -> list[tuple[int, dict]]:
+    """按标题实体和关键词把相近报道排在相邻位置，保持原编号不变。"""
+    remaining = list(enumerate(items))
+    result: list[tuple[int, dict]] = []
+    while remaining:
+        seed = remaining.pop(0)
+        result.append(seed)
+        seed_words = _cluster_key(seed[1])
+        scored = []
+        for pos, (_, item) in enumerate(remaining):
+            words = _cluster_key(item)
+            score = len(seed_words & words) / max(len(seed_words | words), 1)
+            if score >= 0.18:
+                scored.append((score, pos))
+        chosen = {pos for _, pos in sorted(scored, reverse=True)[:8]}
+        result.extend(remaining[pos] for pos in sorted(chosen))
+        remaining = [row for pos, row in enumerate(remaining) if pos not in chosen]
+    return result
+
+
+def _item_marker(item: dict) -> str:
+    ago = item.get("hours_ago")
+    freshness = f"[{ago:.0f}h前] " if isinstance(ago, (int, float)) else ""
+    return freshness + ("[评论] " if item.get("is_opinion") else "")
+
+
 def step_a(client: LLMClient, items: Sequence[dict]) -> list[dict]:
-    numbered = list(enumerate(items))
+    numbered = _precluster_items(items)
     batches = [
         numbered[i : i + config.BATCH_A] for i in range(0, len(numbered), config.BATCH_A)
     ]
@@ -112,7 +147,7 @@ def step_a(client: LLMClient, items: Sequence[dict]) -> list[dict]:
         lines = []
         for index, item in part:
             summary = (item.get("summary") or "")[:120]
-            lines.append(f"{index}. [{item.get('source', '')}] {item['title']}" + (f" :: {summary}" if summary else ""))
+            lines.append(f"{index}. {_item_marker(item)}[{item.get('source', '')}] {item['title']}" + (f" :: {summary}" if summary else ""))
         return "\n".join(lines)
 
     def run(batch: list, tag: str) -> list[dict]:
@@ -243,7 +278,10 @@ def _balance_regions(
 
 
 def step_b(client: LLMClient, geo: Geo, cands: Sequence[dict]) -> list[dict]:
-    ranked = sorted(range(len(cands)), key=lambda i: -cands[i]["imp"])[: config.CANDIDATE_CAP]
+    ranked = sorted(
+        range(len(cands)),
+        key=lambda i: -(cands[i]["imp"] * 10 + min(len(cands[i].get("ids", [])), 10) * 3),
+    )[: config.CANDIDATE_CAP]
     kept = ranked
     if len(cands) > config.CANDIDATE_CAP:
         _log(f"  stories: 候选 {len(cands)} 条，按重要性截断到 {len(kept)} 条")
@@ -314,7 +352,10 @@ def normalize_card(card: dict, geo: Geo, plan: str) -> dict | None:
         _log(f"  stories: 卡片「{title}」找不到国家，跳过")
         return None
 
-    if lat is None or lng is None:
+    known = geo.known_point(place)
+    if known:
+        lat, lng = known
+    elif lat is None or lng is None:
         lat, lng = geo.centroid(iso3)
     lat, lng, changed = geo.fix_point(iso3, lat, lng)
     if changed:
@@ -328,8 +369,8 @@ def normalize_card(card: dict, geo: Geo, plan: str) -> dict | None:
     why = norm_text(str(card.get("why") or ""))
     if not brief:
         brief = plan
-    if not why:
-        why = "这件事主要影响当地和周边地区，暂时看不出和我们的直接关系。"
+    if not why or any(phrase in why for phrase in ("主要影响当地和周边地区", "暂时看不出和我们的直接关系", "暂无直接关系")):
+        why = ""
 
     return {
         "title": title,
@@ -401,20 +442,29 @@ def step_c(
         source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
         story["n"] = len(source_ids)
         story["sources"] = _sources(source_ids, items)
+        if story["n"] <= 1:
+            story["imp"] = min(story["imp"], 5 if all(items[i].get("is_opinion") for i in source_ids) else 6)
         stories.append(story)
     return stories
 
 
 def _sources(source_ids: Iterable[int], items: Sequence[dict]) -> list[dict]:
-    out, seen = [], set()
-    for index in source_ids:
+    out, seen_urls, counts = [], set(), {}
+    ordered_ids = sorted(source_ids, key=lambda index: not bool(items[index].get("zh")))
+    for index in ordered_ids:
         item = items[index]
-        if item.get("url") and item["url"] in seen:
+        url = item.get("url") or ""
+        if url and url in seen_urls:
             continue
-        seen.add(item.get("url") or item["title"])
+        name = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(item.get("source", "")), flags=re.I).strip()
+        key = re.sub(r"[^\w\u4e00-\u9fff]+", "", name).lower() or name.lower()
+        if counts.get(key, 0) >= 2:
+            continue
+        seen_urls.add(url or item["title"])
+        counts[key] = counts.get(key, 0) + 1
         out.append(
             {
-                "name": item.get("source", ""),
+                "name": name,
                 "title": item["title"],
                 "url": item.get("url", ""),
                 "zh": bool(item.get("zh")),
@@ -433,12 +483,17 @@ def merge_story(a: dict, b: dict) -> dict:
     merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     if len(b.get("brief") or "") > len(merged.get("brief") or ""):
         merged["brief"] = b["brief"]
-    seen, sources = set(), []
-    for source in list(a.get("sources", [])) + list(b.get("sources", [])):
+    seen, media_counts, sources = set(), {}, []
+    merged_sources = sorted(list(a.get("sources", [])) + list(b.get("sources", [])), key=lambda s: not bool(s.get("zh")))
+    for source in merged_sources:
         key = source.get("url") or source.get("title")
         if key in seen:
             continue
+        media = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(source.get("name", "")), flags=re.I).strip().lower()
+        if media_counts.get(media, 0) >= 2:
+            continue
         seen.add(key)
+        media_counts[media] = media_counts.get(media, 0) + 1
         sources.append(source)
     merged["sources"] = sources[:6]
     merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
@@ -467,18 +522,27 @@ def data_summary(layers: dict) -> dict:
     if chokes:
         moved = sorted(chokes, key=lambda c: -abs(c["week"] - c["base"]) / max(c["base"], 1))[:5]
         out["chokepoints"] = [
-            f"{c['name_zh']}近7天日均{c['week']}艘，前4周{c['base']}艘" for c in moved
+            f"{c['name_zh']}近7天日均{c['week']}艘，前4周{c['base']}艘，截至{c.get('asof')}，滞后{c.get('lag_days', 0)}天" for c in moved
         ]
     yields_ = layers.get("yields") or {}
     if yields_:
         out["yields"] = {
-            code: {label: value for label, _, value in (data.get("curve") or [])}
+            code: {"date": data.get("date"), "curve": {label: value for label, _, value in (data.get("curve") or [])}}
             for code, data in yields_.items()
         }
     fx_ = layers.get("fx")
     if fx_:
         out["fx"] = {"from": fx_.get("from"), "to": fx_.get("to"),
                      "change": fx_.get("change"), "rate": fx_.get("rate")}
+        out["fx"]["cny_rates"] = fx_.get("cny_rates")
+    markets_ = layers.get("markets")
+    if markets_:
+        out["markets"] = {
+            "asof": markets_.get("asof"),
+            "commodities": [{"id": x.get("id"), "price": x.get("price"), "change_pct": x.get("change_pct")} for x in (markets_.get("commodities") or [])],
+            "indices": [{"id": x.get("id"), "price": x.get("price"), "change_pct": x.get("change_pct")} for x in (markets_.get("indices") or [])],
+            "crypto": markets_.get("crypto"), "dxy": markets_.get("dxy"),
+        }
     quakes_ = layers.get("quakes") or []
     if quakes_:
         out["quakes"] = [
@@ -687,6 +751,38 @@ def translate_quake_places(client: LLMClient, quakes: Sequence[dict]) -> list[di
     return out
 
 
+def translate_hazards(client: LLMClient, quakes: Sequence[dict], disasters: Sequence[dict]) -> tuple[list[dict], list[dict]]:
+    """一次调用翻译地震和 GDACS 灾害，预警等级用固定中文映射。"""
+    quake_places = sorted({q.get("place") for q in quakes if q.get("place")})
+    hazard_names = sorted({(d.get("name") or "") for d in disasters})
+    countries = sorted({(d.get("country") or "") for d in disasters})
+    prompt = {"quakes": quake_places, "disasters": hazard_names, "countries": countries}
+    mapping = {}
+    try:
+        doc = client.chat_json(
+            "把输入中的英文地震地名和灾害名称、国家名翻成自然简体中文。只输出 JSON："
+            "{\"quakes\":{英文:中文},\"disasters\":{英文:中文},\"countries\":{英文:中文}}",
+            json.dumps(prompt, ensure_ascii=False), "hazards-zh",
+        )
+        mapping = doc if isinstance(doc, dict) else {}
+    except LLMError as exc:
+        _log(f"  layers: 灾害翻译失败（{exc}）")
+    qout = []
+    for quake in quakes:
+        item = dict(quake)
+        item["place_zh"] = (mapping.get("quakes") or {}).get(item.get("place")) or item.get("place_zh") or None
+        qout.append(item)
+    dout = []
+    levels = {"Red": "红色预警", "Orange": "橙色预警", "Green": "绿色关注"}
+    for disaster in disasters:
+        item = dict(disaster)
+        item["name_zh"] = (mapping.get("disasters") or {}).get(item.get("name")) or item.get("name") or ""
+        item["country_zh"] = (mapping.get("countries") or {}).get(item.get("country")) or item.get("country") or ""
+        item["level_zh"] = levels.get(item.get("level"), item.get("level") or "")
+        dout.append(item)
+    return qout, dout
+
+
 # ---------------------------------------------------------------- 总流程
 def build(
     client: LLMClient,
@@ -742,7 +838,7 @@ def build(
 
     notes = meta.get("data_notes") or {}
     data_notes = {
-        key: norm_text(str(notes.get(key) or "")) for key in ("chokepoints", "yields", "fx", "quakes")
+        key: norm_text(str(notes.get(key) or "")) for key in ("markets", "chokepoints", "yields", "fx", "quakes")
     }
 
     prev_map = {
@@ -753,6 +849,7 @@ def build(
         and isinstance(row.get("prev"), (int, float))
         and int(row["id"]) in ids
     }
+    apply_story_status(stories, prev, prev_map)
     _log(
         f"  stories: D 步关联 {len(links)} 条、主线 {len(threads)} 条、"
         f"对上上一版 {len(prev_map)} 件（{_seconds(started)}）"

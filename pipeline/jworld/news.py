@@ -21,6 +21,8 @@ UA = (
 ACITY_URL = "https://news.acity.me/search.json"
 ACITY_BASE = "https://news.acity.me"
 PER_FEED = 25
+OPINION_PATHS = ("/commentary/", "/opinion/", "/editorial/", "/analysis/", "/column/")
+OPINION_PREFIXES = ("commentary:", "opinion:", "editorial:", "analysis:", "column:")
 
 
 def _log(msg: str) -> None:
@@ -43,6 +45,16 @@ def parse_date(value: str | None) -> datetime | None:
         except ValueError:
             return None
     return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
+
+
+def annotate(item: dict, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    when = parse_date(item.get("time")) if item.get("time") else None
+    item["hours_ago"] = round(max(0.0, (now - when).total_seconds() / 3600), 1) if when else None
+    title = str(item.get("title") or "").strip().lower()
+    url = str(item.get("url") or "").lower()
+    item["is_opinion"] = any(path in url for path in OPINION_PATHS) or title.startswith(OPINION_PREFIXES)
+    return item
 
 
 def load_feeds(path: str | None = None) -> list[dict]:
@@ -92,7 +104,7 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                     break
         if date and date < cutoff:
             continue
-        items.append(
+        items.append(annotate(
             {
                 "title": title,
                 "summary": summary,
@@ -103,7 +115,7 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                 "topic": feed.get("topic", ""),
                 "region": feed.get("region", "global"),
             }
-        )
+        ))
     return items[:PER_FEED]
 
 
@@ -153,7 +165,7 @@ def parse_acity(rows) -> list[dict]:
         if not title or not when.startswith(("今天", "昨天")):
             continue
         path = (row.get("u") or "").strip()
-        out.append(
+        out.append(annotate(
             {
                 "title": title,
                 "summary": clean(row.get("d"))[:400],
@@ -164,7 +176,7 @@ def parse_acity(rows) -> list[dict]:
                 "topic": "zh",
                 "region": "global",
             }
-        )
+        ))
     return out
 
 
@@ -203,7 +215,7 @@ def fetch_all(feeds_path: str | None = None) -> dict:
     items = dedupe(items)
     _log(
         f"  news: RSS {rss['feeds_ok']}/{rss['feeds_total']} 源，"
-        f"标题 {rss['items']} 条，去重后共 {len(items)} 条，"
+        f"标题 {len(rss['items'])} 条，去重后共 {len(items)} 条，"
         f"耗时 {(datetime.now(timezone.utc) - started).total_seconds():.0f}s"
     )
     return {

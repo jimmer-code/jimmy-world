@@ -44,7 +44,8 @@ site/data/
     "is_china": false,                            // 涉华
     "n": 19,                                      // 归并进来的报道篇数
     "sources": [{ "name": "Reuters", "title": "原标题", "url": "https://…", "zh": false }],
-    "first_seen": "2026-11-23T08:00:00Z"          // 这件事第一次出现在哪一版的时间（跨版次延续时保持不变）
+    "first_seen": "2026-11-23T08:00:00Z",         // 这件事第一次出现在哪一版的时间（跨版次延续时保持不变）
+    "status": "new"                               // new|developing|ongoing，可选，事件演进状态
   }],
 
   "links": [{ "a": 12, "b": 7, "reason": "≤20 字：它们怎么连在一起", "kind": "cause|same_thread|market|response" }],
@@ -59,12 +60,13 @@ site/data/
 
   "data": {
     "quakes":      [{ "lat":0,"lng":0,"mag":5.1,"place":"…","place_zh":"…","time":"ISO","depth":10 }],
-    "disasters":   [{ "lat":0,"lng":0,"type":"TC|FL|WF|VO|DR","name":"…","level":"Green|Orange|Red","country":"…" }],
-    "chokepoints": [{ "name":"Strait of Hormuz","name_zh":"霍尔木兹海峡","lat":0,"lng":0,"week":2.3,"base":3.8,"tanker":1.1,"container":0.2,"asof":"2026-11-15","spark":[…42 个日值] }],
+    "disasters":   [{ "lat":0,"lng":0,"type":"TC|FL|WF|VO|DR","name":"…","name_zh":"…","level":"Green|Orange|Red","level_zh":"绿色关注","country":"…","country_zh":"…" }],
+    "chokepoints": [{ "name":"Strait of Hormuz","name_zh":"霍尔木兹海峡","lat":0,"lng":0,"week":2.3,"base":3.8,"tanker":1.1,"container":0.2,"asof":"2026-11-15","lag_days":9,"spark":[…42 个日值] }],
     "yields":      { "US": { "date":"2026-11-20","curve":[["2Y",2,4.63],["10Y",10,4.92]] }, "DE": {…}, "JP": {…} },
-    "fx":          { "from":"2026-11-13","to":"2026-11-23","change":{"CNY":0.11}, "rate":{"CNY":7.1} }   // change: 本币兑美元 %，正=升值
+    "fx":          { "from":"2026-11-13","to":"2026-11-23","change":{"CNY":0.11}, "rate":{"CNY":7.1}, "cny_rates":{"USD":7.1,"EUR":8.1,"JPY100":4.7,"HKD":0.91,"GBP":9.2} },
+    "markets":     { "asof":"2026-11-24T01:20:00Z", "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶"}], "indices":[{"id":"spx","name":"标普500","price":7237.17,"change_pct":4.73,"region":"americas"}], "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}], "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08} }
   },
-  "data_notes": { "chokepoints": "一句话解读", "yields": "…", "fx": "…", "quakes": "…" }
+  "data_notes": { "markets":"一句话解读", "chokepoints": "一句话解读", "yields": "…", "fx": "…", "quakes": "…" }
 }
 ```
 

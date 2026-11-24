@@ -686,12 +686,6 @@
    "region": "asia"
   },
   {
-   "name": "MIIT (China)",
-   "url": "https://api.worldmonitor.app/api/miit-news",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
    "name": "MOFCOM (China)",
    "url": "https://news.google.com/rss/search?q=site%3Amofcom.gov.cn%20when%3A7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
    "topic": "asia",

@@ -128,6 +128,8 @@ def validate_edition(
                 warn(f"{where} 坐标 ({lat},{lng}) 离 {iso3} 较远")
         if not isinstance(story.get("thread"), (str, type(None))):
             err(f"{where}.thread 必须是主线 id 或 null")
+        if story.get("status") is not None and story.get("status") not in ("new", "developing", "ongoing"):
+            err(f"{where}.status 不在 new/developing/ongoing")
         if not isinstance(story.get("is_china"), bool):
             err(f"{where}.is_china 必须是布尔值")
         if not _is_int(story.get("n")) or story["n"] < 1:
@@ -267,18 +269,32 @@ def validate_edition(
     for index, item in enumerate(data.get("disasters") or []):
         if not isinstance(item, dict) or not item.get("type"):
             err(f"data.disasters[{index}] 缺少 type")
+        elif item.get("level_zh") is not None and item.get("level_zh") not in ("红色预警", "橙色预警", "绿色关注"):
+            err(f"data.disasters[{index}].level_zh 不合法")
     for index, item in enumerate(data.get("chokepoints") or []):
         if not isinstance(item, dict) or not item.get("name") or not item.get("name_zh"):
             err(f"data.chokepoints[{index}] 缺少 name/name_zh")
+        elif item.get("lag_days") is not None and (not _is_int(item["lag_days"]) or item["lag_days"] < 0):
+            err(f"data.chokepoints[{index}].lag_days 必须是非负整数")
     if data.get("yields") is not None and not isinstance(data["yields"], dict):
         err("data.yields 必须是对象或 null")
     if data.get("fx") is not None and not isinstance(data["fx"], dict):
         err("data.fx 必须是对象或 null")
+    if data.get("markets") is not None and not isinstance(data["markets"], dict):
+        err("data.markets 必须是对象或 null")
+    markets = data.get("markets")
+    if isinstance(markets, dict):
+        for key in ("commodities", "indices", "crypto"):
+            if key in markets and not isinstance(markets[key], list):
+                err(f"data.markets.{key} 必须是数组")
 
     notes = doc.get("data_notes")
     if not isinstance(notes, dict):
         err("data_notes 必须是对象")
     else:
+        for key in ("markets", "chokepoints", "yields", "fx", "quakes"):
+            if key in notes and not isinstance(notes[key], str):
+                err(f"data_notes.{key} 必须是字符串")
         for key, value in notes.items():
             if not isinstance(value, str):
                 err(f"data_notes.{key} 必须是字符串")
