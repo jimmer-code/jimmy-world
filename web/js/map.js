@@ -6,7 +6,7 @@
 // 标记：只画正面可见的点并在球缘渐隐；五件大事编号图钉、同城聚合气泡、防碰撞标签、拱起的大圆关联弧线与光流、专题图层。
 import {
   esc, clamp, isDesktop, reducedMotion, CAT, CAT_KEYS, catOf, ccls,
-  cpShort, cpName, cpPct, CP_CORE, chg, quakePlace, disasterZh, makeGeo, fmtNum, dateMD, fmtDay,
+  cpShort, cpName, cpPct, chg, quakePlace, disasterZh, makeGeo, fmtNum, dateMD, fmtDay,
   oneSentence, clipText, icon, REGION_BOX,
 } from "./util.js";
 import { buildLanes, laneAt } from "./lanes.js";
@@ -37,11 +37,27 @@ const REGION_VIEW = {
   oceania: { lng: 150, lat: -24, zoom: 2 },
 };
 
+// 航运主干道（权重 ×3，恒标名字）；其余咽喉按 权重 × |偏离| 竞争标签位
+const CP_MAJOR = new Set(["Strait of Hormuz", "Suez Canal", "Bab el-Mandeb Strait", "Malacca Strait", "Panama Canal", "Taiwan Strait", "Bosporus Strait", "Cape of Good Hope"]);
+// 股市短标签：world[].label 优先，旧版次没有 label 时用 ISO3 → 短名兜底；STOCK_PT 是放标签的代表点（国土质心常跑偏）
+const ISO_SHORT = { USA: "美", CHN: "中", HKG: "港", TWN: "台", JPN: "日", KOR: "韩", IND: "印", DEU: "德", GBR: "英", FRA: "法", AUS: "澳", BRA: "巴", CAN: "加", SGP: "新", ITA: "意", ESP: "西", RUS: "俄", MEX: "墨", IDN: "印尼", ZAF: "南非", SAU: "沙", TUR: "土", NLD: "荷", CHE: "瑞", NZL: "新西兰", ARG: "阿根廷", CHL: "智利", POL: "波", ISR: "以", ARE: "阿", NOR: "挪", SWE: "瑞典" };
+const STOCK_PT = { USA: [-98, 39], CHN: [104, 35], HKG: [114.2, 22.3], TWN: [121, 23.7], JPN: [138, 37], KOR: [127.9, 36.4], IND: [79, 22.5], DEU: [10.4, 51], GBR: [-1.8, 53.5], FRA: [2.4, 46.6], AUS: [134, -25], BRA: [-52, -10], CAN: [-106, 56], SGP: [103.8, 1.35] };
+// 标题卡尺寸档：先全宽标题，挤不下缩到 10 字，再缩字号一级——平面图 5 卡必现，绝不丢卡
+const CTIERS = [
+  { clip: 16, fs: 14, sub: 12, h: 44 },
+  { clip: 10, fs: 14, sub: 12, h: 44 },
+  { clip: 10, fs: 12.5, sub: 11, h: 38 },
+];
+
 const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, val) { try { localStorage.setItem(k, val); } catch { /* 无痕模式不记 */ } },
 };
+
+// 跨模块契约：map.js 自己把地区改回全球时派发（main.js 是地区状态的所有者，不在此直接改它的状态）
+const dispatchRegion = (region, source) =>
+  document.dispatchEvent(new CustomEvent("jw:regionchange", { bubbles: true, detail: { region, source } }));
 
 // 太阳直射点的对跖点（夜半球中心），用于晨昏线
 function antisolar(d = new Date()) {
@@ -99,6 +115,7 @@ export function createMap({ el, on }) {
   let pinch = null;
   const pointers = new Map();
   let hovering = false;
+  let autoHold = false; // main.js 通过 holdAuto() 在右栏详情期间按住自转
   let lastInteract = 0;
   let autoOn = store.get(AUTO_KEY) ? store.get(AUTO_KEY) === "on" : !reducedMotion();
   let autoSpeed = 0;
@@ -113,6 +130,7 @@ export function createMap({ el, on }) {
   let nightRings = null;
   let blocks = [];
   let blocksAt = 0;
+  let dbgLayout = null;
   let hits = [];
   const pinPos = new Map();
   let tip = null;
@@ -135,9 +153,23 @@ export function createMap({ el, on }) {
   const st = { focusQ: null, mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null };
 
   /* ---------- 调色板（CSS 变量） ---------- */
+  // 细斜纹（股市专题无数据国家底色）：8px 对角线平铺
+  function hatch(color) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 8;
+    const g2 = c.getContext("2d");
+    g2.strokeStyle = color;
+    g2.lineWidth = 1;
+    g2.beginPath();
+    g2.moveTo(-2, 10);
+    g2.lineTo(10, -2);
+    g2.stroke();
+    return ctx.createPattern(c, "repeat");
+  }
   function readPalette() {
     const cs = getComputedStyle(document.documentElement);
     const g = (k, fb = "") => cs.getPropertyValue(k).trim() || fb;
+    const dark = document.documentElement.dataset.theme === "dark";
     pal = {
       font: g("--font-ui", "sans-serif"),
       oceanHi: g("--g-ocean-hi", "#dfe8f2"), oceanMid: g("--g-ocean-mid", "#c9d6e4"), oceanLo: g("--g-ocean-lo", "#b3c3d6"),
@@ -153,9 +185,13 @@ export function createMap({ el, on }) {
       up: g("--up-mk"), down: g("--down-mk"), flatMk: g("--flat-mk"), upT: g("--up"), downT: g("--down"),
       fx: { up: [1, 2, 3, 4].map((i) => g(`--fx-up-${i}`)), down: [1, 2, 3, 4].map((i) => g(`--fx-down-${i}`)) },
       lane: g("--g-lane", "#0071e3"), ship: g("--g-ship", "#0071e3"),
+      // 航运警示色（--g-ship-*）与股市无数据底（--g-nodata）由 app.css 提供；缺失时用内置兜底，不报错
+      shipOk: g("--g-ship-ok", dark ? "#8198b3" : "#7487a0"), shipWarn: g("--g-ship-warn", dark ? "#ff9f0a" : "#ff9500"), shipDanger: g("--g-ship-danger", dark ? "#ff453a" : "#ff3b30"),
+      nodata: g("--g-nodata", dark ? "rgba(255,255,255,0.07)" : "rgba(110,110,115,0.10)"),
       lv: { red: g("--lv-red"), orange: g("--lv-orange"), green: g("--lv-green") }, qk: g("--qk"),
       cat: Object.fromEntries(CAT_KEYS.map((k) => [k, { c: g(`--c-${k}`), pin: g(`--c-${k}-pin`), on: g(`--c-${k}-on`, "#fff") }])),
     };
+    pal.nodataPat = hatch(pal.nodata);
     textCache.clear();
     groupsCache = null;
   }
@@ -231,7 +267,7 @@ export function createMap({ el, on }) {
   }
   function autoWanted(now) {
     return autoOn && inView && !document.hidden && viewMode === "globe" && morph === 0 && !reducedMotion()
-      && !drag && !pinch && !flight && !inertia && !hovering && st.hover == null
+      && !drag && !pinch && !flight && !inertia && !hovering && !autoHold && st.hover == null
       && st.sel == null && !st.thread && !st.country && st.region === "global" && !(tip && tip.pinned)
       && now - lastInteract > AUTO_IDLE;
   }
@@ -270,7 +306,7 @@ export function createMap({ el, on }) {
       if (Math.abs(zoomTarget - v.zoom) > 0.0004) { v.zoom += (zoomTarget - v.zoom) * (1 - Math.exp(-dt / 85)); busy = true; } else v.zoom = zoomTarget;
     }
     const want = autoWanted(now) ? AUTO_SPEED : 0;
-    autoSpeed += (want - autoSpeed) * (1 - Math.exp(-dt / 650));
+    autoSpeed += (want - autoSpeed) * (1 - Math.exp(-dt / (want ? 650 : 240))); // 停转 240ms 内平稳减速到 0，恢复则缓一些
     if (autoSpeed > 0.00002) { v.lng -= autoSpeed * dt; busy = true; } else if (!want) autoSpeed = 0;
     clampView();
     const ambient = hasAmbient();
@@ -332,14 +368,14 @@ export function createMap({ el, on }) {
         if (iso === selIso || iso === st.country) add("sel", pal.sel, pal.selLine, f);
       } else if (st.mode === "stocks") {
         const val = stocks.get(iso)?.change_pct;
-        if (Number.isFinite(val) && Math.abs(val) >= 0.05) {
+        if (Number.isFinite(val)) {
           const a = Math.abs(val);
           const step = a >= 3 ? 4 : a >= 1.5 ? 3 : a >= 0.5 ? 2 : 1;
           add(`${val > 0 ? "u" : "d"}${step}`, pal.fx[val > 0 ? "up" : "down"][step - 1], null, f);
-        }
+        } else add("nd", pal.nodataPat, null, f); // 无数据：细斜纹，和低涨跌色阶区分开
       }
     }
-    const order = ["h0", "h1", "h2", "h3", "h4", "dim", "thread", "d1", "d2", "d3", "d4", "u1", "u2", "u3", "u4", "sel"];
+    const order = ["h0", "h1", "h2", "h3", "h4", "dim", "thread", "nd", "d1", "d2", "d3", "d4", "u1", "u2", "u3", "u4", "sel"];
     groupsCache = order.filter((k) => m.has(k)).map((k) => {
       const g = m.get(k);
       return { fill: g.fill, line: g.line, fc: { type: "FeatureCollection", features: g.list } };
@@ -492,7 +528,8 @@ export function createMap({ el, on }) {
     const obstacles = [];
     const modeItems = [];
     const settled = t === 0 || t === 1;
-    if (st.mode === "ships") { if (settled) drawLanes(now); drawShips(obstacles, modeItems); }
+    if (st.mode === "ships") { if (settled) drawLanes(now); drawShips(obstacles, modeItems, now); }
+    if (st.mode === "stocks" && settled) stockItems(modeItems);
     if (st.focusQ) drawDisaster(now, obstacles, modeItems);
     const news = st.mode === "news";
     if (news && settled) drawArcs(now);
@@ -532,6 +569,19 @@ export function createMap({ el, on }) {
   const countryDim = (c) => (st.region !== "global" && c.region !== st.region) || (st.thread && ![...c.ids].some((id) => st.thread.has(id)));
 
   const overlapR = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const segSeg = (a, b, c, d) => {
+    const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  const ptInR = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
+  // 线段–矩形求交：引线是否穿透标签 / 标题卡矩形用这条，不只看端点
+  const segRect = (a, b, r) => {
+    if (ptInR(a, r) || ptInR(b, r)) return true;
+    const c1 = { x: r.x, y: r.y }, c2 = { x: r.x + r.w, y: r.y }, c3 = { x: r.x + r.w, y: r.y + r.h }, c4 = { x: r.x, y: r.y + r.h };
+    return segSeg(a, b, c1, c2) || segSeg(a, b, c2, c3) || segSeg(a, b, c3, c4) || segSeg(a, b, c4, c1);
+  };
+  // 引线落在卡片上的端点：锚点水平对齐到卡边，垂直取最近的边
+  const leadTo = (p, b) => ({ x: clamp(p.x, b.x + 10, b.x + b.w - 10), y: p.y < b.y ? b.y : p.y > b.y + b.h ? b.y + b.h : b.y + b.h / 2 });
   const CHIP_H = 24;
   function chipBox(c, p) {
     const fn = fontOf(13, 600);
@@ -562,22 +612,20 @@ export function createMap({ el, on }) {
     ctx.fillText(`${c.n} 件`, b.x + 10 + measure(c.zh, font) + 5, b.y + b.h / 2 + 0.5);
   }
 
-  const CARD_H = 44;
-  function cardSize(s) {
-    const title = clipText(s.title, 16);
+  function cardSize(s, tier) {
+    const title = clipText(s.title, tier.clip);
     const sub = `${CAT[catOf(s.cat)]} · ${clipText(s.place || s.country || "", 12)}`;
-    const ww = Math.max(measure(title, fontOf(14, 600)), measure(sub, fontOf(12, 400))) + 30;
-    return { title, sub, ww };
+    const ww = Math.max(measure(title, fontOf(tier.fs, 600)), measure(sub, fontOf(tier.sub, 400))) + 30;
+    return { title, sub, ww, fs: tier.fs, sfs: tier.sub };
   }
   function drawCard(s, b, anchor, a, info) {
     const c = pal.cat[catOf(s.cat)];
     const hl = st.hover === s.id || st.sel === s.id;
+    const at = leadTo(anchor, b);
     ctx.globalAlpha = a * 0.7;
     ctx.beginPath();
     ctx.moveTo(anchor.x, anchor.y);
-    const ex = clamp(anchor.x, b.x + 10, b.x + b.w - 10);
-    const ey = anchor.y < b.y ? b.y : anchor.y > b.y + b.h ? b.y + b.h : b.y + b.h / 2;
-    ctx.lineTo(ex, ey);
+    ctx.lineTo(at.x, at.y);
     ctx.lineWidth = 1;
     ctx.strokeStyle = pal.labelInk;
     ctx.stroke();
@@ -599,12 +647,12 @@ export function createMap({ el, on }) {
     ctx.fill();
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = fontOf(14, 600);
+    ctx.font = fontOf(info.fs, 600);
     ctx.fillStyle = pal.labelInk;
     ctx.fillText(info.title, b.x + 18, b.y + 16);
-    ctx.font = fontOf(12, 400);
+    ctx.font = fontOf(info.sfs, 400);
     ctx.fillStyle = pal.labelSub;
-    ctx.fillText(info.sub, b.x + 18, b.y + 32);
+    ctx.fillText(info.sub, b.x + 18, b.y + b.h - 11);
   }
   function drawAnchor(x, y, cat) {
     const c = pal.cat[catOf(cat)];
@@ -622,11 +670,151 @@ export function createMap({ el, on }) {
     ctx.fill();
   }
 
+  /* 标题卡槽位法：可见区外圈划槽位（左右两列为主、上下补位），锚点与槽位都按对可见区中心的极角排序，
+     保序匹配（枚举锚点 0 的落槽 + 单调队列 DP）取引线总代价最小的一组，再两两换槽 / 挪空槽修复，
+     保证引线两两不交叉、不穿透国家标签和其它卡片；平面图下逐级缩尺寸，5 张卡全部必现不丢弃。 */
+  function genSlots(tier, V, cx, cy) {
+    const slots = [];
+    const step = tier.h + 9;
+    for (let y = V.y0 + tier.h / 2 + 2; y <= V.y1 - tier.h / 2 - 2; y += step) {
+      slots.push({ side: 0, x: V.x0, y });
+      slots.push({ side: 1, x: V.x1, y });
+    }
+    for (let x = V.x0 + 64; x <= V.x1 - 64; x += 150) {
+      slots.push({ side: 2, x, y: V.y0 });
+      slots.push({ side: 3, x, y: V.y1 });
+    }
+    for (const s of slots) s.ang = Math.atan2(s.y - cy, s.x - cx);
+    return slots;
+  }
+  function slotRect(s, ww, hh, V) {
+    if (s.side === 0) return { x: s.x, y: s.y - hh / 2, w: ww, h: hh };
+    if (s.side === 1) return { x: s.x - ww, y: s.y - hh / 2, w: ww, h: hh };
+    if (s.side === 2) return { x: s.x - ww / 2, y: s.y, w: ww, h: hh };
+    return { x: s.x - ww / 2, y: s.y - hh, w: ww, h: hh };
+  }
+  function cardViol(e, fixed, assign) {
+    let v = 0;
+    for (const r of fixed) {
+      if (r.owner === e.a.s.id) continue;
+      if (overlapR(e.b, r)) v += 2;
+      if (segRect(e.seg.a, e.seg.b, r)) v += 1;
+    }
+    for (const o of assign) {
+      if (o === e) continue;
+      if (overlapR(e.b, o.b)) v += 3;
+      if (segRect(e.seg.a, e.seg.b, o.b)) v += 3;
+      if (segSeg(e.seg.a, e.seg.b, o.seg.a, o.seg.b)) v += 3;
+    }
+    return v;
+  }
+  const totalViol = (assign, fixed) => assign.reduce((s, e) => s + cardViol(e, fixed, assign), 0);
+  function repairCards(assign, slots, tier, fixed, V) {
+    const reseat = (e, s) => {
+      const b = slotRect(s, e.info.ww, tier.h, V);
+      e.slot = s;
+      e.b = b;
+      e.seg = { a: e.a.p, b: leadTo(e.a.p, b) };
+    };
+    for (let it = 0; it < 40; it++) {
+      const base = totalViol(assign, fixed);
+      if (!base) return;
+      let improved = false;
+      for (let i = 0; i < assign.length && !improved; i++) {
+        for (let j = i + 1; j < assign.length && !improved; j++) {
+          const si = assign[i].slot, sj = assign[j].slot;
+          reseat(assign[i], sj);
+          reseat(assign[j], si);
+          if (totalViol(assign, fixed) < base) improved = true;
+          else { reseat(assign[i], si); reseat(assign[j], sj); }
+        }
+      }
+      if (improved) continue;
+      const used = new Set(assign.map((e) => e.slot));
+      for (const e of assign) {
+        if (!cardViol(e, fixed, assign)) continue;
+        const keep = e.slot;
+        let bs = keep, bv = cardViol(e, fixed, assign);
+        for (const s of slots) {
+          if (used.has(s)) continue;
+          reseat(e, s);
+          const v = cardViol(e, fixed, assign);
+          if (v < bv) { bv = v; bs = s; }
+        }
+        reseat(e, bs);
+        if (bs !== keep) improved = true;
+      }
+      if (!improved) break;
+    }
+  }
+  function assignCards(anchors, tier, fixed, V, cx, cy) {
+    const slots = genSlots(tier, V, cx, cy);
+    const A = anchors.map((a) => ({ s: a.s, p: a.p, info: cardSize(a.s, tier), ang: Math.atan2(a.p.y - cy, a.p.x - cx) }));
+    A.sort((x, y) => x.ang - y.ang);
+    const N = A.length, S = slots.length;
+    if (!S) return { assign: [], viol: 0 };
+    const cost = A.map((a) => slots.map((s) => {
+      const b = slotRect(s, a.info.ww, tier.h, V);
+      const at = leadTo(a.p, b);
+      let pen = s.side >= 2 ? 0.4 : 0; // 上下行是补位，左右两列优先
+      if (b.x < V.x0 - 0.5 || b.y < V.y0 - 0.5 || b.x + b.w > V.x1 + 0.5 || b.y + b.h > V.y1 + 0.5) pen += 5;
+      for (const r of fixed) {
+        if (r.owner === a.s.id) continue;
+        if (overlapR(b, r)) pen += 3;
+        if (segRect(a.p, at, r)) pen += 1.5;
+      }
+      return { tot: pen * 300 + Math.hypot(at.x - a.p.x, at.y - a.p.y), b, at };
+    }));
+    let bestSel = null;
+    if (S >= N) {
+      let bt = Infinity;
+      // 保序匹配：锚点、槽位都按极角排好，保序分配本身就近乎不交叉；枚举锚点 0 落在哪个槽位
+      for (let p0 = 0; p0 < S; p0++) {
+        const rows = [new Float64Array(S).fill(Infinity)];
+        const par = [new Int16Array(S).fill(-1)];
+        for (let j = 0; j <= S - N; j++) rows[0][j] = cost[0][(p0 + j) % S].tot;
+        for (let i = 1; i < N; i++) {
+          rows.push(new Float64Array(S).fill(Infinity));
+          par.push(new Int16Array(S).fill(-1));
+          let m = Infinity, mk = -1;
+          for (let j = i; j <= S - N + i; j++) {
+            if (rows[i - 1][j - 1] < m) { m = rows[i - 1][j - 1]; mk = j - 1; }
+            rows[i][j] = m + cost[i][(p0 + j) % S].tot;
+            par[i][j] = mk;
+          }
+        }
+        let bj = -1;
+        for (let j = N - 1; j < S; j++) if (rows[N - 1][j] < bt) { bt = rows[N - 1][j]; bj = j; }
+        if (bj < 0) continue;
+        bestSel = new Array(N);
+        for (let i = N - 1, j = bj; i >= 0; i--) { bestSel[i] = (p0 + j) % S; j = par[i][j]; }
+      }
+    }
+    if (!bestSel) bestSel = A.map((_, i) => i % S); // 槽位比卡少的极端情况：顺序塞，交给修复兜底
+    const assign = A.map((a, i) => {
+      const c = cost[i][bestSel[i]];
+      return { a, slot: slots[bestSel[i]], b: c.b, seg: { a: a.p, b: c.at }, info: a.info };
+    });
+    repairCards(assign, slots, tier, fixed, V);
+    return { assign, viol: totalViol(assign, fixed) };
+  }
+  function layoutCards(anchors, V, fixed) {
+    const cx = (V.x0 + V.x1) / 2, cy = (V.y0 + V.y1) / 2;
+    let best = null;
+    for (const tier of CTIERS) {
+      const lay = assignCards(anchors, tier, fixed, V, cx, cy);
+      if (!best || lay.viol < best.viol) best = lay;
+      if (!lay.viol) break;
+    }
+    return best.assign;
+  }
+
   function drawNews(obstacles, interactive) {
     cardIds = new Set();
-    const B = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
-    const free = (b) => b.x >= B.x0 && b.y >= B.y0 && b.x + b.w <= B.x1 && b.y + b.h <= B.y1 && !blocks.some((q) => overlapR(q, b));
-    const live = (p) => p && p.a > 0.35 && p.x > B.x0 && p.x < B.x1;
+    dbgLayout = null;
+    const V = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
+    const free = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1 && !blocks.some((q) => overlapR(q, b));
+    const live = (p) => p && p.a > 0.35 && p.x > V.x0 && p.x < V.x1;
     // 五件大事的发生地（类别色点）先定下来，国家标签和卡片都要让开它们
     const tops = [...topRank.keys()].map((id) => byId.get(id)).filter(Boolean);
     const anchors = [];
@@ -642,52 +830,47 @@ export function createMap({ el, on }) {
       const p = s && !topRank.has(id) ? P(s.lng, s.lat, 0) : null;
       if (live(p)) countryDots.push({ s, p });
     }
-    const dots = [...anchors, ...countryDots].map((o) => box(o.p.x, o.p.y, 7));
+    // 去重：已有标题卡的国家不再画「XX 1 件」；n ≥ 2 的件数标签保留但避开标题卡
+    const topIso = new Set(anchors.map((a) => a.s.iso3).filter(Boolean));
+    const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, 7), owner: o.s.id }));
     const taken = [];
     // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
-    const placeChip = (ch) => {
-      for (const dy of [0, 18, -18, 30, -30, 44]) {
-        const b = { ...ch.b, y: ch.b.y + dy };
-        const pad = { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 };
-        if (free(b) && !taken.some((q) => overlapR(q, pad)) && !dots.some((q) => overlapR(q, b))) { ch.b = b; taken.push(b); ch.ok = true; return; }
+    const placeChip = (ch, extraRects = [], extraSegs = []) => {
+      for (const dy of [0, 18, -18, 30, -30, 44, -44, 58]) {
+        for (const dx of [0, 16, -16]) {
+          const b = { ...ch.b, x: ch.b.x + dx, y: ch.b.y + dy };
+          const pad = { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 };
+          if (!free(b) || taken.some((q) => overlapR(q, pad)) || dots.some((q) => overlapR(q, b))) continue;
+          if (extraRects.some((q) => overlapR(q, b)) || extraSegs.some((sg) => segRect(sg.a, sg.b, pad))) continue;
+          ch.b = b;
+          taken.push(b);
+          ch.ok = true;
+          return;
+        }
+      }
+      if (ch.must) { // 「一定显示」兜底：仍不压发生地，但允许贴着其它标签
+        for (const dy of [0, 18, -18, 30, -30, 44]) {
+          const b = { ...ch.b, y: ch.b.y + dy };
+          if (free(b) && !dots.some((q) => overlapR(q, b))) { ch.b = b; taken.push(b); ch.ok = true; return; }
+        }
       }
     };
-    // 1) 2 件以上的国家标签先占位：新闻多的国家一定看得见
+    // 1) 2 件以上的国家标签先占位：新闻多的国家一定看得见，卡片布局时绕开
     const chips = [];
     for (const c of countryMarks) {
       const p = P(c.lng, c.lat, 0);
       if (!live(p)) continue;
+      if (topIso.has(c.iso) && c.n < 2) continue;
       const ch = { c, p, b: chipBox(c, p), must: c.n >= 2 || c.iso === st.country, ok: false };
       chips.push(ch);
       if (ch.must) placeChip(ch);
     }
-    // 2) 五件大事：标题卡在发生地周围找空位，绕开国家标签和其它卡片
-    const cards = [];
-    const desk = isDesktop();
-    for (const { s, p } of anchors) {
-      if (!desk) break; // 手机屏太小：只留发生地的点，标题看右栏
-      const info = cardSize(s);
-      const ww = info.ww;
-      let pick = null;
-      for (const d of [56, 86, 120, 160, 210]) {
-        for (const ang of [-60, -120, -30, -150, 30, 150, 60, 120, -90, 90]) {
-          const r = ang * RAD;
-          const cx = p.x + Math.cos(r) * d * 1.1;
-          const cy = p.y + Math.sin(r) * d * 0.62;
-          const b = { x: cx - ww / 2, y: cy - CARD_H / 2, w: ww, h: CARD_H };
-          const pad = { x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 8 };
-          if (!free(b) || taken.some((q) => overlapR(q, pad)) || anchors.some((o) => overlapR(box(o.p.x, o.p.y, 8), pad))) continue;
-          pick = b;
-          break;
-        }
-        if (pick) break;
-      }
-      if (!pick) continue;
-      taken.push(pick);
-      cards.push({ s, p, b: pick, info });
-    }
-    // 3) 剩下 1 件的国家：有空位才标
-    for (const ch of chips) if (!ch.ok && !ch.must) placeChip(ch);
+    // 2) 五件大事标题卡：槽位法分配（手机屏只留点，标题看右栏）
+    const cards = isDesktop() && anchors.length ? layoutCards(anchors, V, [...taken, ...dots, ...blocks]) : [];
+    const cardRects = cards.map((cd) => cd.b);
+    const leaderSegs = cards.map((cd) => cd.seg);
+    // 3) 剩下 1 件的国家：有空位才标，也不能压卡片和引线
+    for (const ch of chips) if (!ch.ok && !ch.must) placeChip(ch, cardRects, leaderSegs);
     // 绘制顺序：国家标签 → 连线与卡片 → 发生地的点
     for (const ch of chips) {
       if (!ch.ok) continue;
@@ -696,12 +879,16 @@ export function createMap({ el, on }) {
       if (interactive) hits.push({ rect: ch.b, type: "country", iso: ch.c.iso, ll: [ch.c.lng, ch.c.lat] });
     }
     for (const cd of cards) {
-      const a = cd.p.a * (dimmed(cd.s) ? 0.35 : 1);
-      drawCard(cd.s, cd.b, cd.p, a, cd.info);
+      const a = cd.a.p.a * (dimmed(cd.a.s) ? 0.35 : 1);
+      drawCard(cd.a.s, cd.b, cd.a.p, a, cd.info);
       obstacles.push(cd.b);
-      cardIds.add(cd.s.id);
-      if (interactive) hits.push({ rect: cd.b, type: "story", id: cd.s.id });
+      cardIds.add(cd.a.s.id);
+      if (interactive) hits.push({ rect: cd.b, type: "story", id: cd.a.s.id });
     }
+    dbgLayout = {
+      cards: cards.map((cd) => ({ id: cd.a.s.id, rect: { ...cd.b }, leader: { x1: cd.seg.a.x, y1: cd.seg.a.y, x2: cd.seg.b.x, y2: cd.seg.b.y } })),
+      chips: chips.filter((ch) => ch.ok).map((ch) => ({ iso: ch.c.iso, rect: { ...ch.b } })),
+    };
     // 点开某个国家时，把它的每件事都标出来（类别色小点，悬停看标题）
     for (const { s, p } of countryDots) {
       ctx.globalAlpha = p.a;
@@ -879,7 +1066,7 @@ export function createMap({ el, on }) {
     ctx.save();
     ctx.lineCap = "round";
     for (const l of lanes) {
-      const col = l.blocked ? pal.lv.orange : pal.lane;
+      const col = l.blocked ? pal.shipWarn : pal.lane;
       ctx.beginPath();
       path({ type: "LineString", coordinates: l.line });
       ctx.setLineDash(l.blocked ? [5, 5] : []);
@@ -891,7 +1078,7 @@ export function createMap({ el, on }) {
     ctx.setLineDash([]);
     const tail = 0.022;
     for (const l of lanes) {
-      const col = l.blocked ? pal.lv.orange : pal.ship;
+      const col = l.blocked ? pal.shipWarn : pal.ship;
       const gap = l.total / l.ships;
       const speed = SHIP_SPEED * (l.blocked ? 0.45 : 1);
       for (let i = 0; i < l.ships; i++) {
@@ -930,22 +1117,37 @@ export function createMap({ el, on }) {
     ctx.globalAlpha = 1;
   }
 
-  function drawShips(obstacles, items) {
+  function drawShips(obstacles, items, now) {
     for (const cp of ed.data?.chokepoints || []) {
       const p = P(cp.lng, cp.lat);
       if (!p) continue;
       const pct = cpPct(cp);
-      const big = Math.abs(pct ?? 0) >= 15;
-      const s = big ? 7.5 : 5.5;
-      const col = pct == null || Math.abs(pct) < 0.5 ? pal.flatMk : pct > 0 ? pal.up : pal.down;
+      const major = CP_MAJOR.has(cp.name);
+      // 航运语义色：只有「下降」才是警示（≤-15% 橙 / ≤-35% 红），回升与正常都是中性蓝灰
+      const warn = pct != null && pct <= -15;
+      const danger = pct != null && pct <= -35;
+      const col = danger ? pal.shipDanger : warn ? pal.shipWarn : pal.shipOk;
+      const s = warn ? 7.5 : 5.5;
+      const base = Number.isFinite(cp.base) && cp.base > 0 ? cp.base : 15;
       ctx.globalAlpha = p.a;
-      if (big) {
-        ctx.globalAlpha = p.a * 0.2;
+      if (warn) {
+        ctx.globalAlpha = p.a * (danger ? 0.24 : 0.17);
         ctx.beginPath();
         ctx.arc(p.x, p.y, s + 7, 0, TAU);
         ctx.fillStyle = col;
         ctx.fill();
         ctx.globalAlpha = p.a;
+        // 锐减脉冲：base < 15 艘/天的小海峡不画脉冲光圈，免得基数小反而抢镜（主干道除外）
+        if (danger && (base >= 15 || major) && !reducedMotion()) {
+          const ph = (now % 2400) / 2400;
+          ctx.globalAlpha = p.a * (1 - ph) * 0.5;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, s + 4 + ph * 15, 0, TAU);
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = col;
+          ctx.stroke();
+          ctx.globalAlpha = p.a;
+        }
       }
       ctx.beginPath();
       ctx.moveTo(p.x, p.y - s);
@@ -960,16 +1162,44 @@ export function createMap({ el, on }) {
       ctx.stroke();
       hits.push({ x: p.x, y: p.y, r: 14, type: "cp", cp });
       obstacles.push(box(p.x, p.y, s + 2));
-      if (CP_CORE.has(cp.name) || big) {
-        const ar = pct == null ? "" : pct > 0.5 ? "▲" : pct < -0.5 ? "▼" : "";
+      // 标签：主干道（权重 3）恒标名字；其余只标受阻的，偏离按 base<15 → ×base/15 阻尼后竞争
+      if (major || warn) {
+        const damped = Math.abs(pct ?? 0) * (base < 15 ? base / 15 : 1);
+        const ar = pct == null || Math.abs(pct) < 0.5 ? "" : pct > 0 ? "▲" : "▼";
         items.push({
-          key: `cp-${cp.name}`, x: p.x, y: p.y, r: s + 3, a: p.a, fs: 12, wt: 500,
-          parts: [{ t: cpShort(cp) }, ...(pct == null ? [] : [{ t: ` ${ar}${Math.abs(pct).toFixed(0)}%`, c: pct > 0.5 ? pal.upT : pct < -0.5 ? pal.downT : null }])],
-          prio: (big ? 50 : 0) + Math.abs(pct ?? 0),
+          key: `cp-${cp.name}`, x: p.x, y: p.y, r: s + 3, a: p.a, fs: 12, wt: major ? 600 : 500,
+          parts: [{ t: cpShort(cp) }, ...(ar ? [{ t: ` ${ar}${Math.abs(pct).toFixed(0)}%`, c: warn ? col : null }] : [])],
+          prio: (major ? 3 : 1) * damped, forced: major,
         });
       }
     }
     ctx.globalAlpha = 1;
+  }
+
+  // 股市短标签：「美 +4.7%」直接标在图上，做碰撞避让，放不下的按 |涨跌| 小的先舍
+  function stockItems(items) {
+    const featBy = new Map(feats.map((f) => [f.properties.iso, f]));
+    for (const x of ed?.data?.markets?.world || []) {
+      const iso = x?.iso;
+      const val = Number(x?.change_pct);
+      if (!iso || !Number.isFinite(val)) continue;
+      const lab = x.label || ISO_SHORT[iso];
+      if (!lab) continue;
+      let ll = STOCK_PT[iso];
+      if (!ll) {
+        const f = featBy.get(iso);
+        if (!f) continue;
+        ll = d3.geoCentroid(f);
+      }
+      const p = P(ll[0], ll[1]);
+      if (!p) continue;
+      const up = val > 0.049, dn = val < -0.049;
+      items.push({
+        key: `f-${iso}`, x: p.x, y: p.y, r: 4, a: p.a, fs: 12, wt: 600,
+        parts: [{ t: `${lab} ` }, { t: `${up ? "+" : dn ? "-" : ""}${Math.abs(val).toFixed(1)}%`, c: up ? pal.upT : dn ? pal.downT : null }],
+        prio: Math.abs(val),
+      });
+    }
   }
 
   // 地震 / 灾害不再单独成专题：只在从数据卡点过来时画这一个标记
@@ -1182,6 +1412,13 @@ export function createMap({ el, on }) {
     return `<div class="gt-t">${esc(f.properties.zh)}<span class="gt-n">${list.length} 件要闻</span></div>
       <ul class="gt-list">${list.slice(0, 3).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>`;
   }
+  // 航运浮卡里的涨跌也按警示语义着色：下降才是警示色，回升中性
+  const cpChg = (pct) => {
+    if (!Number.isFinite(pct)) return `<span class="chg flat">—</span>`;
+    const c = pct <= -35 ? pal.shipDanger : pct <= -15 ? pal.shipWarn : "var(--ink-2)";
+    const ar = pct > 0.05 ? "▲" : pct < -0.05 ? "▼" : "";
+    return `<span class="chg" style="color:${c}">${ar ? `<i>${ar}</i>` : ""}${Math.abs(pct).toFixed(2)}%</span>`;
+  };
   function cpTip(cp) {
     const pct = cpPct(cp);
     const kv = [
@@ -1191,7 +1428,7 @@ export function createMap({ el, on }) {
     ].filter(([, x]) => x);
     const sp = (cp.spark || []).filter(Number.isFinite);
     return `<div class="gt-t">${esc(cpName(cp))}</div>
-      <div class="gt-big"><b class="num">${fmtNum(cp.week, 1)}</b><small>艘/天</small>${chg(pct, 0)}</div>
+      <div class="gt-big"><b class="num">${fmtNum(cp.week, 1)}</b><small>艘/天</small>${cpChg(pct)}</div>
       ${kv.length ? `<dl class="gt-kv">${kv.map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join("")}</dl>` : ""}
       ${sp.length > 1 ? `<svg class="gt-spark" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkD(sp)}"/></svg>` : ""}
       ${cp.asof ? `<p class="gt-sub">截至 ${dateMD(cp.asof, "zh")}</p>` : ""}`;
@@ -1387,8 +1624,11 @@ export function createMap({ el, on }) {
     drag = null;
     canvas.classList.remove("is-drag");
     if (!d) return;
-    if (!d.moved && e.type === "pointerup") clickAt(d.x, d.y);
-    else if (d.moved && e.timeStamp - d.t < 90) {
+    if (!d.moved && e.type === "pointerup") {
+      // 触屏被动态：无位移的 tap 只是激活地图，不触发点击；激活态恢复正常点击
+      if (touchMode === "passive" && e.pointerType === "touch") setTouchMode("active");
+      else clickAt(d.x, d.y);
+    } else if (d.moved && e.timeStamp - d.t < 90) {
       const sp = Math.hypot(d.vx, d.vy);
       if (sp > 0.006) { const k = Math.min(1, 0.7 / sp); inertia = { vx: d.vx * k, vy: d.vy * k }; }
     }
@@ -1397,13 +1637,56 @@ export function createMap({ el, on }) {
   }
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { hovering = true; kick(); } });
   canvas.addEventListener("pointerleave", (e) => {
     if (e.pointerType !== "mouse") return;
-    hovering = false;
     if (!drag) { setHover(null); setHoverIso(null); hideTip(); canvas.style.cursor = ""; }
+  });
+  // 自转暂停看整个舞台（含悬浮右栏）：鼠标进入即平稳减速到 0，离开 2.6s 后恢复
+  const stageEl = el.closest("#stage") || el.parentElement || el;
+  stageEl.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { hovering = true; kick(); } });
+  stageEl.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "mouse") return;
+    hovering = false;
     interacted();
   });
+
+  /* ---------- 触屏两态：被动（竖滑让页面）/ 激活（地图接管手势） ---------- */
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  let touchMode = null;
+  let touchIdleT = 0;
+  let hintEl = null;
+  function setTouchMode(m) {
+    if (!coarse || touchMode === m) return;
+    touchMode = m;
+    stageEl.dataset.touch = m;
+    canvas.style.touchAction = m === "passive" ? "pan-y" : "none";
+    if (hintEl) {
+      if (m === "active") { hintEl.dataset.act = "touch-done"; hintEl.textContent = "完成"; }
+      else { delete hintEl.dataset.act; hintEl.textContent = "点按地图后可自由拖动"; }
+    }
+    document.dispatchEvent(new CustomEvent("jw:touchmode", { bubbles: true, detail: { mode: m } }));
+    armTouchIdle();
+  }
+  function armTouchIdle() {
+    clearTimeout(touchIdleT);
+    if (coarse && touchMode === "active") touchIdleT = setTimeout(() => setTouchMode("passive"), 8000);
+  }
+  if (coarse) {
+    hintEl = document.createElement("button");
+    hintEl.type = "button";
+    hintEl.className = "g-touch-hint float";
+    hintEl.addEventListener("click", () => setTouchMode(touchMode === "active" ? "passive" : "active"));
+    el.appendChild(hintEl);
+    setTouchMode("passive");
+    // 舞台滚出视口一半以上 → 回被动，不拦页面滚动
+    new IntersectionObserver((en) => {
+      if (touchMode === "active" && (en[0]?.intersectionRatio ?? 1) < 0.5) setTouchMode("passive");
+    }, { threshold: [0, 0.5] }).observe(stageEl);
+  }
+  const touchTic = (e) => { if (coarse && e.pointerType === "touch") armTouchIdle(); };
+  canvas.addEventListener("pointerdown", touchTic);
+  canvas.addEventListener("pointermove", touchTic);
+  canvas.addEventListener("pointerup", touchTic);
   addEventListener("scroll", () => { lastScroll = performance.now(); }, { passive: true });
   canvas.addEventListener("wheel", (e) => {
     const now = performance.now();
@@ -1529,7 +1812,7 @@ export function createMap({ el, on }) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
   setInterval(() => { anti = antisolar(); nightRings = null; invalidate(); }, 60e3);
 
-  return {
+  const api = {
     mount(edition, countries) {
       ed = edition;
       const all = (ed.stories || []).filter((s) => s && s.id != null);
@@ -1563,10 +1846,12 @@ export function createMap({ el, on }) {
     geo: () => geo,
     setMode(m) { st.mode = m; st.focusQ = null; st.hoverIso = null; groupsCache = null; hideTip(true); blocksAt = 0; invalidate(); },
     setRegion(id) {
-      st.region = REGION_BOX[id] ? id : "global";
+      const r = REGION_BOX[id] ? id : "global";
+      if (r === st.region) return; // 幂等：同地区不派发、不飞行
+      st.region = r;
       groupsCache = null;
-      flyTo(regionTarget(st.region));
-      if (st.region === "global") interacted();
+      flyTo(regionTarget(r));
+      if (r === "global") interacted();
     },
     setThread(ids, arcs = []) {
       st.thread = ids ? new Set(ids) : null;
@@ -1613,7 +1898,7 @@ export function createMap({ el, on }) {
     hover(id) { setHover(id); },
     flyTo(lng, lat, zoomMul = 2) { flyTo({ lng, lat, zoom: Math.max(v.zoom * zoomMul, 2) }); },
     zoomBy(f) { flight = null; zoomTarget = clamp(zoomTarget * f, ...ZOOM[viewMode]); interacted(); kick(); },
-    home() { st.region = "global"; groupsCache = null; flyTo(regionTarget("global")); interacted(); },
+    home() { st.region = "global"; groupsCache = null; flyTo(regionTarget("global")); interacted(); dispatchRegion("global", "reset"); },
     focusChoke(name) {
       const cp = (ed?.data?.chokepoints || []).find((c) => c.name === name);
       if (!cp) return;
@@ -1652,9 +1937,14 @@ export function createMap({ el, on }) {
       kick();
     },
     autoOn: () => autoOn,
+    holdAuto(on) { autoHold = !!on; kick(); }, // main.js 在右栏详情期间按住自转
     refresh() { blocksAt = 0; invalidate(); },
+    // 仅调试用：本帧标题卡矩形与引线段，供验收脚本检查交叉 / 穿透
+    _debugLayout: () => dbgLayout,
     resize,
   };
+  globalThis.__jwMap = api; // 验收脚本用：_debugLayout() 等调试口
+  return api;
 }
 
 function sparkD(vals) {
