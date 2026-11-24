@@ -569,9 +569,9 @@ def data_summary(layers: dict) -> dict:
         }
     fx_ = layers.get("fx")
     if fx_:
-        out["fx"] = {"from": fx_.get("from"), "to": fx_.get("to"),
-                     "change": fx_.get("change"), "rate": fx_.get("rate")}
-        out["fx"]["cny_rates"] = fx_.get("cny_rates")
+        main = ("CNY", "JPY", "EUR", "GBP", "HKD", "KRW")
+        out["fx"] = {"usd_today": fx_.get("usd"), "from": fx_.get("from"), "to": fx_.get("to"),
+                     "change_vs_usd_week": {k: v for k, v in (fx_.get("change") or {}).items() if k in main}}
     markets_ = layers.get("markets")
     if markets_:
         out["markets"] = {

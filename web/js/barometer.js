@@ -2,12 +2,13 @@
 // 市场、汇率、国债、海上咽喉、地震与灾害。每块数据缺失就整块不出；新字段（markets / ashare / calendar / cny_rates / lag_days / name_zh…）
 // 有就用，没有就前端推算。涨跌一律红涨绿跌配 ▲▼。
 import {
-  esc, fmtNum, chg, chgCls, sparkPath, cnyRates, lagDays, dateMD, CUR_ZH,
+  esc, fmtNum, chg, chgCls, sparkPath, usdRates, lagDays, dateMD,
   cpName, cpPct, CP_CORE, quakePlace, disasterZh, fmtClock, fmtDay, num, fmtYi, editionKind, icon,
 } from "./util.js";
 
-const YZH = { US: "美国", DE: "德国", JP: "日本" };
-const HIGH10 = { US: 4.5, DE: 3.0, JP: 2.0 };
+const YZH = { CN: "中国", US: "美国", JP: "日本", DE: "德国" };
+const HIGH10 = { CN: 3.0, US: 4.5, DE: 3.0, JP: 2.0 };
+const YORDER = Object.keys(YZH);
 const tenor = (y, t) => y?.curve?.find((p) => p[0] === t)?.[2];
 
 export function yieldState(k, y) {
@@ -34,17 +35,8 @@ function curveSvg(curve, w, h, cls = "") {
   return `<svg class="curve ${cls}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="c-area" d="${area}"/><path class="c-line" d="${d}"/>${dots}</svg>`;
 }
 
-const yieldEntries = (ed) => Object.entries(ed?.data?.yields || {}).filter(([k, val]) => YZH[k] && val?.curve?.length);
-
-// 地球「金融」专题里浮动的三张国债小卡
-export function yieldMini(ed) {
-  return yieldEntries(ed).map(([k, val]) => {
-    const s = yieldState(k, val);
-    return `<div class="ymini"><div class="ym-h"><b>${YZH[k]}国债</b><span class="ystate ${s.cls}">${s.zh}</span></div>
-      ${curveSvg(val.curve, 132, 34, s.cls)}
-      <div class="ym-v"><span>10年期</span><b class="num">${fmtNum(tenor(val, "10Y"), 2)}%</b></div></div>`;
-  }).join("");
-}
+const yieldEntries = (ed) => Object.entries(ed?.data?.yields || {}).filter(([k, val]) => YZH[k] && val?.curve?.length)
+  .sort((a, b) => YORDER.indexOf(a[0]) - YORDER.indexOf(b[0]));
 
 // 在 markets 列表里按 id 或中文名找一项行情
 function findMk(list, ids, re) {
@@ -257,14 +249,14 @@ export function marketTab(ed, { hasBriefing = false } = {}) {
         <ul class="stocks">${pick.map((x) => stockRow(x.name || x.id, fmtNum(num(x.price)), x.change_pct)).join("")}</ul></section>`);
     }
   }
-  // 更早的版次连 markets 都没有：用人民币汇率和十年期国债撑起这一页
+  // 更早的版次连 markets 都没有：用美元汇率和十年期国债撑起这一页
   if (!parts.length) {
     const fx = ed?.data?.fx;
-    const cny = (cnyRates(fx) || []).filter((x) => ["USD", "EUR", "JPY100", "HKD"].includes(x.k));
-    if (cny.length) {
+    const usd = (usdRates(fx) || []).filter((x) => ["CNY", "JPY", "EUR", "HKD"].includes(x.code));
+    if (usd.length) {
       const span = fx?.from && fx?.to ? `${dateMD(fx.from)}–${dateMD(fx.to)}` : "";
-      parts.push(`<section class="mt-sec"><header class="mt-h"><h3>人民币汇率</h3>${span ? `<span class="pill num">${esc(span)}</span>` : ""}</header>
-        <ul class="stocks">${cny.map((x) => stockRow(x.name, fmtNum(x.v, 4), x.chg)).join("")}</ul></section>`);
+      parts.push(`<section class="mt-sec"><header class="mt-h"><h3>1 美元可以换</h3>${span ? `<span class="pill num">${esc(span)}</span>` : ""}</header>
+        <ul class="stocks">${usd.map((x) => stockRow(x.name, fmtNum(x.rate, x.rate >= 100 ? 2 : 4), x.chg)).join("")}</ul></section>`);
     }
     const ys = yieldEntries(ed).filter(([, val]) => tenor(val, "10Y") != null);
     if (ys.length) {
@@ -285,8 +277,7 @@ export function renderPulse(ed, geo) {
   const pm = editionKind(ed) === "pm";
   const items = [];
   const add = (label, value, delta, jump, sub = "") => items.push({ label, value, delta: num(delta), jump, sub });
-  const cny = cnyRates(d.fx);
-  const usd = cny?.find((x) => x.k === "USD");
+  const usd = usdRates(d.fx)?.find((x) => x.code === "CNY");
   const us10 = tenor(d.yields?.US, "10Y");
 
   const ash = ashOf(ed);
@@ -313,7 +304,7 @@ export function renderPulse(ed, geo) {
     if (brent) add("原油", fmtNum(num(brent.price), 2), brent.change_pct, "baro-markets");
     if (gold) add("黄金", fmtNum(num(gold.price), 0), gold.change_pct, "baro-markets");
   }
-  if (usd) add("美元/人民币", fmtNum(usd.v, 4), usd.chg, "baro-fx");
+  if (usd) add("美元/人民币", fmtNum(usd.rate, 4), usd.chg, "baro-fx");
   if (us10 != null) add("美债10年期", `${fmtNum(us10, 2)}%`, null, "baro-yields");
   if (!m) {
     const hz = (d.chokepoints || []).find((c) => c.name === "Strait of Hormuz");
@@ -354,25 +345,20 @@ function marketsTile(m, note) {
     `<section><h4>${t}</h4><ul class="stocks">${rows.join("")}</ul></section>`).join("")}</div>`, { cls: "t-markets", note });
 }
 
-function fxTile(fx, note) {
-  if (!fx) return "";
-  const cny = cnyRates(fx);
-  const rows = Object.entries(fx.change || {}).filter(([c, val]) => CUR_ZH[c] && Number.isFinite(val))
-    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-  if (!cny && !rows.length) return "";
-  const max = Math.max(...rows.map(([, val]) => Math.abs(val)), 0.5);
-  const bars = rows.map(([c, val], i) => {
-    const wd = Math.max((Math.abs(val) / max) * 50, 0.6);
-    return `<li class="fxb${i >= 8 ? " extra" : ""}${c === "CNY" ? " cny" : ""}"><span class="fx-n">${CUR_ZH[c]}</span>
-      <span class="track"><i class="${chgCls(val)}" style="${val >= 0 ? "left:50%" : `left:${(50 - wd).toFixed(1)}%`};width:${wd.toFixed(1)}%"></i></span>
-      ${chg(val)}</li>`;
-  }).join("");
-  const range = fx.from && fx.to ? `${dateMD(fx.from)}–${dateMD(fx.to)}` : "";
-  return tile("baro-fx", "汇率", range, `
-    ${cny ? `<ul class="cny">${cny.map((x) => `<li><span class="cny-k">${x.k === "JPY100" ? "100 日元" : `1 ${esc(x.name)}`}</span>
-      <span class="cny-v num">${fmtNum(x.v, 4)}<small>元</small></span>${x.chg != null ? chg(x.chg) : ""}</li>`).join("")}</ul>` : ""}
-    ${rows.length ? `<div class="fx-axis" aria-hidden="true"><em>▼ 对美元贬值</em><em>对美元升值 ▲</em></div><ul class="fxbars">${bars}</ul>
-      ${rows.length > 8 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${rows.length} 种货币</button>` : ""}` : ""}`, { cls: "t-fx", note });
+// 汇率：以美元为基准，只列券商常看的几种；涨跌是美元相对该货币（红 = 美元走强）
+function fxTile(fx, markets, note) {
+  const rows = usdRates(fx);
+  if (!rows) return "";
+  const daily = rows[0].daily;
+  const dxy = markets?.dxy && Number.isFinite(num(markets.dxy.price)) ? markets.dxy : null;
+  const chip = daily ? (fx.asof ? `${fmtDay(fx.asof)} ${fmtClock(fx.asof)}` : "") : fx.from && fx.to ? `${dateMD(fx.from)}–${dateMD(fx.to)}` : "";
+  const row = (k, v, unit, c, cls = "") => `<li class="${cls}"><span class="cny-k">${k}</span>
+      <span class="cny-v num">${v}${unit ? `<small>${esc(unit)}</small>` : ""}</span>${chg(c)}</li>`;
+  return tile("baro-fx", "美元汇率", chip, `
+    ${dxy ? `<ul class="cny dxy">${row("美元指数", fmtNum(num(dxy.price), 2), "", num(dxy.change_pct))}</ul>` : ""}
+    <p class="fx-base">1 美元可以换</p>
+    <ul class="cny">${rows.map((x) => row(esc(x.name), fmtNum(x.rate, x.rate >= 100 ? 2 : 4), x.unit, x.chg)).join("")}</ul>
+    <p class="fx-foot">涨跌是美元相对该货币${daily ? "今天" : "近一周"}的变化：▲ 美元变贵，▼ 美元变便宜</p>`, { cls: "t-fx", note });
 }
 
 function yieldsTile(ed, note) {
@@ -430,7 +416,7 @@ export function renderBarometer(ed, geo) {
   const d = ed?.data || {};
   return [
     marketsTile(d.markets, n.markets),
-    fxTile(d.fx, n.fx),
+    fxTile(d.fx, d.markets, n.fx),
     shipsTile(ed, n.chokepoints),
     yieldsTile(ed, n.yields),
     quakesTile(ed, geo, n.quakes),

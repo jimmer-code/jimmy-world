@@ -69,9 +69,14 @@ site/data/
     "quakes":      [{ "lat":0,"lng":0,"mag":5.1,"place":"…","place_zh":"…","time":"ISO","depth":10 }],
     "disasters":   [{ "lat":0,"lng":0,"type":"TC|FL|WF|VO|DR","name":"…","name_zh":"…","level":"Green|Orange|Red","level_zh":"红色预警","country":"…","country_zh":"…" }],
     "chokepoints": [{ "name":"Strait of Hormuz","name_zh":"霍尔木兹海峡","lat":0,"lng":0,"week":2.3,"base":3.8,"tanker":1.1,"container":0.2,"asof":"2026-11-15","lag_days":9,"spark":[…42 个日值] }],
-    "yields":      { "US": { "date":"2026-11-20","curve":[["2Y",2,4.63],["10Y",10,4.92]] }, "DE": {…}, "JP": {…} },
-    "fx":          { "from":"2026-11-13","to":"2026-11-23","change":{"CNY":0.11}, "rate":{"CNY":7.1}, "cny_rates":{"USD":7.1,"EUR":8.1,"JPY100":4.7,"HKD":0.91,"GBP":9.2} },
-    "markets":     { "asof":"2026-11-24T01:20:00Z", "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶"}], "indices":[{"id":"spx","name":"标普500","price":7237.17,"change_pct":4.73,"region":"americas"}], "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}], "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08} },
+    "yields":      { "US": { "date":"2026-11-20","curve":[["2Y",2,4.63],["10Y",10,4.92]] }, "DE": {…}, "JP": {…}, "CN": {…} },   // CN 来自东方财富，2/5/10/30 年；单个国家失败就缺这个 key
+    "fx":          { "from":"2026-11-13","to":"2026-11-23","change":{"CNY":0.11}, "rate":{"CNY":7.1}, "cny_rates":{"USD":7.1,"EUR":8.1,"JPY100":4.7,"HKD":0.91,"GBP":9.2},
+                     // 网页汇率卡只用 usd：以美元为基准的主流汇率（新浪实时），rate = 1 美元换多少该货币，change_pct = 美元相对该货币当日涨跌（正 = 美元走强）
+                     "asof":"2026-11-24T10:50:00Z",
+                     "usd":[{"code":"CNY","name":"在岸人民币","unit":"元","rate":6.6621,"change_pct":-0.07,"date":"2026-11-24"}] },   // code ∈ CNY/CNH/JPY/EUR/GBP/HKD/KRW
+    "markets":     { "asof":"2026-11-24T01:20:00Z", "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶"}], "indices":[{"id":"spx","name":"标普500","price":7237.17,"change_pct":4.73,"region":"americas"}], "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}], "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08},
+                     // 地图「股市」专题：每个国家一只代表股指，按 ISO3 给国家上色；time 是 ISO 时间或 YYYY-MM-DD，可为 null
+                     "world":[{"iso":"KOR","name":"韩国KOSPI","price":5006.03,"change_pct":6.32,"time":"2026-11-24T06:30:00Z"}] },
 
     "ashare": {                                   // 可选：A 股盘面复盘（抓不到为 null）
       "asof": "2026-11-24T07:05:00Z",

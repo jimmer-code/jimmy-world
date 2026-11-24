@@ -261,31 +261,95 @@ def yields(now: datetime | None = None) -> dict:
         if label in ("1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y") and value not in ("", "-")
     ]
     out["JP"] = {"date": data[0].replace("/", "-"), "curve": curve}
+    try:
+        cn = _china_yields()
+        if cn:
+            out["CN"] = cn
+    except Exception as exc:
+        _log(f"  yields: 中国国债失败 {type(exc).__name__}")
     return out
 
 
-def fx(now: datetime | None = None) -> dict:
+# 东方财富「中美国债收益率」：中国 2/5/10/30 年
+CN_YIELD_COLS = (("2Y", 2, "EMM00588704"), ("5Y", 5, "EMM00166462"), ("10Y", 10, "EMM00166466"), ("30Y", 30, "EMM00166469"))
+
+
+def _china_yields() -> dict | None:
+    doc = json.loads(get(
+        "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_TREASURYYIELD"
+        "&columns=ALL&sortColumns=SOLAR_DATE&sortTypes=-1&pageNumber=1&pageSize=5"
+    ).decode("utf-8"))
+    for row in ((doc.get("result") or {}).get("data") or []):
+        curve = [[label, years, round(float(row[key]), 4)] for label, years, key in CN_YIELD_COLS if _number(row.get(key)) is not None]
+        if len(curve) >= 2:
+            return {"date": str(row.get("SOLAR_DATE", ""))[:10], "curve": curve}
+    return None
+
+
+# 美元为基准的主流汇率（新浪实时）：1 美元 = rate 个该货币；invert 表示新浪报价是「该货币兑美元」
+USD_FX_SPECS = (
+    ("CNY", "fx_susdcny", "在岸人民币", "元", False),
+    ("CNH", "fx_susdcnh", "离岸人民币", "元", False),
+    ("JPY", "fx_susdjpy", "日元", "日元", False),
+    ("EUR", "fx_seurusd", "欧元", "欧元", True),
+    ("GBP", "fx_sgbpusd", "英镑", "英镑", True),
+    ("HKD", "fx_susdhkd", "港币", "港元", False),
+    ("KRW", "fx_susdkrw", "韩元", "韩元", False),
+)
+
+
+def _usd_quotes() -> list[dict]:
+    """新浪外汇：[3]=昨收，[8]=最新价，最后一个字段=日期。change_pct 为美元相对该货币当日涨跌（正 = 美元走强）。"""
+    url = "https://hq.sinajs.cn/list=" + ",".join(spec[1] for spec in USD_FX_SPECS)
+    sina = _sina_fields(_market_get(url, {"Referer": "https://finance.sina.com.cn/"}))
+    out = []
+    for code, symbol, name, unit, invert in USD_FX_SPECS:
+        fields = sina.get(symbol) or []
+        price = _number(fields[8] if len(fields) > 8 else None) or _number(fields[1] if len(fields) > 1 else None)
+        prev = _number(fields[3] if len(fields) > 3 else None)
+        if not price or price <= 0:
+            continue
+        if invert:
+            price, prev = 1 / price, (1 / prev if prev else None)
+        out.append({"code": code, "name": name, "unit": unit, "rate": round(price, 4 if price < 100 else 2),
+                    "change_pct": _pct(price, prev), "date": fields[-1] if fields and re.match(r"\d{4}-\d\d-\d\d$", fields[-1]) else None})
+    return out
+
+
+def fx(now: datetime | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)
-    start = (now - timedelta(days=9)).strftime("%Y-%m-%d")
-    doc = json.loads(get(f"https://api.frankfurter.dev/v1/{start}..?from=USD"))
-    days = sorted(doc["rates"])
-    first, last = doc["rates"][days[0]], doc["rates"][days[-1]]
-    # 每 1 美元能换多少本币；本币兑美元变化 = first/last - 1（正 = 本币升值）
-    cny_rates = {}
-    if "CNY" in last:
-        cny_rates["USD"] = round(last["CNY"], 4)
-        for currency in ("EUR", "HKD", "GBP"):
-            if currency in last and last[currency]:
-                cny_rates[currency] = round(last["CNY"] / last[currency], 4)
-        if "JPY" in last and last["JPY"]:
-            cny_rates["JPY100"] = round(last["CNY"] / last["JPY"] * 100, 4)
-    return {
-        "from": days[0],
-        "to": days[-1],
-        "change": {k: round((first[k] / last[k] - 1) * 100, 2) for k in last if k in first},
-        "rate": last,
-        "cny_rates": cny_rates,
-    }
+    out: dict = {}
+    try:
+        start = (now - timedelta(days=9)).strftime("%Y-%m-%d")
+        doc = json.loads(get(f"https://api.frankfurter.dev/v1/{start}..?from=USD"))
+        days = sorted(doc["rates"])
+        first, last = doc["rates"][days[0]], doc["rates"][days[-1]]
+        # 每 1 美元能换多少本币；本币兑美元变化 = first/last - 1（正 = 本币升值）
+        cny_rates = {}
+        if "CNY" in last:
+            cny_rates["USD"] = round(last["CNY"], 4)
+            for currency in ("EUR", "HKD", "GBP"):
+                if currency in last and last[currency]:
+                    cny_rates[currency] = round(last["CNY"] / last[currency], 4)
+            if "JPY" in last and last["JPY"]:
+                cny_rates["JPY100"] = round(last["CNY"] / last["JPY"] * 100, 4)
+        out.update({
+            "from": days[0],
+            "to": days[-1],
+            "change": {k: round((first[k] / last[k] - 1) * 100, 2) for k in last if k in first},
+            "rate": last,
+            "cny_rates": cny_rates,
+        })
+    except Exception as exc:
+        _log(f"  fx: frankfurter失败 {type(exc).__name__}")
+    try:
+        usd = _usd_quotes()
+        if usd:
+            out["usd"] = usd
+            out["asof"] = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    except Exception as exc:
+        _log(f"  fx: 新浪外汇失败 {type(exc).__name__}")
+    return out or None
 
 
 def _number(value):
@@ -317,7 +381,7 @@ def _normal_pct(value):
 def _sina_fields(raw: bytes | str) -> dict[str, list[str]]:
     text = raw.decode("gbk", "replace") if isinstance(raw, bytes) else str(raw)
     out = {}
-    for symbol, fields in re.findall(r'var hq_str_([A-Za-z0-9_]+)="([^"]*)"', text):
+    for symbol, fields in re.findall(r'var hq_str_([A-Za-z0-9_-]+)="([^"]*)"', text):
         out[symbol] = fields.split(",")
     return out
 
@@ -414,6 +478,7 @@ def markets(now: datetime | None = None) -> dict | None:
         change = _number(row.get("f3")) if row else None
         if price is not None:
             commodities.append({"id": ident, "name": name, "price": round(price, 2), "change_pct": round(change, 2) if change is not None else None, "unit": unit})
+    world = _world_indices(now, indices)
     try:
         btc = json.loads(get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true").decode("utf-8"))
         row = btc.get("bitcoin") or {}
@@ -423,9 +488,95 @@ def markets(now: datetime | None = None) -> dict | None:
     except Exception as exc:
         _log(f"  markets: CoinGecko失败 {type(exc).__name__}")
         crypto = []
-    if not commodities and not indices and not crypto and dxy is None:
+    if not commodities and not indices and not crypto and dxy is None and not world:
         return None
-    return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"), "commodities": commodities, "indices": indices, "crypto": crypto, "dxy": dxy}
+    return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"), "commodities": commodities, "indices": indices, "crypto": crypto, "dxy": dxy, "world": world}
+
+
+# 地图「股市」专题：每个国家一只代表性股指（东方财富 secid → 国家 ISO3、中文名）
+WORLD_INDEX_SPECS = (
+    ("1.000001", "CHN", "上证指数"), ("100.HSI", "HKG", "恒生指数"), ("100.SPX", "USA", "标普500"),
+    ("100.N225", "JPN", "日经225"), ("100.KS11", "KOR", "韩国KOSPI"), ("100.TWII", "TWN", "台湾加权"),
+    ("100.SENSEX", "IND", "印度SENSEX"), ("100.AS51", "AUS", "澳洲标普200"), ("100.NZ50", "NZL", "新西兰50"),
+    ("100.STI", "SGP", "新加坡海峡时报"), ("100.JKSE", "IDN", "印尼综合"), ("100.SET", "THA", "泰国SET"),
+    ("100.KLSE", "MYS", "马来西亚KLCI"), ("100.PSI", "PHL", "菲律宾综合"), ("100.VNINDEX", "VNM", "越南胡志明"),
+    ("100.KSE100", "PAK", "巴基斯坦KSE100"), ("100.FTSE", "GBR", "英国富时100"), ("100.GDAXI", "DEU", "德国DAX"),
+    ("100.FCHI", "FRA", "法国CAC40"), ("100.MIB", "ITA", "意大利MIB"), ("100.IBEX", "ESP", "西班牙IBEX35"),
+    ("100.AEX", "NLD", "荷兰AEX"), ("100.SSMI", "CHE", "瑞士SMI"), ("100.BFX", "BEL", "比利时BFX"),
+    ("100.ATX", "AUT", "奥地利ATX"), ("100.OMXSPI", "SWE", "瑞典OMX"), ("100.OSEBX", "NOR", "挪威OSEBX"),
+    ("100.WIG", "POL", "波兰WIG"), ("100.RTS", "RUS", "俄罗斯RTS"), ("100.ISEQ", "IRL", "爱尔兰ISEQ"),
+    ("100.PSI20", "PRT", "葡萄牙PSI20"), ("100.ASE", "GRC", "希腊雅典综合"), ("100.OMXC20", "DNK", "丹麦OMXC20"),
+    ("100.HEX", "FIN", "芬兰赫尔辛基"), ("100.PX", "CZE", "捷克PX"), ("100.TSX", "CAN", "加拿大标普TSX"),
+    ("100.GSPTSE", "CAN", "加拿大标普TSX"), ("100.BVSP", "BRA", "巴西BOVESPA"), ("100.MXX", "MEX", "墨西哥BOLSA"),
+    ("100.MERV", "ARG", "阿根廷MERV"), ("100.IPSA", "CHL", "智利IPSA"), ("100.XU100", "TUR", "土耳其BIST100"),
+    ("100.TA35", "ISR", "以色列TA35"), ("100.EGX30", "EGY", "埃及EGX30"), ("100.TASI", "SAU", "沙特TASI"),
+)
+
+
+# 东财拿不到时的新浪兜底：b_* 字段 [1]=现价 [3]=涨跌幅 [6]=日期；没有日期的条目常是几个月前的旧值，一律不用
+SINA_WORLD_SPECS = (
+    ("b_HSI", "HKG", "恒生指数"), ("b_SPX", "USA", "标普500"), ("b_NKY", "JPN", "日经225"),
+    ("b_KOSPI", "KOR", "韩国KOSPI"), ("b_SENSEX", "IND", "印度SENSEX"), ("b_AS51", "AUS", "澳洲标普200"),
+    ("b_JCI", "IDN", "印尼综合"), ("b_KSE100", "PAK", "巴基斯坦KSE100"), ("b_UKX", "GBR", "英国富时100"),
+    ("b_DAX", "DEU", "德国DAX"), ("b_CAC", "FRA", "法国CAC40"), ("b_FTSEMIB", "ITA", "意大利MIB"),
+    ("b_IBEX", "ESP", "西班牙IBEX35"), ("b_AEX", "NLD", "荷兰AEX"), ("b_BEL20", "BEL", "比利时BEL20"),
+    ("b_IBOV", "BRA", "巴西BOVESPA"), ("b_XU100", "TUR", "土耳其BIST100"), ("b_TA-35", "ISR", "以色列TA35"),
+    ("b_IPSA", "CHL", "智利IPSA"),
+)
+
+
+def _world_indices(now: datetime | None = None, extra: list[dict] | None = None) -> list[dict]:
+    """全球主要股指，每个国家一只。东财不认识的代码直接缺席；东财整体失败或缺的国家用新浪兜底。"""
+    now = now or datetime.now(timezone.utc)
+    out, seen = [], set()
+
+    def push(iso, name, price, change, when):
+        if iso in seen or price is None or price <= 0 or change is None:
+            return
+        seen.add(iso)
+        out.append({"iso": iso, "name": name, "price": round(price, 2), "change_pct": round(change, 2), "time": when})
+
+    secids = ",".join(spec[0] for spec in WORLD_INDEX_SPECS)
+    try:
+        rows = _eastmoney_rows(_market_get(
+            f"https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f3,f124&secids={secids}",
+            {"Referer": "https://quote.eastmoney.com/"},
+        ))
+    except Exception as exc:
+        _log(f"  markets: 东方财富全球股指失败 {type(exc).__name__}")
+        rows = []
+    by_code = {str(row.get("f12")): row for row in rows}
+    for secid, iso, name in WORLD_INDEX_SPECS:
+        row = by_code.get(secid.split(".", 1)[1])
+        if not row:
+            continue
+        stamp = _number(row.get("f124"))
+        when = datetime.fromtimestamp(stamp, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") if stamp else None
+        push(iso, name, _number(row.get("f2")), _number(row.get("f3")), when)
+
+    missing = [spec for spec in SINA_WORLD_SPECS if spec[1] not in seen]
+    if missing:
+        try:
+            sina = _sina_fields(_market_get("https://hq.sinajs.cn/list=" + ",".join(spec[0] for spec in missing),
+                                            {"Referer": "https://finance.sina.com.cn/"}))
+        except Exception as exc:
+            _log(f"  markets: 新浪全球股指失败 {type(exc).__name__}")
+            sina = {}
+        for symbol, iso, name in missing:
+            fields = sina.get(symbol.replace("-", "_")) or sina.get(symbol) or []
+            day = fields[6] if len(fields) > 6 else ""
+            try:
+                fresh = now.date() - datetime.strptime(day, "%Y-%m-%d").date() <= timedelta(days=4)
+            except ValueError:
+                fresh = False
+            if fresh:
+                push(iso, name, _number(fields[1]), _number(fields[3]), day)
+    # 新浪/东财行情表里已有的上证、恒指等再补一次
+    for ident, iso in (("sse", "CHN"), ("hsi", "HKG"), ("spx", "USA"), ("n225", "JPN"), ("dax", "DEU")):
+        x = next((i for i in (extra or []) if i.get("id") == ident), None)
+        if x:
+            push(iso, x.get("name") or ident, _number(x.get("price")), _number(x.get("change_pct")), None)
+    return out
 
 
 def _sina_index(fields: list[str], name: str, ident: str, region: str) -> dict | None:

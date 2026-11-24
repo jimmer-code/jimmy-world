@@ -5,8 +5,8 @@
 // 交互：拖拽旋转带惯性、滚轮与双指缩放（有阻尼和上下限）、闲置极缓自转、沿球面大圆飞行、悬停毛玻璃浮卡、点国家开该国事件列表。
 // 标记：只画正面可见的点并在球缘渐隐；五件大事编号图钉、同城聚合气泡、防碰撞标签、拱起的大圆关联弧线与光流、专题图层。
 import {
-  esc, clamp, isDesktop, reducedMotion, ISO_CUR, CUR_ZH, CAT, CAT_KEYS, catOf, ccls,
-  cpShort, cpName, cpPct, CP_CORE, chg, quakePlace, disasterZh, makeGeo, fmtNum, dateMD,
+  esc, clamp, isDesktop, reducedMotion, CAT, CAT_KEYS, catOf, ccls,
+  cpShort, cpName, cpPct, CP_CORE, chg, quakePlace, disasterZh, makeGeo, fmtNum, dateMD, fmtDay,
   oneSentence, clipText, icon, REGION_BOX,
 } from "./util.js";
 
@@ -321,7 +321,7 @@ export function createMap({ el, on }) {
       m.get(key).list.push(f);
     };
     const selIso = st.sel != null ? byId.get(st.sel)?.iso3 : null;
-    const fx = ed?.data?.fx?.change || {};
+    const stocks = stockByIso();
     for (const f of feats) {
       const iso = f.properties.iso;
       if (st.mode === "news") {
@@ -329,12 +329,11 @@ export function createMap({ el, on }) {
         if (threadIso.has(iso) && !warIso.has(iso)) add("thread", pal.thread, null, f);
         if (warIso.has(iso)) add("war", pal.war, pal.warLine, f);
         if (iso === selIso || iso === st.country) add("sel", pal.sel, pal.selLine, f);
-      } else if (st.mode === "fx") {
-        const cur = ISO_CUR[iso];
-        const val = cur ? fx[cur] : null;
+      } else if (st.mode === "stocks") {
+        const val = stocks.get(iso)?.change_pct;
         if (Number.isFinite(val) && Math.abs(val) >= 0.05) {
           const a = Math.abs(val);
-          const step = a >= 2 ? 4 : a >= 1 ? 3 : a >= 0.4 ? 2 : 1;
+          const step = a >= 3 ? 4 : a >= 1.5 ? 3 : a >= 0.5 ? 2 : 1;
           add(`${val > 0 ? "u" : "d"}${step}`, pal.fx[val > 0 ? "up" : "down"][step - 1], null, f);
         }
       }
@@ -1103,12 +1102,17 @@ export function createMap({ el, on }) {
     return `<div class="gt-t">${esc(z.name)}</div>
       <div class="gt-meta"><span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span><span>${esc(z.type)}</span>${z.country ? `<span>${esc(z.country)}</span>` : ""}</div>`;
   }
-  function fxTip(f) {
-    const cur = ISO_CUR[f.properties.iso];
-    const val = cur ? ed?.data?.fx?.change?.[cur] : null;
-    if (!cur || !Number.isFinite(val)) return `<div class="gt-t">${esc(f.properties.zh)}</div><p class="gt-b">暂无该国汇率数据</p>`;
+  // 股市专题：国家 ISO3 → 该国代表股指
+  function stockByIso() {
+    return new Map((ed?.data?.markets?.world || []).filter((x) => x?.iso).map((x) => [x.iso, x]));
+  }
+  function stockTip(f) {
+    const x = stockByIso().get(f.properties.iso);
+    const val = x ? Number(x.change_pct) : NaN;
+    if (!x || !Number.isFinite(val)) return `<div class="gt-t">${esc(f.properties.zh)}</div><p class="gt-b">暂无该国股市数据</p>`;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(x.time || "") ? dateMD(x.time, "zh") : x.time ? fmtDay(x.time) : "";
     return `<div class="gt-t">${esc(f.properties.zh)}</div>
-      <div class="gt-big">${chg(val)}</div><p class="gt-sub">${esc(CUR_ZH[cur] || cur)}对美元近一周${val > 0 ? "升值" : val < 0 ? "贬值" : "持平"}</p>`;
+      <div class="gt-big">${chg(val)}</div><p class="gt-sub">${esc(x.name)} ${Number.isFinite(Number(x.price)) ? Number(x.price).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) : ""}${day ? ` · ${day}` : ""}</p>`;
   }
 
   /* ---------- 指针交互 ---------- */
@@ -1151,15 +1155,15 @@ export function createMap({ el, on }) {
       }
     } else {
       setHover(null);
-      const c = st.mode === "news" || st.mode === "fx" ? countryAt(x, y) : null;
+      const c = st.mode === "news" || st.mode === "stocks" ? countryAt(x, y) : null;
       const iso = c?.f.properties.iso || null;
       if (c && st.mode === "news" && storyIso.has(iso)) {
         cursor = "pointer";
         setHoverIso(iso);
         if (!tip?.pinned) showTip(countryTip(c.f), tip?.key === `k${iso}` ? tip.anchor : c.ll, { key: `k${iso}` });
-      } else if (c && st.mode === "fx") {
+      } else if (c && st.mode === "stocks") {
         setHoverIso(iso);
-        if (!tip?.pinned) showTip(fxTip(c.f), tip?.key === `f${iso}` ? tip.anchor : c.ll, { key: `f${iso}` });
+        if (!tip?.pinned) showTip(stockTip(c.f), tip?.key === `f${iso}` ? tip.anchor : c.ll, { key: `f${iso}` });
       } else {
         setHoverIso(null);
         hideTip();
@@ -1188,7 +1192,7 @@ export function createMap({ el, on }) {
     if (!c) { hideTip(true); return; }
     const iso = c.f.properties.iso;
     if (st.mode === "news" && storyIso.has(iso)) { hideTip(true); on.country?.(storyIso.get(iso), c.f.properties.zh, iso); }
-    else if (st.mode === "fx") showTip(fxTip(c.f), c.ll, { pinned: true });
+    else if (st.mode === "stocks") showTip(stockTip(c.f), c.ll, { pinned: true });
     else hideTip(true);
   }
 

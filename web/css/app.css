@@ -337,7 +337,7 @@ input { caret-color: var(--accent); }
 .g-tl > *, .g-tr > *, .g-bl > *, .g-br { pointer-events: auto; }
 .g-br { position: absolute; z-index: 3; right: calc(var(--rail-w) + var(--rail-gap) + 12px); bottom: 12px; }
 
-.glassy, .regions, .ctrl, .map-legend, .map-cap, .ymini, .gtip {
+.glassy, .regions, .ctrl, .map-legend, .map-cap, .gtip {
   background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   border: 0.5px solid var(--glass-line); box-shadow: var(--shadow-float);
 }
@@ -383,13 +383,6 @@ input { caret-color: var(--accent); }
 .grad i { display: inline-flex; height: 8px; border-radius: 4px; overflow: hidden; }
 .grad b { width: 12px; }
 
-.yield-cards { display: flex; flex-direction: column; gap: 8px; }
-.ymini { width: 172px; padding: 10px 12px; border-radius: var(--r-md); }
-.ym-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-sm); }
-.ym-h b { font-weight: 600; }
-.ymini .curve { width: 100%; height: 34px; margin: 6px 0 2px; }
-.ym-v { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-xs); color: var(--ink-2); }
-.ym-v b { color: var(--ink); font-size: var(--fs-sm); font-weight: 600; }
 
 /* 地球浮卡 */
 .gtip {
@@ -706,18 +699,11 @@ input { caret-color: var(--accent); }
 .cny-v { font-size: var(--fs-md); font-weight: 600; text-align: right; }
 .cny-v small { font-family: var(--font-ui); font-size: var(--fs-xs); color: var(--ink-2); margin-left: 3px; font-weight: 400; }
 .cny .chg { justify-content: flex-end; font-size: var(--fs-xs); }
-.fx-axis { display: flex; justify-content: space-between; margin-top: 16px; padding-top: 12px; border-top: 0.5px solid var(--line); font-size: var(--fs-xs); color: var(--ink-2); }
-.fx-axis em { font-style: normal; }
-.fxbars { display: grid; gap: 2px; margin-top: 6px; }
-.fxb { display: grid; grid-template-columns: 64px minmax(0, 1fr) 66px; gap: 10px; align-items: center; height: 26px; font-size: var(--fs-sm); }
-.fxb.cny .fx-n { font-weight: 700; }
-.track { position: relative; height: 8px; border-radius: 4px; background: var(--fill-2); }
-.track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line); }
-.track i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
-.track i.up { background: var(--up-mk); }
-.track i.down { background: var(--down-mk); }
-.track i.flat { background: var(--ink-3); }
-.fxb .chg { justify-content: flex-end; font-size: var(--fs-xs); }
+.cny.dxy { margin-top: 10px; }
+.cny.dxy .cny-k { font-weight: 600; }
+.fx-base { margin: 14px 0 0; padding-top: 12px; border-top: 0.5px solid var(--line); font-size: var(--fs-xs); color: var(--ink-2); }
+.fx-base + .cny { margin-top: 4px; }
+.fx-foot { margin: 12px 0 0; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.5; }
 
 .ylist { display: grid; gap: 14px; margin-top: 14px; }
 .yrow + .yrow { padding-top: 14px; border-top: 0.5px solid var(--line-2); }
@@ -862,7 +848,6 @@ input { caret-color: var(--accent); }
   .map-skeleton { right: 0; }
   .rail .v-body { overflow: visible; -webkit-mask-image: none; mask-image: none; }
   .rail[data-pane="detail"], .rail[data-pane="list"] { display: flex; }
-  .yield-cards { display: none !important; }
   .g-tl, .g-tr { top: 10px; }
   .g-tl { left: 10px; }
   .g-tr { right: 10px; }
