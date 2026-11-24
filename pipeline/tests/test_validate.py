@@ -385,3 +385,10 @@ def test_fact_view_raw_fallback():
     empty = validate.fact_view({})
     assert empty["volume"] is None and empty["near_inverted"] is None
     assert "fx" not in _check_ids("欧元兑美元下跌。", empty)
+
+
+def test_team_gate_allows_explicit_past_reference():
+    from jworld import validate
+    facts = {"team": "off"}
+    assert validate.find_violations("上周五国家队曾创纪录救市，今日未见进场。", facts) == []
+    assert validate.find_violations("今日国家队托底护盘。", facts)
