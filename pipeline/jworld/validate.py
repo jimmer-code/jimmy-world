@@ -10,7 +10,7 @@ from pathlib import Path
 from . import config
 from .geo import Geo
 
-ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm)$")
+ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -54,11 +54,18 @@ def validate_edition(
         err("version 必须是 1")
     edition = doc.get("id")
     if not isinstance(edition, str) or not ID_RE.match(edition):
-        err("id 必须是 YYYY-MM-DD-am / YYYY-MM-DD-pm")
+        err("id 必须是 YYYY-MM-DD-HH / YYYY-MM-DD-am / YYYY-MM-DD-pm")
+    elif edition.rsplit("-", 1)[-1].isdigit() and not 0 <= int(edition.rsplit("-", 1)[-1]) <= 23:
+        err("id 的小时段必须在 00-23")
     edition_type = doc.get("edition_type")
     if edition_type is not None and edition_type not in ("am", "pm"):
         err("edition_type 必须是 am 或 pm")
-    if edition_type is not None and isinstance(edition, str) and not edition.endswith(f"-{edition_type}"):
+    if (
+        edition_type is not None
+        and isinstance(edition, str)
+        and ID_RE.match(edition)
+        and config.edition_kind(edition) != edition_type
+    ):
         err("edition_type 与 id 后缀不一致")
     if not _iso(doc.get("generated")):
         err("generated 必须是 ISO 时间")

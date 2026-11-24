@@ -195,15 +195,46 @@ export function dateMD(s, sep = "/") {
   return sep === "zh" ? `${Number(m[2])}月${Number(m[3])}日` : `${Number(m[2])}${sep}${Number(m[3])}`;
 }
 
-// 版次类型：新字段 edition_type 优先，旧版次按 id 后缀推算
+// 版次时段：北京时间 7 档整点（00/06/09/12/15/18/21）+ 旧 am/pm；其他合法两位小时兜底「HH时」
+const SLOT_ZH = { "00": "深夜", "06": "晨报", "09": "早报", "12": "午报", "15": "收盘", "18": "晚报", "21": "夜报", am: "早报", pm: "晚报" };
+const LEGACY_SLOT_HOUR = { am: 7, pm: 17 }; // 旧版次没有时刻，按大致出刊时间排序
+
+// 时段信息 { code, zh, clock, kind, sortHour }：kind 取 edition_type 优先，否则 HH ≥ 12 为 pm
+export function editionSlot(idOrEd) {
+  const ed = idOrEd && typeof idOrEd === "object" ? idOrEd : null;
+  const id = String(ed ? ed.id : idOrEd ?? "");
+  const code = /^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$/.exec(id)?.[1];
+  const sortHour = code === "am" || code === "pm" ? LEGACY_SLOT_HOUR[code]
+    : /^\d{2}$/.test(code || "") && Number(code) < 24 ? Number(code) : null;
+  if (sortHour == null) return null;
+  return {
+    code,
+    zh: SLOT_ZH[code] || `${code}时`,
+    clock: code === "am" || code === "pm" ? "" : `${code}:00`,
+    kind: ed?.edition_type === "am" || ed?.edition_type === "pm" ? ed.edition_type : sortHour >= 12 ? "pm" : "am",
+    sortHour,
+  };
+}
+
+// 版次类型：新字段 edition_type 优先，否则按 id 后缀推算（-pm 或 HH ≥ 12 为 pm）
 export const editionKind = (ed) => (ed?.edition_type === "am" || ed?.edition_type === "pm"
-  ? ed.edition_type : /-pm$/.test(String(ed?.id ?? "")) ? "pm" : "am");
+  ? ed.edition_type
+  : editionSlot(ed?.id)?.kind ?? (/-pm$/.test(String(ed?.id ?? "")) ? "pm" : "am"));
 export const KIND_ZH = { am: "早报", pm: "晚报" };
 
-export function editionLabel(id) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})-(am|pm)$/.exec(String(id ?? ""));
-  if (!m) return String(id ?? "");
-  return `${Number(m[2])}月${Number(m[3])}日 ${m[4] === "am" ? "早报" : "晚报"}`;
+// 版次标题：常规「11月24日 15:00 收盘」、紧凑「11/24 收盘」；旧版「11月24日 早报 / 晚报」
+export function editionLabel(id, { compact = false } = {}) {
+  const s = editionSlot(id);
+  if (!s) return String(id ?? "");
+  const day = String(id).slice(0, 10);
+  if (compact) return `${dateMD(day)} ${s.zh}`;
+  return `${dateMD(day, "zh")}${s.clock ? ` ${s.clock}` : ""}${SLOT_ZH[s.code] ? ` ${s.zh}` : ""}`;
+}
+
+// 版次排序键：按北京日期 + 时段真实先后比大小，新 -HH 与旧 -am/-pm 混排不错乱；大 = 新
+export function editionSortKey(id) {
+  const t = Date.parse(`${String(id ?? "").slice(0, 10)}T00:00:00+08:00`);
+  return (Number.isFinite(t) ? t : 0) + (editionSlot(id)?.sortHour ?? 0) * 3600e3;
 }
 
 export function lagDays(cp, generated) {

@@ -1,11 +1,16 @@
 """本地多语种新闻向量聚类：fastembed ONNX + numpy 质心聚类，离线降级到 TF-IDF。"""
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Sequence
 
 from . import config
@@ -17,6 +22,7 @@ _ENTITY_STOP = {
     "the", "and", "for", "with", "that", "from", "this", "have", "will", "says", "said", "after", "over", "into",
 }
 _EMBEDDER_CACHE: dict[str, object] = {}
+EMBED_CACHE_TTL_S = 7 * 86400  # 向量磁盘缓存保留 7 天
 
 
 def _log(msg: str) -> None:
@@ -66,12 +72,89 @@ def _sparse_cosine(a: dict[str, float], b: dict[str, float]) -> float:
     return sum(value * b.get(key, 0.0) for key, value in a.items())
 
 
+def _embed_cache_dir() -> Path | None:
+    """JW_EMBED_CACHE 未设时用默认目录；设 ""/0/off 关闭。"""
+    raw = os.environ.get("JW_EMBED_CACHE", str(config.PIPELINE_DIR / ".cache" / "embed"))
+    if raw.strip().lower() in ("", "0", "off"):
+        return None
+    return Path(raw)
+
+
+def _embed_key(text: str) -> str:
+    return hashlib.sha256(f"{config.EMBED_MODEL}\0{text}".encode("utf-8")).hexdigest()
+
+
+def _embed_cache_read(cache_dir: Path, key: str) -> list[float] | None:
+    try:
+        doc = json.loads((cache_dir / key[:2] / f"{key}.json").read_text())
+        if time.time() - float(doc.get("saved_at") or 0) > EMBED_CACHE_TTL_S:
+            return None
+        vec = doc.get("vec")
+        if isinstance(vec, list) and vec:
+            return [float(x) for x in vec]
+    except Exception:
+        pass
+    return None
+
+
+def _embed_cache_write(cache_dir: Path, key: str, vec) -> None:
+    try:
+        sub = cache_dir / key[:2]
+        sub.mkdir(parents=True, exist_ok=True)
+        path = sub / f"{key}.json"
+        tmp = sub / f"{key}.tmp"
+        tmp.write_text(
+            json.dumps({"saved_at": time.time(), "vec": [float(x) for x in vec]}, separators=(",", ":"))
+        )
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def _embed_cache_sweep(cache_dir: Path) -> None:
+    try:
+        cutoff = time.time() - EMBED_CACHE_TTL_S
+        for sub in cache_dir.iterdir():
+            if not sub.is_dir():
+                continue
+            for f in sub.iterdir():
+                try:
+                    if f.stat().st_mtime < cutoff:
+                        f.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    except Exception:
+        pass
+
+
 def _embed(texts: Sequence[str], embedder=None):
     if embedder is not None:
         try:
             return [list(map(float, row)) for row in embedder.embed(texts)]
         except Exception:
             pass
+    # 磁盘缓存只在默认 fastembed 路径启用；自定义 embedder（如单测 mock）完全绕过
+    cache_dir = _embed_cache_dir() if embedder is None else None
+    vectors: list = [None] * len(texts)
+    keys: list[str] | None = None
+    todo_texts = list(texts)
+    todo_keys: list[str] | None = None
+    if cache_dir is not None:
+        keys = [_embed_key(t) for t in texts]
+        pending: dict[str, int] = {}
+        for i, key in enumerate(keys):
+            vec = _embed_cache_read(cache_dir, key)
+            if vec is None:
+                pending.setdefault(key, i)
+            else:
+                vectors[i] = vec
+        hits = len(texts) - sum(1 for key in keys if key in pending)
+        if hits:
+            _log(f"  cluster: embedding 缓存命中 {hits}/{len(texts)}")
+        if not pending:
+            return vectors
+        todo_keys = list(pending.keys())
+        todo_texts = [texts[i] for i in pending.values()]
     try:
         from fastembed import TextEmbedding
 
@@ -80,10 +163,22 @@ def _embed(texts: Sequence[str], embedder=None):
             model = TextEmbedding(config.EMBED_MODEL)
             _EMBEDDER_CACHE[config.EMBED_MODEL] = model
         prefix = "passage: " if "e5" in config.EMBED_MODEL.lower() else ""
-        return [list(map(float, row)) for row in model.embed([prefix + t for t in texts])]
+        new_vecs = [list(map(float, row)) for row in model.embed([prefix + t for t in todo_texts])]
+        if len(new_vecs) != len(todo_texts):
+            raise RuntimeError("embedding 数量不匹配")
     except Exception as exc:
         _log(f"  cluster: fastembed 不可用，降级到 TF-IDF（{type(exc).__name__}）")
         return _fallback_vectors(texts)
+    if todo_keys is None:
+        return new_vecs
+    by_key = dict(zip(todo_keys, new_vecs))
+    for i, key in enumerate(keys):
+        if vectors[i] is None:
+            vectors[i] = by_key[key]
+    for key, vec in by_key.items():
+        _embed_cache_write(cache_dir, key, vec)
+    _embed_cache_sweep(cache_dir)
+    return vectors
 
 
 def _entity_tokens(item: dict) -> set[str]:
