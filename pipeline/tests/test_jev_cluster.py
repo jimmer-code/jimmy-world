@@ -72,8 +72,10 @@ def test_jev_decisions_request_parse_and_disk_cache(monkeypatch, tmp_path: Path)
         return Response({
             "answers": {
                 "is_real_news": {"type": "noul", "noul": 0.92},
-                "importance": {"type": "score", "score": 2.4},
-                "market_moving": {"type": "noul", "noul": 0.85},
+                "impact": {"type": "score", "score": 3.2},
+                "materiality": {"type": "score", "score": 3.4},
+                "durability": {"type": "score", "score": 2.8},
+                "market_impact": {"type": "score", "score": 3.0},
                 "china_relevance": {"type": "noul", "noul": 0.70},
             }
         })
@@ -93,8 +95,12 @@ def test_jev_decisions_request_parse_and_disk_cache(monkeypatch, tmp_path: Path)
     assert scored[0]["is_real_news"] == 0.92
     assert scored[0]["importance"] == "high"
     assert scored[0]["importance_score"] > 8.0
-    assert seen[1][2]["questions"]["importance"]["type"] == "score"
-    assert isinstance(seen[1][2]["questions"]["importance"]["criteria"], list)
+    for dim in ("impact", "materiality", "durability", "market_impact"):
+        assert 1.0 <= scored[0][dim] <= 5.0
+        assert seen[1][2]["questions"][dim]["type"] == "score"
+        assert len(seen[1][2]["questions"][dim]["criteria"]) == 5
+    assert scored[0]["impact"] == 4.2
+    assert scored[0]["materiality"] == 4.4
 
 
 def test_jev_without_key_uses_heuristic_score():
@@ -103,6 +109,8 @@ def test_jev_without_key_uses_heuristic_score():
     assert scores[0]["is_real_news"] > 0.25
     assert scores[0]["china_relevance"] >= 0.7
     assert scores[0]["importance_score"] > 5.0
+    for dim in ("impact", "materiality", "durability", "market_impact"):
+        assert 1.0 <= scores[0][dim] <= 5.0
 
 
 class MissingCardClient:

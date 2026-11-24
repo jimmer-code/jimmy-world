@@ -1,0 +1,445 @@
+"""打分/排序/去重新机制：4 维评分、实质门控、成对校准、heat、语义去重、id 一致性。"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from jworld import stories, validate
+from jworld import jev as jev_mod
+from jworld.geo import Geo
+from jworld.jev import JevClient
+
+from testdata import make_edition
+
+
+# ---------------------------------------------------------------- 4 维评分 + 实质性门控
+
+def test_materiality_gate_bounds():
+    assert jev_mod.materiality_gate(5.0) == 1.0
+    assert jev_mod.materiality_gate(2.6) == 1.0
+    assert jev_mod.materiality_gate(1.8) == 0.72
+    assert jev_mod.materiality_gate(1.0) == 0.72
+    mid = jev_mod.materiality_gate(2.2)
+    assert 0.72 < mid < 1.0
+
+
+def test_verbal_response_loses_to_landed_sanctions():
+    """口头回应媒体报道（materiality 低）必须输给已落地实质制裁。"""
+    verbal = jev_mod.weighted_importance(
+        {"impact": 4.5, "materiality": 1.6, "durability": 4.0, "market_impact": 4.0}
+    )
+    landed = jev_mod.weighted_importance(
+        {"impact": 4.5, "materiality": 4.5, "durability": 4.0, "market_impact": 4.0}
+    )
+    assert verbal < landed
+    # 门控力度：口头事件被压到实质事件的 7.2 折以下，进不了前五
+    assert verbal / landed <= 0.73
+    assert verbal <= 55 and landed >= 80
+
+
+def test_weighted_importance_weights_and_range():
+    low = jev_mod.weighted_importance(
+        {"impact": 1.0, "materiality": 1.0, "durability": 1.0, "market_impact": 1.0}
+    )
+    high = jev_mod.weighted_importance(
+        {"impact": 5.0, "materiality": 5.0, "durability": 5.0, "market_impact": 5.0}
+    )
+    assert low < 30 and high > 90
+    d1 = jev_mod.weighted_importance(
+        {"impact": 5.0, "materiality": 3.0, "durability": 3.0, "market_impact": 3.0}
+    )
+    d2 = jev_mod.weighted_importance(
+        {"impact": 3.0, "materiality": 3.0, "durability": 3.0, "market_impact": 5.0}
+    )
+    assert d1 > d2  # impact 权重 0.35 > market 0.25
+
+
+def test_score5_parse():
+    assert JevClient._score5({"type": "score", "score": 3.4}) == 4.4
+    assert JevClient._score5({"score": 0}) == 1.0
+    assert JevClient._score5({"score": 4}) == 5.0
+    assert JevClient._score5("critical") == 5.0
+    assert JevClient._score5(None) is None
+    assert JevClient._score5("garbage") is None
+
+
+def test_imp_from_importance_monotonic():
+    assert stories.imp_from_importance(0) == 1
+    assert stories.imp_from_importance(100) == 10
+    assert stories.imp_from_importance(50) == 5
+    xs = [i * 0.7 for i in range(145)]
+    assert all(
+        stories.imp_from_importance(a) <= stories.imp_from_importance(b)
+        for a, b in zip(xs, xs[1:])
+    )  # 严格单调不倒挂
+
+
+# ---------------------------------------------------------------- 成对校准
+
+def test_compare_pair_bidirectional_positions_used():
+    client = JevClient(api_key="fake")
+    calls = []
+
+    def fake(text_a, text_b):
+        calls.append((text_a, text_b))
+        return 0.9 if text_a == "A" else 0.2
+
+    client.compare_pair = fake
+    p = client._compare_pair_debiased("A", "B")
+    # A→B: A wins 0.9；B→A: B wins 0.2 → A 去偏胜率 (0.9 + 0.8)/2 = 0.85
+    assert abs(p - 0.85) < 1e-9
+    assert calls == [("A", "B"), ("B", "A")]  # 每对都交换位置测两次
+
+
+def test_calibrate_top_pairs_bounded_and_position_debiased():
+    cands = [{"text": f"大事{i}"} for i in range(10)]
+    client = JevClient(api_key="fake")
+    seen = []
+
+    def biased(a, b):
+        # 位置偏差型裁判：永远偏袒 A 位的内容
+        seen.append((a, b))
+        return 0.9 if a.endswith("0") else (0.8 if "大事" in a else 0.5)
+
+    client.compare_pair = biased
+    offsets = client.calibrate_top_pairs(cands)
+    assert len(offsets) == len(cands)
+    assert all(-6.0 <= o <= 6.0 for o in offsets)
+    # 每对都被交换位置测了两次
+    pair_set = {frozenset(pair) for pair in seen}
+    assert len(seen) == 2 * len(pair_set)
+
+
+def test_calibrate_top_pairs_no_key_returns_zeros():
+    client = JevClient(api_key="")
+    offsets = client.calibrate_top_pairs([{"text": "a"}, {"text": "b"}])
+    assert offsets == [0.0, 0.0]
+
+
+def test_calibrate_position_aware_mock_offsets(tmp_path: Path):
+    client = JevClient(api_key="k", cache_dir=tmp_path)
+
+    def fake_decide(state, questions, tag=""):
+        # 永远判「x 这件事」更重要（内容感知，不偏位置）
+        return {"a_more_important": {"noul": 0.95 if "Event A: x" in state else 0.05}}
+
+    client.decide = fake_decide
+    first = client.calibrate_top_pairs([{"text": "x"}, {"text": "y"}])
+    assert first[0] > 0 and first[1] < 0
+    # 同一对交换位置的两次 decide 都会走缓存/调用，偏移有界
+    assert -6.0 <= first[1] <= 6.0
+
+
+# ---------------------------------------------------------------- heat 与 hot 榜
+
+def test_compute_heat_status_decay():
+    fresh = stories.compute_heat(8, 20, "new", 0.5)
+    stale_new = stories.compute_heat(8, 20, "new", 24)
+    stale_ongoing = stories.compute_heat(8, 20, "ongoing", 24)
+    assert fresh > stale_new > stale_ongoing  # ongoing 半衰期最短掉得最快
+    developing = stories.compute_heat(8, 20, "developing", 24)
+    assert developing > stale_ongoing  # developing 半衰期最长
+    one_media = stories.compute_heat(1, 30, "new", 1)   # 单媒体刷屏上不去
+    many_media = stories.compute_heat(8, 8, "new", 1)
+    assert many_media > one_media
+
+
+def test_pick_hot_orders_by_heat_thread_cap2():
+    def row(sid, heat, n=3, thread=None):
+        return {
+            "id": sid, "title": f"h{sid}", "n": n, "sources_unique": n,
+            "thread": thread, "imp": 5,
+            "scores": {"importance": 50, "heat": heat},
+        }
+    rows = [
+        row(0, 90, thread="t"), row(1, 85, thread="t"), row(2, 80, thread="t"),  # 同线最多 2 席
+        row(3, 75), row(4, 70), row(5, 60, n=1, thread=None),
+    ]
+    rows[5]["sources_unique"] = 1
+    hot = stories.pick_hot(rows, n=4)
+    assert hot == [0, 1, 3, 4]  # id=2 同线第 3 件被挤出，单源候补也没轮到
+
+
+# ---------------------------------------------------------------- 语义去重
+
+class FakeMergeJev:
+    def __init__(self, prob):
+        self.prob = prob
+        self.jobs = []
+
+    def available(self):
+        return True
+
+    def adjudicate_merges(self, pairs):
+        self.jobs.extend(pairs)
+        return {(a, b): self.prob for a, b, _, _ in pairs}
+
+
+def _card(sid, title, iso3="USA", cat="tech", imp=7, n=2):
+    return {
+        "id": sid, "title": title, "brief": f"{title}简介", "cat": cat, "iso3": iso3,
+        "imp": imp, "n": n, "sources_unique": 2,
+        "sources": [{"name": f"S{sid}", "title": "t", "url": f"https://x/{sid}", "zh": False}],
+        "scores": {"importance": imp * 10.0},
+    }
+
+
+def test_dedupe_semantic_merge_same_event_low_jaccard():
+    rows = [
+        _card(0, "黄仁勋重返英伟达担任CEO", n=3, imp=9),
+        _card(1, "英伟达宣布黄仁勋复职", n=2, imp=8),   # 同 iso3+cat，字面 Jaccard 不高
+        _card(2, "日本央行维持利率不变", iso3="JPN", cat="economy", n=2, imp=7),
+    ]
+    jev = FakeMergeJev(0.85)
+    out = stories.dedupe_stories(rows, jev=jev)
+    assert len(out) == 2
+    merged = next(s for s in out if "黄仁勋" in s["title"] or "英伟达" in s["title"])
+    assert merged["n"] == 5 and merged["sources_unique"] == 2
+    assert merged["scores"]["importance"] == 90.0  # 保留重要度高者
+
+
+def test_dedupe_semantic_rejects_below_threshold():
+    rows = [_card(0, "美国加征芯片关税", imp=8), _card(1, "美国通过芯片补贴法案", imp=7)]
+    jev = FakeMergeJev(0.5)  # 仲裁不同事
+    out = stories.dedupe_stories(rows, jev=jev)
+    assert len(out) == 2
+
+
+def test_dedupe_without_jev_only_literal():
+    rows = [_card(0, "美国对华加征关税", imp=8), _card(1, "日本东部海域地震", imp=7)]
+    out = stories.dedupe_stories(rows, jev=None)
+    assert len(out) == 2
+
+
+# ---------------------------------------------------------------- sources 独立媒体优先 + 上限 8
+
+def test_sources_unique_media_first_cap8():
+    items = []
+    for m in range(9):      # 9 家媒体各 1 条
+        items.append({"source": f"媒体{m}", "title": f"t{m}", "url": f"https://x/{m}", "zh": False})
+    for extra in range(2):  # 媒体0 再 2 条
+        items.append({"source": "媒体0", "title": f"x{extra}", "url": f"https://x/0/{extra}", "zh": False})
+    out = stories._sources(range(len(items)), items)
+    assert len(out) == 8
+    media = [s["name"] for s in out]
+    assert len(set(media)) == 8  # 9 家媒体也只保留 8 条、每媒体 1 条
+
+
+def test_sources_backfill_second_per_media():
+    items = [
+        {"source": "A", "title": "a1", "url": "u1", "zh": False},
+        {"source": "A", "title": "a2", "url": "u2", "zh": False},
+        {"source": "A", "title": "a3", "url": "u3", "zh": False},
+        {"source": "中", "title": "z1", "url": "u4", "zh": True},
+        {"source": "B", "title": "b1", "url": "u5", "zh": False},
+    ]
+    out = stories._sources(range(5), items)
+    assert out[0]["zh"] is True                # 中文源排最前
+    assert len(out) == 4                       # 3 家媒体各 1 + A 补第 2 条
+    assert sum(1 for s in out if s["name"] == "A") == 2
+
+
+def test_merge_story_sources_cap8_and_unique():
+    a = _card(0, "事件A", imp=9)
+    a["sources"] = [{"name": f"媒体{i}", "title": "t", "url": f"u{i}", "zh": False} for i in range(6)]
+    a["sources_unique"] = 6
+    b = _card(1, "事件B", imp=8)
+    b["sources"] = [{"name": f"媒体{i}", "title": "t", "url": f"v{i}", "zh": False} for i in range(3, 8)]
+    b["sources_unique"] = 5
+    merged = stories.merge_story(a, b)
+    assert len(merged["sources"]) <= 8
+    assert merged["sources_unique"] == 8      # 媒体0-7 去重后 8 家
+    assert merged["n"] == 4
+
+
+# ---------------------------------------------------------------- 隔日衰减 + 重排重索引
+
+def test_staleness_decay_ongoing_only():
+    rows = [
+        {"id": 0, "status": "ongoing", "first_seen": "2026-11-22T00:00:00Z", "n": 4,
+         "sources_unique": 4, "scores": {"importance": 90.0}, "imp": 9},
+        {"id": 1, "status": "developing", "first_seen": "2026-11-22T00:00:00Z", "n": 4,
+         "sources_unique": 4, "scores": {"importance": 90.0}, "imp": 9},
+        {"id": 2, "status": "new", "first_seen": "2026-11-24T00:00:00Z", "n": 4,
+         "sources_unique": 4, "scores": {"importance": 90.0}, "imp": 9},
+    ]
+    stories.apply_staleness_decay(rows, "2026-11-24T12:00:00Z")
+    assert rows[0]["scores"]["importance"] == round(90 * 0.80, 1)  # >36h ongoing
+    assert rows[1]["scores"]["importance"] == 90.0                  # developing 不衰减
+    assert rows[2]["scores"]["importance"] == 90.0
+    assert rows[0]["imp"] == stories.imp_from_importance(rows[0]["scores"]["importance"])
+    for s in rows:
+        assert "heat" in s["scores"]
+
+
+def test_reindex_keeps_all_id_refs_consistent():
+    rows = [
+        {"id": 0, "scores": {"importance": 50, "heat": 10}, "imp": 5, "thread": "t1"},
+        {"id": 1, "scores": {"importance": 90, "heat": 20}, "imp": 9, "thread": "t1"},
+        {"id": 2, "scores": {"importance": 70, "heat": 30}, "imp": 7, "thread": "t2"},
+    ]
+    links = [{"a": 0, "b": 1, "reason": "r", "kind": "cause"},
+             {"a": 1, "b": 2, "reason": "r", "kind": "same_thread"}]
+    threads = [
+        {"id": "t1", "story_ids": [0, 1]},
+        {"id": "t2", "story_ids": [2]},
+    ]
+    prev_map = {0: 7, 2: 9}
+    new_links, new_threads, new_prev = stories._reindex_stories(rows, links, threads, prev_map)
+    # 重排后 id 应为 importance 顺序 1,2,0
+    assert [s["id"] for s in rows] == [0, 1, 2]
+    assert [s["scores"]["importance"] for s in rows] == [90, 70, 50]
+    id_set = {s["id"] for s in rows}
+    for link in new_links:
+        assert link["a"] in id_set and link["b"] in id_set
+    for thread in new_threads:
+        for sid in thread["story_ids"]:
+            assert sid in id_set
+            # thread 成员关系与 story.thread 一致
+            assert rows[sid]["thread"] == thread["id"]
+    assert set(new_prev) <= id_set and sorted(new_prev.values()) == [7, 9]
+
+
+# ---------------------------------------------------------------- validate 向后兼容
+
+def test_validate_old_edition_without_new_fields_passes():
+    doc = make_edition()
+    errors = validate.validate_edition(doc)
+    assert errors == []
+
+
+def test_validate_new_fields_ok_and_bad():
+    doc = make_edition()
+    for i, s in enumerate(doc["stories"]):
+        s["scores"] = {"importance": 90 - i * 10, "heat": 80 - i * 10,
+                       "impact": 4.0, "materiality": 4.0, "durability": 4.0, "market": 4.0}
+        s["sources_unique"] = 3
+    doc["hot"] = [0, 1, 2]
+    doc["data"]["markets"] = {"world": [
+        {"iso": "USA", "name": "标普500", "price": 1, "change_pct": 1.0,
+         "extra": [{"name": "纳指", "price": 2, "change_pct": 1.5, "time": None}]}
+    ]}
+    assert validate.validate_edition(doc) == []
+
+    doc["hot"] = [0, 0, 99]
+    doc["stories"][0]["scores"]["importance"] = 150
+    doc["stories"][1]["pinned"] = "yes"
+    doc["data"]["markets"]["world"][0]["extra"] = [{"name": "纳指"}]
+    errors = validate.validate_edition(doc)
+    assert any("hot" in e for e in errors)
+    assert any("importance" in e for e in errors)
+    assert any("pinned" in e for e in errors)
+    assert any("extra" in e for e in errors)
+
+
+def test_validate_top_monotonic_warning():
+    doc = make_edition()
+    imps = [30, 90, 80, 70, 60]  # top[0] 的 importance 比 top[1] 低 → 应提醒
+    for s, v in zip(doc["stories"], imps):
+        s["scores"] = {"importance": float(v)}
+    warnings = []
+    errors = validate.validate_edition(doc, warnings=warnings)
+    assert errors == []
+    assert any("单调" in w for w in warnings)
+
+
+# ---------------------------------------------------------------- build() 端到端：id 引用一致性
+
+def test_build_end_to_end_id_refs_consistent(monkeypatch):
+    geo = Geo()
+    pad = "细节" * 130  # summary 够长，跳过深度正文补抓
+    items = [
+        {"title": "美国对伊朗实施新制裁生效", "summary": pad, "source": "Reuters", "url": "u0", "hours_ago": 2},
+        {"title": "Iran new sanctions effective", "summary": pad, "source": "AP", "url": "u1", "hours_ago": 3},
+        {"title": "中国央行宣布降准", "summary": pad, "source": "财联社", "url": "u2", "zh": True, "hours_ago": 1},
+        {"title": "日本央行加息", "summary": pad, "source": "Nikkei", "url": "u3", "hours_ago": 5},
+        {"title": "法国议会通过预算案", "summary": pad, "source": "AFP", "url": "u4", "hours_ago": 8},
+        {"title": "巴西雨林火灾蔓延", "summary": pad, "source": "Globo", "url": "u5", "hours_ago": 6},
+        {"title": "韩国出口创新高", "summary": pad, "source": "Yonhap", "url": "u6", "hours_ago": 4},
+        {"title": "SpaceX 星舰试射成功", "summary": pad, "source": "CNBC", "url": "u7", "hours_ago": 10},
+    ]
+    clusters = [
+        {"ids": [0, 1], "rep_idx": 0, "sources_n": 2, "min_hours_ago": 2.0, "n": 2,
+         "region_hint": "mideast", "is_china_hint": False, "has_zh": False, "tightness": 0.9},
+        {"ids": [2], "rep_idx": 2, "sources_n": 1, "min_hours_ago": 1.0, "n": 1,
+         "region_hint": "asia", "is_china_hint": True, "has_zh": True, "tightness": 0.9},
+        {"ids": [3], "rep_idx": 3, "sources_n": 1, "min_hours_ago": 5.0, "n": 1,
+         "region_hint": "asia", "is_china_hint": False, "has_zh": False, "tightness": 0.9},
+        {"ids": [4], "rep_idx": 4, "sources_n": 1, "min_hours_ago": 8.0, "n": 1,
+         "region_hint": "europe", "is_china_hint": False, "has_zh": False, "tightness": 0.9},
+        {"ids": [5], "rep_idx": 5, "sources_n": 1, "min_hours_ago": 6.0, "n": 1,
+         "region_hint": "americas", "is_china_hint": False, "has_zh": False, "tightness": 0.9},
+        {"ids": [6], "rep_idx": 6, "sources_n": 1, "min_hours_ago": 4.0, "n": 1,
+         "region_hint": "asia", "is_china_hint": False, "has_zh": False, "tightness": 0.9},
+        {"ids": [7], "rep_idx": 7, "sources_n": 1, "min_hours_ago": 10.0, "n": 1,
+         "region_hint": "americas", "is_china_hint": False, "has_zh": False, "tightness": 0.9},
+    ]
+    monkeypatch.setattr(
+        stories.local_cluster, "cluster_items",
+        lambda rows: {"clusters": clusters, "gray_pairs": [], "vectors": []},
+    )
+    monkeypatch.setattr(stories, "JevClient", lambda: JevClient(api_key=""))
+
+    iso_cycle = ["IRN", "CHN", "JPN", "FRA", "BRA", "KOR", "USA"]
+    titles = ["美国制裁伊朗落地", "央行降准稳市场", "日本宣布加息", "法国通过预算案",
+              "巴西雨林火灾", "韩国出口创新高", "星舰试射成功"]
+
+    class FakeLLM:
+        concurrency = 2
+
+        def chat_json(self, system, user, tag=""):
+            if "cards" in user or "事件 " in user:
+                ids = [
+                    int(line.split("事件 ", 1)[1].split()[0].split("（", 1)[0])
+                    for line in user.splitlines() if line.startswith("事件 ")
+                ]
+                return {"cards": [
+                    {"id": sid, "title": titles[sid % len(titles)], "brief": "核心事实",
+                     "why": "影响链条", "cat": "politics", "place": "某城",
+                     "country": "某国", "iso3": iso_cycle[sid % len(iso_cycle)]}
+                    for sid in ids
+                ]}
+            return {
+                "headline": "今天世界上的几件大事与市场和政策变化一起影响我们的生活。"
+                + "各国应对不同挑战，局势持续变化中。",
+                "links": [{"a": 0, "b": 1, "reason": "制裁影响能源", "kind": "cause"}],
+                "threads": [{"id": "us-iran", "name": "美伊对峙", "ids": [0], "note": "继续升级"}],
+                "prev": [],
+                "ashare_policies": [],
+                "data_notes": {"markets": "x", "ashare": "y"},
+            }
+
+    out = stories.build(FakeLLM(), geo, items, {}, None, "2026-11-24-pm", "2026-11-24T10:00:00Z")
+    rows = out["stories"]
+    ids = {s["id"] for s in rows}
+
+    # 1. stories 严格按 scores.importance 降序，id 连续 0..n-1
+    imps = [s["scores"]["importance"] for s in rows]
+    assert imps == sorted(imps, reverse=True)
+    assert sorted(ids) == list(range(len(rows)))
+    # 2. 每条 story 有完整 scores + sources_unique，imp 严格单调可导
+    for s in rows:
+        assert 0 <= s["scores"]["importance"] <= 100
+        assert 0 <= s["scores"]["heat"] <= 100
+        for d in ("impact", "materiality", "durability", "market"):
+            assert 1 <= s["scores"][d] <= 5
+        assert s["imp"] == stories.imp_from_importance(s["scores"]["importance"])
+        assert s["sources_unique"] >= 1 and s["sources"]
+        assert s["status"] in ("new", "developing", "ongoing")
+    # 3. links/threads/prev_map/top/hot 里的 id 全部指向存在的 story
+    for link in out["links"]:
+        assert link["a"] in ids and link["b"] in ids and link["a"] != link["b"]
+    member = {}
+    for t in out["threads"]:
+        assert all(sid in ids for sid in t["story_ids"])
+        for sid in t["story_ids"]:
+            member[sid] = t["id"]
+    for s in rows:
+        assert s["thread"] == member.get(s["id"])
+    assert all(sid in ids for sid in out["top"]) and len(out["top"]) == 5
+    assert all(sid in ids for sid in out["hot"])
+    assert set(out["prev_map"].keys()) <= ids
+    # 4. top 的 scores.importance 单调不增；多源簇（伊朗制裁）应进 top 且是 deep
+    top_imps = [rows[i]["scores"]["importance"] for i in out["top"]]
+    assert top_imps == sorted(top_imps, reverse=True)
+    multi = next(s for s in rows if s["n"] >= 2)
+    assert multi["id"] in out["top"] and multi["tier"] == "deep"

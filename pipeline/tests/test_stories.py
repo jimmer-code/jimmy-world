@@ -39,19 +39,45 @@ def test_dedupe_merges_duplicates():
     assert len(merged["sources"]) == 2
 
 
-def test_pick_top_diverse():
+def test_pick_top_strict_importance_no_region_penalty():
     rows = [
         _story(0, "a", 10, region="asia"),
-        _story(1, "b", 10, region="asia"),
+        _story(1, "b", 10, region="asia"),   # 同地区不再受罚
         _story(2, "c", 9, region="europe"),
         _story(3, "d", 9, region="africa"),
         _story(4, "e", 8, region="americas"),
         _story(5, "f", 8, region="mideast"),
     ]
     top = stories.pick_top(rows)
-    assert len(top) == 5 and len(set(top)) == 5
-    regions = {s["region"] for s in rows if s["id"] in top}
-    assert len(regions) >= 4
+    assert top == [0, 1, 2, 3, 4]  # 严格按 importance 降序
+
+
+def test_pick_top_scores_importance_thread_cap_and_monotonic():
+    def scored(sid, importance, n=3, thread=None):
+        row = _story(sid, f"ev{sid}", imp_from_scores(importance), n=n)
+        row["scores"] = {"importance": importance}
+        row["sources_unique"] = n
+        row["thread"] = thread
+        return row
+
+    def imp_from_scores(x):
+        return max(1, min(10, int(round(x / 10))))
+
+    rows = [
+        scored(0, 95, thread="t1"),
+        scored(1, 92, thread="t1"),   # 同主线顺延
+        scored(2, 90),
+        scored(3, 88),
+        scored(4, 86),
+        scored(5, 84),
+        scored(6, 40, n=1),           # 单源候补
+    ]
+    rows[5]["sources_unique"] = 3
+    top = stories.pick_top(rows)
+    assert top == [0, 2, 3, 4, 5]     # id=1 因同 thread 顺延
+    by_id = {s["id"]: s for s in rows}
+    vals = [by_id[i]["scores"]["importance"] for i in top]
+    assert vals == sorted(vals, reverse=True)  # 落盘单调不增
 
 
 def test_normalize_card_resolves_country_and_coords():
