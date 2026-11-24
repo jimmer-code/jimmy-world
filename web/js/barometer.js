@@ -255,6 +255,7 @@ export function marketTab(ed, { hasBriefing = false } = {}) {
   if (!parts.length && m) {
     const pick = [
       findMk(m.indices, ["spx", "sp500", "gspc"], /标普/), findMk(m.indices, ["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/),
+      findMk(m.indices, ["dji", "djia", "dow"], /道琼斯|道指/),
       findMk(m.indices, ["hsi"], /恒生/), findMk(m.indices, ["sse", "shcomp", "000001"], /上证/), findMk(m.indices, ["n225"], /日经/),
       findMk(m.commodities, ["brent"], /布伦特/), findMk(m.commodities, ["gold", "xau"], /黄金/),
     ].filter(Boolean);
@@ -310,11 +311,11 @@ export function renderPulse(ed, geo) {
     const spx = findMk(m.indices, ["spx", "sp500", "gspc"], /标普/);
     const ndx = findMk(m.indices, ["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/);
     const hsi = findMk(m.indices, ["hsi"], /恒生/);
-    const second = pm ? hsi || ndx : ndx || hsi;
     const brent = findMk(m.commodities, ["brent"], /布伦特/);
     const gold = findMk(m.commodities, ["gold", "xau"], /黄金/);
     if (spx) add(spx.name || "标普500", fmtNum(num(spx.price), 0), spx.change_pct, "baro-markets");
-    if (second) add(second === ndx ? "纳指" : "恒生指数", fmtNum(num(second.price), 0), second.change_pct, "baro-markets");
+    if (ndx) add("纳指", fmtNum(num(ndx.price), 0), ndx.change_pct, "baro-markets");
+    if (hsi) add("恒生指数", fmtNum(num(hsi.price), 0), hsi.change_pct, "baro-markets");
     if (brent) add("原油", fmtNum(num(brent.price), 2), brent.change_pct, "baro-markets");
     if (gold) add("黄金", fmtNum(num(gold.price), 0), gold.change_pct, "baro-markets");
   }
@@ -343,11 +344,15 @@ function tile(id, title, chip, body, { cls = "", note = "", sub = "" } = {}) {
   </article>`;
 }
 
+// 「市场与商品」卡里全球股指的展示顺序：美股三只排前，其他按抓取顺序
+const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"];
+const idxRank = (x) => { const i = IDX_RANK.indexOf(String(x?.id || "").toLowerCase()); return i < 0 ? IDX_RANK.length : i; };
+
 function marketsTile(m, note) {
   if (!m || typeof m !== "object") return "";
   const q = (x, unit) => stockRow(x.name || x.id, fmtNum(x.price), x.change_pct, unit || "");
   const groups = [];
-  if (m.indices?.length) groups.push(["全球股市", m.indices.map((x) => q(x))]);
+  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x))]);
   if (m.commodities?.length) groups.push(["能源与金属", m.commodities.map((x) => q(x, x.unit))]);
   const usd = [];
   if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(q({ name: m.dxy.name || "美元指数", ...m.dxy }));
