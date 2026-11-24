@@ -488,6 +488,7 @@ _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
 _VOL_CTX = re.compile(r"成交|两市|A股|沪深|沪指|上证|创业板|大盘|量能|盘面|成交额")
 _VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|量能萎缩")
 _TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
+_PAST_MARK = re.compile(r"上周|上个?月|昨[日天]|前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
 _INV_SCOPE = re.compile(r"美债|国债|债券|收益率|利率|曲线|近端|远端|长端|短端|期限|中美|利差")
 _FX_LABELS = {"欧元兑美元": "EUR/USD", "英镑兑美元": "GBP/USD"}
@@ -623,7 +624,7 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
                 out.append(("volume", f"「{word}」与两市量能事实不符（state={state}）"))
                 break
     # 2. 国家队当日进场断言（off/unknown 禁止）
-    if _TEAM_WORD.search(sent) and facts.get("team") in ("off", "unknown"):
+    if _TEAM_WORD.search(sent) and facts.get("team") in ("off", "unknown") and not _PAST_MARK.search(sent):
         for match in _TEAM_ACT.finditer(sent):
             if _negated(sent, match):
                 continue
