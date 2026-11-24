@@ -237,29 +237,31 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
     assert past["name"] == "PAST"  # 补译失败退回 symbol
 
 
-def test_calendar_drops_past_premarket_earnings(monkeypatch):
-    """已到发布时刻的盘前财报剔除；盘后财报不过滤。"""
+def test_calendar_keeps_past_premarket_earnings_as_pending(monkeypatch):
+    """已到发布时刻的盘前财报不再剔除：查不到本季实际 EPS 时是 pending，未到时刻的是 upcoming。"""
     nasdaq = json.dumps({
         "data": {
             "rows": [
-                {"symbol": "OLD", "name": "Old Corp", "marketCap": "$80,000,000,000", "time": "time-pre-market", "epsForecast": "$1.00"},
-                {"symbol": "AMC1", "name": "Amc Corp", "marketCap": "$90,000,000,000", "time": "time-after-hours", "epsForecast": "$2.00"},
+                {"symbol": "OLD", "name": "Old Corp", "marketCap": "$80,000,000,000", "time": "time-pre-market", "epsForecast": "$1.00", "fiscalQuarterEnding": "Oct/2026"},
+                {"symbol": "AMC1", "name": "Amc Corp", "marketCap": "$90,000,000,000", "time": "time-after-hours", "epsForecast": "$2.00", "fiscalQuarterEnding": "Oct/2026"},
             ]
         }
     }).encode("utf-8")
 
     def fake_get(url, *args, **kwargs):
-        if "nasdaq" in url:
+        if "calendar/earnings" in url:
             return nasdaq if "2026-11-24" in url else b'{"data":{"rows":[]}}'
         raise OSError(url)
 
     monkeypatch.setattr(layers, "get", fake_get)
     monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
     monkeypatch.setattr(layers, "_translate_earnings_names", lambda names: {})
-    # BJ 2026-11-24 22:00（UTC 14:00）：OLD 盘前 21:00 已过 → 剔除
+    # BJ 2026-11-24 22:00（UTC 14:00）：OLD 盘前 21:00 已过，实际 EPS 抓失败 → pending
     out = layers.calendar(datetime(2026, 11, 24, 14, 0, tzinfo=timezone.utc))
-    symbols = {row["symbol"] for row in out["earnings"]}
-    assert symbols == {"AMC1"}
+    by_symbol = {row["symbol"]: row for row in out["earnings"]}
+    assert by_symbol["OLD"]["status"] == "pending" and by_symbol["OLD"]["eps_actual"] is None
+    assert by_symbol["AMC1"]["status"] == "upcoming"
+    assert by_symbol["OLD"]["id"] == "earn-OLD-2026-11-24"
 
 
 def test_calendar_earnings_llm_translation_used_when_unknown(monkeypatch):

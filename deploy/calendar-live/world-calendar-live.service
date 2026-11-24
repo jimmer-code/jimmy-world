@@ -1,0 +1,16 @@
+# 今日世界 · 日程快轨：常驻抓华尔街见闻宏观数据（备 ForexFactory）与 Nasdaq 财报，原子写 /var/www/world/data/calendar-live.json。
+# 空闲 30 分钟一抓，发布窗口内（宏观 15 分钟 / 财报 45 分钟）45 秒一抓。代码在 /opt/world-calendar-live（来源 pipeline/jworld/calendar_live.py，只用标准库）。
+[Unit]
+Description=jimmy-world calendar live collector (今日世界日程快轨)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+Environment=CAL_LIVE_OUT=/var/www/world/data/calendar-live.json PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/world-calendar-live/calendar_live.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

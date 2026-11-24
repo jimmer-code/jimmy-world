@@ -17,8 +17,8 @@ world.acity.me {
         respond "ok" 200
     }
 
-    # 数据每天更新两次：不缓存，保证打开就是最新一版
-    @data path /data/latest.json /data/index.json
+    # 数据每天更新两次、日程快轨随时刷新：不缓存，保证打开就是最新一版
+    @data path /data/latest.json /data/index.json /data/calendar-live.json
     header @data Cache-Control "no-cache"
 
     # 历史版次不会再变

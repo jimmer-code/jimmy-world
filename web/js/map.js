@@ -44,11 +44,12 @@ const ISO_SHORT = { USA: "美", CHN: "中", HKG: "港", TWN: "台", JPN: "日", 
 const STOCK_PT = { USA: [-98, 39], CHN: [104, 35], HKG: [114.2, 22.3], TWN: [121, 23.7], JPN: [138, 37], KOR: [127.9, 36.4], IND: [79, 22.5], DEU: [10.4, 51], GBR: [-1.8, 53.5], FRA: [2.4, 46.6], AUS: [134, -25], BRA: [-52, -10], CAN: [-106, 56], SGP: [103.8, 1.35] };
 // 股市标签占位优先级：按经济体量排，序号越小越先占位（同屏放不下时小市场让位）
 const STOCK_CORE = new Map(["USA", "CHN", "JPN", "DEU", "GBR", "FRA", "IND", "HKG", "TWN", "KOR", "BRA", "AUS", "CAN", "ITA"].map((iso, i) => [iso, i]));
-// 标题卡尺寸档：先全宽标题，挤不下缩到 10 字，再缩字号一级——平面图 5 卡必现，绝不丢卡
+// 标题卡尺寸档：先全宽标题，挤不下逐级缩到 13 字、11 字，最后再缩字号一级——平面图 5 卡必现，绝不丢卡
 const CTIERS = [
   { clip: 16, fs: 14, sub: 12, h: 44 },
-  { clip: 10, fs: 14, sub: 12, h: 44 },
-  { clip: 10, fs: 12.5, sub: 11, h: 38 },
+  { clip: 13, fs: 14, sub: 12, h: 44 },
+  { clip: 11, fs: 14, sub: 12, h: 44 },
+  { clip: 11, fs: 12.5, sub: 11, h: 38 },
 ];
 
 const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
@@ -792,13 +793,15 @@ export function createMap({ el, on }) {
     const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, 7), owner: o.s.id }));
     const taken = [];
     // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
+    // 欧洲在 1× 全球视图里国家挤成一团：碰撞留白放宽一倍，宁可少标一个也不贴在一起
     const placeChip = (ch, extraRects = [], extraSegs = []) => {
+      const g = ch.c.region === "europe" && v.zoom < 1.5 ? 6 : 3;
       for (const dy of [0, 18, -18, 30, -30, 44, -44, 58]) {
         for (const dx of [0, 16, -16]) {
           const b = { ...ch.b, x: ch.b.x + dx, y: ch.b.y + dy };
-          const pad = { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 };
+          const pad = { x: b.x - g, y: b.y - g, w: b.w + 2 * g, h: b.h + 2 * g };
           if (!free(b) || taken.some((q) => overlapR(q, pad)) || dots.some((q) => overlapR(q, b))) continue;
-          if (extraRects.some((q) => overlapR(q, b)) || extraSegs.some((sg) => segRect(sg.a, sg.b, pad))) continue;
+          if (extraRects.some((q) => overlapR(q, pad)) || extraSegs.some((sg) => segRect(sg.a, sg.b, pad))) continue;
           ch.b = b;
           taken.push(b);
           ch.ok = true;
@@ -1821,13 +1824,16 @@ export function createMap({ el, on }) {
     },
     geo: () => geo,
     setMode(m) { st.mode = m; st.focusQ = null; st.hoverIso = null; groupsCache = null; hideTip(true); blocksAt = 0; invalidate(); },
-    setRegion(id) {
+    // 地区状态以 main.js 为准：fly:false 也同步 st.region（以前主线等处只改 main，地图留在旧地区）。
+    // 不再对同地区短路：已放大或选中国家后再点同一地区（尤其「全球」）要能飞回该地区默认视角。
+    setRegion(id, { fly = true } = {}) {
       const r = REGION_BOX[id] ? id : "global";
-      if (r === st.region) return; // 幂等：同地区不派发、不飞行
       st.region = r;
       groupsCache = null;
-      flyTo(regionTarget(r));
+      if (r === "global") { st.country = null; st.hoverIso = null; st.focusQ = null; hideTip(true); }
+      if (fly) flyTo(regionTarget(r));
       if (r === "global") interacted();
+      invalidate();
     },
     setThread(ids, arcs = []) {
       st.thread = ids ? new Set(ids) : null;
@@ -1874,7 +1880,16 @@ export function createMap({ el, on }) {
     hover(id) { setHover(id); },
     flyTo(lng, lat, zoomMul = 2) { flyTo({ lng, lat, zoom: Math.max(v.zoom * zoomMul, 2) }); },
     zoomBy(f) { flight = null; zoomTarget = clamp(zoomTarget * f, ...ZOOM[viewMode]); interacted(); kick(); },
-    home() { st.region = "global"; groupsCache = null; flyTo(regionTarget("global")); interacted(); dispatchRegion("global", "reset"); },
+    // 回到全球默认视角（zoom 1 + 默认中心）：清国家高亮、悬停与固定提示；选中 / 主线由 main.js 清
+    home() {
+      Object.assign(st, { region: "global", country: null, hoverIso: null, focusQ: null });
+      groupsCache = null;
+      hideTip(true);
+      flyTo(regionTarget("global"));
+      interacted();
+      invalidate();
+      dispatchRegion("global", "reset");
+    },
     focusChoke(name) {
       const cp = (ed?.data?.chokepoints || []).find((c) => c.name === name);
       if (!cp) return;
@@ -1917,6 +1932,7 @@ export function createMap({ el, on }) {
     refresh() { blocksAt = 0; invalidate(); },
     // 仅调试用：本帧标题卡矩形与引线段，供验收脚本检查交叉 / 穿透
     _debugLayout: () => dbgLayout,
+    _debugState: () => ({ zoom: v.zoom, zoomTarget, lng: v.lng, lat: v.lat, region: st.region, country: st.country, thread: !!st.thread, sel: st.sel }),
     resize,
   };
   globalThis.__jwMap = api; // 验收脚本用：_debugLayout() 等调试口
