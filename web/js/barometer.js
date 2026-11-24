@@ -123,7 +123,7 @@ function fxCard(fx, note) {
   }).join("");
   const range = fx.from && fx.to ? `${dateMD(fx.from)}–${dateMD(fx.to)}` : "";
   return card("baro-fx", "汇率一周", range, `
-    ${cny ? `<ul class="cny">${cny.map((x) => `<li><span class="cny-k">1 ${esc(x.name)}</span>
+    ${cny ? `<ul class="cny">${cny.map((x) => `<li><span class="cny-k">${x.k === "JPY100" ? "100 日元" : `1 ${esc(x.name)}`}</span>
       <span class="cny-v mono">${fmtNum(x.v, 4)}<small>元</small></span>${x.chg != null ? chg(x.chg) : ""}</li>`).join("")}</ul>` : ""}
     ${rows.length ? `<div class="fx-axis"><span>▼ 对美元跌</span><span>对美元涨 ▲</span></div><ul class="fxbars">${bars}</ul>
       ${rows.length > 10 ? `<button type="button" class="more-btn btn" data-expand>展开全部 ${rows.length} 种</button>` : ""}` : ""}`, { note });
@@ -149,13 +149,13 @@ function shipsCard(ed, note) {
   const asof = cps.map((c) => c.asof).filter(Boolean).sort().pop();
   const lag = lagDays({ asof, lag_days: cps.find((c) => Number.isInteger(c.lag_days))?.lag_days }, ed.generated);
   const chip = asof ? `截至 ${dateMD(asof, "zh")}${lag ? ` · 滞后${lag}天` : ""}` : "";
-  const key = (c) => (CP_CORE.has(c.name) || Math.abs(cpPct(c) ?? 0) >= 15 ? 0 : 1);
-  const sorted = [...cps].sort((a, b) => key(a) - key(b) || Math.abs(cpPct(b) ?? 0) - Math.abs(cpPct(a) ?? 0));
-  const core = sorted.filter((c) => key(c) === 0).length;
+  const tier = (c) => (CP_CORE.has(c.name) ? 0 : Math.abs(cpPct(c) ?? 0) >= 15 ? 1 : 2);
+  const sorted = [...cps].sort((a, b) => tier(a) - tier(b) || Math.abs(cpPct(b) ?? 0) - Math.abs(cpPct(a) ?? 0));
+  const core = sorted.filter((c) => tier(c) < 2).length;
   return card("baro-ships", "海上咽喉", chip, `<ul class="cps">${sorted.map((c) => {
     const p = cpPct(c);
     const sp = (c.spark || []).slice(-42);
-    return `<li class="${key(c) ? "extra" : ""}"><button type="button" class="cprow" data-cp="${esc(c.name)}">
+    return `<li class="${tier(c) >= 2 ? "extra" : ""}"><button type="button" class="cprow" data-cp="${esc(c.name)}">
       <span class="cp-n">${esc(cpName(c))}</span>
       <span class="cp-v mono">${fmtNum(c.week, 1)}<small>艘/天</small></span>
       ${chg(p, 0)}
