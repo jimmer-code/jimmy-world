@@ -392,3 +392,26 @@ def test_team_gate_allows_explicit_past_reference():
     facts = {"team": "off"}
     assert validate.find_violations("上周五国家队曾创纪录救市，今日未见进场。", facts) == []
     assert validate.find_violations("今日国家队托底护盘。", facts)
+
+
+def test_gate_rejects_empty_rewrite_and_keeps_required_fields():
+    from jworld import validate
+
+    class EmptyClient:
+        def chat_json(self, *a, **k):
+            return {"text": ""}
+
+        def chat(self, *a, **k):
+            return ""
+
+    doc = {"data": {}, "stories": [{"id": 0, "title": "多边plurilateral协定生效", "brief": "协定今日生效。"}],
+           "links": [{"a": 0, "b": 0, "reason": "同属plurilateral框架"}], "stats": {}}
+    validate.apply_fact_gate(doc, EmptyClient())
+    assert doc["stories"][0]["title"].strip()
+    assert all(l.get("reason", "").strip() for l in doc["links"])
+
+
+def test_english_gate_allows_capitalized_proper_nouns():
+    from jworld import validate
+    assert validate.find_violations("Workday 与 Netanyahu 今日表态。", {}) == []
+    assert validate.find_violations("这是一项 plurilateral 协定。", {})
