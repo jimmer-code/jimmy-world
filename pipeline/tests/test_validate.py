@@ -415,3 +415,50 @@ def test_english_gate_allows_capitalized_proper_nouns():
     from jworld import validate
     assert validate.find_violations("Workday 与 Netanyahu 今日表态。", {}) == []
     assert validate.find_violations("这是一项 plurilateral 协定。", {})
+
+
+# 2026-11-25 深夜档：middle-east 主线 note 写「油价延续跌势」，当期布伦特 +0.69%
+_OIL_UP_FACTS = [
+    {"id": "brent", "name": "布伦特原油", "price": 87.274, "change_pct": 0.69, "text": "布伦特原油上涨 0.69% 至 87.274 美元/桶"},
+    {"id": "wti", "name": "WTI原油", "price": 80.649, "change_pct": 0.6, "text": "WTI原油上涨 0.6% 至 80.649 美元/桶"},
+]
+
+
+def test_gate_catches_stale_oil_direction_in_thread_note():
+    facts = _facts(commodity_facts=_OIL_UP_FACTS)
+    assert facts["oil"]["id"] == "brent"
+    assert "oil" in _check_ids("油价延续跌势、美伊外交现迹象；英国制裁胡塞四高官，红海航运风险未消。", facts)
+    assert "oil" in _check_ids("布伦特原油回落至87美元。", facts)
+    down = _facts(commodity_facts=[{**_OIL_UP_FACTS[0], "change_pct": -1.2}])
+    assert "oil" in _check_ids("油价应声上涨。", down)
+
+
+def test_oil_gate_allows_consistent_past_hypothetical_and_flat():
+    facts = _facts(commodity_facts=_OIL_UP_FACTS)
+    for ok in (
+        "布伦特原油上涨0.69%至87.27美元。",
+        "上周油价连续下跌。",                       # 明确指向过去
+        "若霍尔木兹海峡封锁，油价或将下跌。",          # 假设 / 预测
+        "油价并未下跌。",                            # 否定
+        "油价涨跌互现。",                            # 两头都有，不算单向断言
+        "黄金下跌2.3%，油价小幅上涨。",               # 「跌」在别的分句，不算油价
+    ):
+        assert "oil" not in _check_ids(ok, facts), ok
+    flat = _facts(commodity_facts=[{**_OIL_UP_FACTS[0], "change_pct": 0.1}])
+    assert "oil" not in _check_ids("油价延续跌势。", flat)
+    # 没有原油事实时跳过
+    assert "oil" not in _check_ids("油价延续跌势。", _facts())
+
+
+def test_fact_gate_rewrites_stale_oil_thread_note():
+    doc = make_edition()
+    doc.setdefault("data", {}).setdefault("derived_facts", {})["commodity_facts"] = _OIL_UP_FACTS
+    doc["threads"] = [{"id": "middle-east", "title": "中东局势", "note": "油价延续跌势、美伊外交现迹象。"}]
+
+    class Fixer:
+        def chat_json(self, system, user, tag=""):
+            return {"text": "布伦特原油小幅上涨、美伊外交现迹象。"}
+
+    report = validate.apply_fact_gate(doc, Fixer())
+    assert report["residual"] == 0 and report["rewrites"] >= 1
+    assert doc["threads"][0]["note"].startswith("布伦特原油小幅上涨")

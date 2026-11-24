@@ -42,6 +42,8 @@ const CP_MAJOR = new Set(["Strait of Hormuz", "Suez Canal", "Bab el-Mandeb Strai
 // 股市短标签：world[].label 优先，旧版次没有 label 时用 ISO3 → 短名兜底；STOCK_PT 是放标签的代表点（国土质心常跑偏）
 const ISO_SHORT = { USA: "美", CHN: "中", HKG: "港", TWN: "台", JPN: "日", KOR: "韩", IND: "印", DEU: "德", GBR: "英", FRA: "法", AUS: "澳", BRA: "巴", CAN: "加", SGP: "新", ITA: "意", ESP: "西", RUS: "俄", MEX: "墨", IDN: "印尼", ZAF: "南非", SAU: "沙", TUR: "土", NLD: "荷", CHE: "瑞", NZL: "新西兰", ARG: "阿根廷", CHL: "智利", POL: "波", ISR: "以", ARE: "阿", NOR: "挪", SWE: "瑞典" };
 const STOCK_PT = { USA: [-98, 39], CHN: [104, 35], HKG: [114.2, 22.3], TWN: [121, 23.7], JPN: [138, 37], KOR: [127.9, 36.4], IND: [79, 22.5], DEU: [10.4, 51], GBR: [-1.8, 53.5], FRA: [2.4, 46.6], AUS: [134, -25], BRA: [-52, -10], CAN: [-106, 56], SGP: [103.8, 1.35] };
+// 股市标签占位优先级：按经济体量排，序号越小越先占位（同屏放不下时小市场让位）
+const STOCK_CORE = new Map(["USA", "CHN", "JPN", "DEU", "GBR", "FRA", "IND", "HKG", "TWN", "KOR", "BRA", "AUS", "CAN", "ITA"].map((iso, i) => [iso, i]));
 // 标题卡尺寸档：先全宽标题，挤不下缩到 10 字，再缩字号一级——平面图 5 卡必现，绝不丢卡
 const CTIERS = [
   { clip: 16, fs: 14, sub: 12, h: 44 },
@@ -1155,7 +1157,8 @@ export function createMap({ el, on }) {
       items.push({
         key: `f-${iso}`, x: p.x, y: p.y, r: 4, a: p.a, fs: 12, wt: 600,
         parts: [{ t: `${lab} ` }, { t: `${up ? "+" : dn ? "-" : ""}${Math.abs(val).toFixed(1)}%`, c: up ? pal.upT : dn ? pal.downT : null }],
-        prio: Math.abs(val),
+        // 核心经济体按权重先占位，其余市场再按 |涨跌| 竞争剩下的空位
+        prio: (STOCK_CORE.has(iso) ? 1000 - STOCK_CORE.get(iso) * 10 : 0) + Math.abs(val),
       });
     }
   }
@@ -1223,6 +1226,9 @@ export function createMap({ el, on }) {
     }));
   }
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  // 两框重叠面积（不重叠为 0），forced 标签无处可放时用它挑「压得最少」的位置
+  const overlapArea = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+    * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
   function placeLabels(items, obstacles) {
     const B = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
     const placed = [];
@@ -1232,23 +1238,35 @@ export function createMap({ el, on }) {
       const lw = tw + 20 + (it.cat ? 11 : 0);
       const lh = it.fs + 13;
       const r = it.r;
-      const opts = [
-        [it.x + r + 4, it.y - lh / 2], [it.x - r - 4 - lw, it.y - lh / 2],
-        [it.x - lw / 2, it.y - r - 4 - lh], [it.x - lw / 2, it.y + r + 4],
-      ];
-      let ok = null;
-      for (const [x, y] of opts) {
-        const bx = { x, y, w: lw, h: lh };
-        if (x < B.x0 || y < B.y0 || x + lw > B.x1 || y + lh > B.y1) continue;
-        if (placed.some((p) => overlap(p, bx)) || blocks.some((p) => overlap(p, bx))) continue;
-        if (obstacles.some((o) => overlap(o, bx))) continue;
-        ok = bx;
-        break;
+      // 候选位：先右 / 左 / 上 / 下贴着点，再四个斜角，再往外推两圈（仍紧挨着点，读者能对上号）
+      const opts = [];
+      for (const g of [4, 12, 22]) {
+        const R = r + g;
+        opts.push(
+          [it.x + R, it.y - lh / 2], [it.x - R - lw, it.y - lh / 2],
+          [it.x - lw / 2, it.y - R - lh], [it.x - lw / 2, it.y + R],
+          [it.x + R * 0.7, it.y - R * 0.7 - lh], [it.x - R * 0.7 - lw, it.y - R * 0.7 - lh],
+          [it.x + R * 0.7, it.y + R * 0.7], [it.x - R * 0.7 - lw, it.y + R * 0.7],
+        );
       }
-      if (!ok && it.forced) {
-        const [x, y] = opts[0][0] + lw > B.x1 ? opts[1] : opts[0];
-        ok = { x: clamp(x, B.x0, B.x1 - lw), y: clamp(y, B.y0, B.y1 - lh), w: lw, h: lh };
+      let ok = null, best = null, bestCost = Infinity;
+      for (const [x0, y0] of opts) {
+        const bx = { x: clamp(x0, B.x0, B.x1 - lw), y: clamp(y0, B.y0, B.y1 - lh), w: lw, h: lh };
+        if (bx.x !== x0 || bx.y !== y0) {
+          // 出界的候选只留给 forced 兜底
+          if (!it.forced) continue;
+        } else if (!placed.some((p) => overlap(p, bx)) && !blocks.some((p) => overlap(p, bx)) && !obstacles.some((o) => overlap(o, bx))) {
+          ok = bx;
+          break;
+        }
+        if (it.forced) {
+          const cost = placed.reduce((s, p) => s + overlapArea(p, bx), 0) * 4
+            + blocks.reduce((s, p) => s + overlapArea(p, bx), 0) * 2
+            + obstacles.reduce((s, o) => s + overlapArea(o, bx), 0);
+          if (cost < bestCost) { bestCost = cost; best = bx; }
+        }
       }
+      if (!ok && it.forced) ok = best;
       if (ok) placed.push({ ...it, ...ok, font });
     }
     return placed;

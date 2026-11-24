@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -362,3 +363,41 @@ def test_apply_severity_mundane_high_imp_not_urgent():
     stories.apply_severity(rows)
     assert all(s["severity"] == "major" for s in rows[:4])
     assert rows[4]["severity"] == "urgent"
+
+
+def test_translate_calendar_translates_fed_speaker_and_topic():
+    speaker = "Vice Chair for Supervision Michelle W. Bowman"
+    topic = "Modernizing Banking Supervision: A Shared Agenda for the Americas (via pre-recorded video)"
+    seen = {}
+
+    class CalLLM:
+        def chat_json(self, system, user, tag=""):
+            seen["system"], seen["user"] = system, json.loads(user)
+            return {"translations": {
+                speaker: "鲍曼（美联储负责监管的副主席）",
+                topic: "推进银行监管现代化：美洲共同议程（视频讲话）",
+                "Core PCE Price Index m/m": "核心PCE物价指数月率",
+            }}
+
+    cal = {
+        "economic": [{"title": "Core PCE Price Index m/m", "country": "US"}],
+        "fed_speakers": [{"speaker": speaker, "topic": topic, "title_en": topic}],
+    }
+    out = stories.translate_calendar(CalLLM(), cal)
+    fed = out["fed_speakers"][0]
+    assert speaker in seen["user"] and topic in seen["user"]
+    assert f"v{stories._CALENDAR_ZH_VERSION}" in seen["system"]
+    assert fed["speaker"] == "鲍曼（美联储负责监管的副主席）" and fed["speaker_en"] == speaker
+    assert fed["topic"].startswith("推进银行监管") and fed["topic_en"] == topic
+    assert out["economic"][0]["title"] == "核心PCE物价指数月率"
+    assert out["economic"][0]["title_en"] == "Core PCE Price Index m/m"
+    # 已是中文的字段不再送翻，也不会被覆盖
+    again = stories.translate_calendar(None, out)
+    assert again["fed_speakers"][0]["speaker"] == fed["speaker"]
+
+
+def test_translate_calendar_keeps_speaker_name_when_llm_unavailable():
+    cal = {"fed_speakers": [{"speaker": "Governor Christopher J. Waller", "topic": "Economic Outlook speech"}]}
+    out = stories.translate_calendar(None, cal)
+    assert out["fed_speakers"][0]["speaker"] == "Governor Christopher J. Waller"
+    assert out["fed_speakers"][0]["topic"] == "讲话"

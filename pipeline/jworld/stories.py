@@ -1217,27 +1217,46 @@ _CALENDAR_TERMS = {
 }
 
 
+# 日程汉化提示词版本：改提示词或要翻的字段时 +1，缓存键随之变化，不会命中旧版只译标题的英文缓存
+_CALENDAR_ZH_VERSION = 2
+
+
+def _has_cjk(value: str) -> bool:
+    return any("\u4e00" <= char <= "\u9fff" for char in value)
+
+
 def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
-    """保留 title_en，同时把日程的展示标题转为中文。"""
+    """日程展示字段转中文：经济数据的 title，美联储讲话的 speaker / topic / title；英文原文留在 *_en。"""
     if not isinstance(calendar, dict):
         return calendar
     out = json.loads(json.dumps(calendar, ensure_ascii=False))
-    english = []
-    for section in ("economic", "fed_speakers"):
+    # 每行要翻的字段；以前只取 title_en/title/topic 中第一个非空值，讲话人和议题因此一直是英文
+    fields = {"economic": ("title",), "fed_speakers": ("speaker", "topic", "title")}
+    english: set[str] = set()
+    for section, keys in fields.items():
         for row in out.get(section) or []:
-            if isinstance(row, dict):
-                value = str(row.get("title_en") or row.get("title") or row.get("topic") or "").strip()
-                if value and any("\u4e00" <= char <= "\u9fff" for char in value) is False:
-                    english.append(value)
-    mapping = {}
+            if not isinstance(row, dict):
+                continue
+            for key in keys:
+                if _has_cjk(str(row.get(key) or "")):
+                    continue
+                value = str(row.get(f"{key}_en") or row.get(key) or "").strip()
+                if value and not _has_cjk(value):
+                    english.add(value)
+    mapping: dict = {}
     if english and client is not None:
         try:
             response = client.chat_json(
-                "把经济日程和美联储活动的英文标题翻成简洁自然的简体中文。只输出 JSON：{\"translations\":{\"英文\":\"中文\"}}",
-                json.dumps(sorted(set(english)), ensure_ascii=False),
+                f"（日程汉化 v{_CALENDAR_ZH_VERSION}）把经济日程、美联储官员讲话的英文翻成简洁自然的简体中文。"
+                "人名职务写成「中文通用译名（中文职务）」，例如 Governor Christopher J. Waller → 沃勒（美联储理事），"
+                "Vice Chair for Supervision Michelle W. Bowman → 鲍曼（美联储负责监管的副主席），Chair Jerome Powell → 鲍威尔（美联储主席）；"
+                "讲话议题意译成一句中文，(via pre-recorded video) 之类的形式说明译成括注如「（视频讲话）」；"
+                "不得留英文单词。只输出 JSON：{\"translations\":{\"英文\":\"中文\"}}",
+                json.dumps(sorted(english), ensure_ascii=False),
                 "calendar-zh",
             )
             mapping = response.get("translations") if isinstance(response, dict) else {}
+            mapping = mapping if isinstance(mapping, dict) else {}
         except LLMError:
             mapping = {}
 
@@ -1248,18 +1267,20 @@ def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
                 return replacement
         return value
 
-    for section in ("economic", "fed_speakers"):
+    for section, keys in fields.items():
         for row in out.get(section) or []:
             if not isinstance(row, dict):
                 continue
-            original = str(row.get("title_en") or row.get("title") or row.get("topic") or "")
-            if original:
-                row.setdefault("title_en", original)
-                row["title"] = str(mapping.get(original) or fallback(original))
-            if section == "fed_speakers":
-                topic = str(row.get("topic") or "")
-                if topic and not any("\u4e00" <= char <= "\u9fff" for char in topic):
-                    row["topic"] = str(mapping.get(topic) or fallback(topic))
+            for key in keys:
+                if _has_cjk(str(row.get(key) or "")):
+                    continue  # 展示字段已是中文
+                original = str(row.get(f"{key}_en") or row.get(key) or "").strip()
+                if not original or _has_cjk(original):
+                    continue
+                row[f"{key}_en"] = original
+                zh = str(mapping.get(original) or "").strip()
+                # 讲话人译不出来就保留英文人名，不用「讲话」之类的泛词顶替
+                row[key] = zh or (original if key == "speaker" else fallback(original))
     return out
 
 

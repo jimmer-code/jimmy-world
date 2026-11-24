@@ -390,15 +390,20 @@ export function quakePlace(q, geo) {
   if (hit) return `${hit.zh}附近海域`;
   return coordZh(q.lng, q.lat);
 }
+// GDACS 给没命名的气旋 / 事件只发机器编号（如 Tropical Cyclone 03-20262027-27），这种名字不是地名
+const MACHINE_ID = /\d{2}-\d{4,}/;
+
 export function disasterZh(d, geo) {
   const country = d.country_zh || enToZh(d.country) || geo?.at(d.lng, d.lat)?.zh || "";
   const type = DISASTER_ZH[d.type] || "灾害";
+  const machine = MACHINE_ID.test(String(d.name_zh || d.name || ""));
   return {
-    name: d.name_zh || `${country}${type}`,
+    name: machine ? `${country}${type}` : d.name_zh || `${country}${type}`,
     country,
     type,
     level: d.level_zh || LEVEL_ZH[d.level] || "",
     rank: levelRank(d.level),
+    placed: Boolean(country) || (!machine && Boolean(d.name_zh)), // 有可读的国家 / 海域 / 地名
   };
 }
 

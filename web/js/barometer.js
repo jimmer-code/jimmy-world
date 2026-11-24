@@ -481,23 +481,26 @@ function shipsTile(ed, note) {
 }
 
 function quakesTile(ed, geo, note) {
-  // 排序：5.5 级以上强震与橙 / 红色预警在前，再按震级 / 级别降序；
-  // 没有中文地名、只有机器编号的绿色关注项不显示；隐藏条数 ≥ 3 才出「展开全部」
+  // 视觉顺序按严重程度：橙 / 红色预警 → 5.5 级以上强震 → 有地名的绿色关注 → 其余地震（多了折叠）。
+  // 没有国家 / 海域、只有机器编号的绿色关注项直接不显示
   const qs = [...(ed.data?.quakes || [])].map((q, i) => ({ q, i })).filter(({ q }) => Number.isFinite(q?.mag)).sort((a, b) => b.q.mag - a.q.mag);
   const ds = (ed.data?.disasters || []).map((d, i) => ({ d, i, z: disasterZh(d, geo) }))
-    .filter(({ d, z }) => !(z.rank <= 1 && !d.name_zh && !z.country))
+    .filter(({ z }) => z.rank >= 2 || z.placed)
     .sort((a, b) => b.z.rank - a.z.rank);
   if (!qs.length && !ds.length) return "";
-  const showQ = qs.length - 6 >= 3 ? 6 : qs.length;
-  return tile("baro-quakes", "地震与灾害", "", `
-    ${ds.length ? `<ul class="dzs">${ds.map(({ d, i, z }) => `<li><button type="button" class="dzrow" data-dz="${i}">
+  const alerts = ds.filter(({ z }) => z.rank >= 2), watch = ds.filter(({ z }) => z.rank < 2);
+  const strong = qs.filter(({ q }) => q.mag >= 5.5), minor = qs.filter(({ q }) => q.mag < 5.5);
+  const showMinor = minor.length - 4 >= 3 ? 4 : minor.length;
+  const dzList = (rows) => rows.length ? `<ul class="dzs">${rows.map(({ d, i, z }) => `<li><button type="button" class="dzrow" data-dz="${i}">
       <span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span>
-      <span class="dz-n">${esc(z.name)}</span><span class="dz-t">${esc(z.type)}</span></button></li>`).join("")}</ul>` : ""}
-    ${qs.length ? `<ul class="qks">${qs.map(({ q, i }, n) => `<li class="${n >= showQ ? "extra" : ""}"><button type="button" class="qkrow${q.mag >= 5.5 ? " strong" : ""}" data-qk="${i}">
+      <span class="dz-n">${esc(z.name)}</span><span class="dz-t">${esc(z.type)}</span></button></li>`).join("")}</ul>` : "";
+  const qkList = (rows, show = rows.length) => rows.length ? `<ul class="qks">${rows.map(({ q, i }, n) => `<li class="${n >= show ? "extra" : ""}"><button type="button" class="qkrow${q.mag >= 5.5 ? " strong" : ""}" data-qk="${i}">
       <span class="qk-m num">${q.mag.toFixed(1)}</span>
       <span class="qk-p">${esc(quakePlace(q, geo))}</span>
-      <span class="qk-t num">${fmtDay(q.time)} ${fmtClock(q.time)}</span></button></li>`).join("")}</ul>
-      ${qs.length - showQ >= 3 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${qs.length} 次地震</button>` : ""}` : ""}`, { cls: "t-quakes", note });
+      <span class="qk-t num">${fmtDay(q.time)} ${fmtClock(q.time)}</span></button></li>`).join("")}</ul>` : "";
+  return tile("baro-quakes", "地震与灾害", "", `
+    ${dzList(alerts)}${qkList(strong)}${dzList(watch)}${qkList(minor, showMinor)}
+    ${minor.length - showMinor >= 3 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${qs.length} 次地震</button>` : ""}`, { cls: "t-quakes", note });
 }
 
 export function renderBarometer(ed, geo) {
