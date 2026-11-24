@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import date, datetime, timedelta
@@ -78,9 +79,42 @@ def apply_first_seen(
             story["first_seen"] = generated
 
 
-def apply_thread_history(threads: Sequence[dict], prev: dict | None, edition: str) -> None:
-    """上一版同 id 主线的 note 接到 history 前面，最多 6 条，新的在前。"""
+def _parse_dt(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _bigrams(text: str) -> set[str]:
+    text = re.sub(r"\s+", "", str(text or ""))
+    return {text[i : i + 2] for i in range(len(text) - 1)} or ({text} if text else set())
+
+
+def bigram_jaccard(a: str, b: str) -> float:
+    """字符二元组 Jaccard（往期回顾去重闸）。"""
+    left, right = _bigrams(a), _bigrams(b)
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def apply_thread_history(
+    threads: Sequence[dict], prev: dict | None, edition: str, generated: str | None = None
+) -> None:
+    """上一版同 id 主线的 note 接到 history 前面，最多 6 条，新的在前。
+
+    去重闸（契约「往期回顾去重」）：两版 generated 相隔 <2h 不写；
+    上一版 note 与本期 note 的字符二元组 Jaccard ≥0.6 不写；同一 edition 不重复。
+    """
     prev_threads = {t.get("id"): t for t in (prev or {}).get("threads", [])}
+    prev_gen = _parse_dt((prev or {}).get("generated"))
+    cur_gen = _parse_dt(generated)
+    too_soon = (
+        prev_gen is not None
+        and cur_gen is not None
+        and abs((cur_gen - prev_gen).total_seconds()) < 2 * 3600
+    )
     for thread in threads:
         previous = prev_threads.get(thread["id"])
         history: list[dict] = []
@@ -88,7 +122,11 @@ def apply_thread_history(threads: Sequence[dict], prev: dict | None, edition: st
             if prev["id"] == edition:
                 source = previous.get("history", [])
             else:
-                source = ([{"edition": prev["id"], "note": previous["note"]}] if previous.get("note") else [])
+                prev_note = previous.get("note")
+                if too_soon or bigram_jaccard(prev_note, thread.get("note")) >= 0.6:
+                    source = []
+                else:
+                    source = [{"edition": prev["id"], "note": prev_note}] if prev_note else []
                 source += previous.get("history", [])
             for item in source:
                 if isinstance(item, dict) and item.get("edition") and item.get("edition") != edition and item.get("note"):

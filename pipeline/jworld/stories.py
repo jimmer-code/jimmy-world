@@ -10,7 +10,7 @@ import re
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -18,6 +18,7 @@ from . import config
 from .geo import Geo, is_china
 from .llm import LLMClient, LLMError
 from .edition import apply_first_seen, apply_story_status
+from .validate import apply_severity, fact_view
 from . import cluster as local_cluster
 from . import jev as jev_mod
 from .jev import JevClient
@@ -174,6 +175,14 @@ ids 只能用给你的候选编号；同一候选编号只能出现在一组里�
 
 SYS_C = """你为「今日世界」撰写事件卡片，面向所有关心全球局势与金融市场的读者，用直白、准确、有深度的简体中文。
 每个事件给你若干原始标题、摘要或正文片段，同时提供当天市场行情快照。只根据给的材料写，材料里没有的事实不要编；不确定的细节就略过。地点填写事件实际发生地，不要把媒体或评论员所在地当成事件地点。
+
+时间线与事实纪律（必须逐条遵守）：
+- 每条素材标注了北京时间发布时间；标注[旧闻]或[时间未知]的素材只能当背景，绝不能用来解释当日行情、收盘或涨跌，也不要用「今日/当天」描述它。
+- 写行情相关内容（放量缩量、国家队进场、曲线倒挂、汇率涨跌、商品价格）只能引用「确定性事实」与数据原文；没有数据支撑的断言一律不写。确定性事实给出的 text 是已核实的标准表述，优先照抄它的措辞；state=unknown 的项禁止断言（不得写放量/缩量、国家队当日进场、近端倒挂）。
+- 禁止出现「材料未提供」「行情快照」「暂无可用」「根据（提供的）材料」「不在当日范围内」等元语言；market_reaction 没有真实市场反应就写空串""。
+- 全文用简体中文：不要把英文术语留在正文里（如 plurilateral→诸边、selloff→抛售）；机构名、指数名、币种代码可用通行写法。
+- 地点、配额、飞地归属、产量这类容易张冠李戴的事实严格忠于多源材料的原表述，不要自行换算或推测。
+
 写这些字段：
 - title：中文标题，18 字以内，直接说清核心事件，不要标题党，不要引号
 - brief：2-3 句讲清核心事实、时间节点与关键主体；不要写「据报道」「外媒称」，直接陈述事实
@@ -194,11 +203,13 @@ SYS_D = """你是「今日世界」的总编辑。给你本版的事件卡片（
    kind 只能取 cause（因果）/same_thread（同一条线）/market（市场传导）/response（回应反制）；reason 一句中文说明怎么连（24 字内）；两端编号必须不同。
 2) headline：40-75 字，本期世界与市场的一句话总述，具体、直白、信息密度高（点到两三件核心大事或市场主线），不要空话套话。
 3) threads：本期最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-chips）；如果是上一版已有的主线，必须沿用上一版的 id；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线走到哪了。
-   不要把无关事件硬塞进不匹配的主线（例如纯油价、纯美债新闻不要塞进 ai-chips 这类具体事件主线）。
+   不要把无关事件硬塞进不匹配的主线（例如纯油价、纯美债新闻不要塞进 ai-chips 这类具体事件主线，个案判例、单一科技进展也不要塞进宏观政策主线）。
+   主线宁缺毋滥：找不到合适主线的事件不进任何主线，不要为了凑数把不同主题的事件合并成一条大杂烩主线。
    当主线相比上一版发生拆分、或行情/叙事方向大反转（如早报大跌→晚报大涨）：若原主线拆分后不再代表同一叙事，启用新 id；若沿用旧 id，note 必须明确写出转折衔接（如「较早报跌势逆转」）。
 4) prev：把本版和上一版讲同一件事的卡片对上，输出 [{"id":本版编号,"prev":上一版编号}]；没有对应就不写。
 5) ashare_policies：如果提供了 A 股数据或国内政策/财经快讯，提炼 2-4 条当日最影响 A 股的政策、监管或资金要点：[{"title":"18字内标题","impact":"一句话点明对盘面或板块的影响"}]；没有则返回空数组 []。
 6) data_notes：对给你的每一项数据写一句精准解读（key 包含 ashare/calendar/markets/chokepoints/yields/fx/quakes 中实际存在的项）。数据滞后超过 2 天时，严禁把旧数据变化归因于今天突发，必须说明截至日期。
+   所有文案只写简体中文：禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；数据缺失就直接说没有该项数据，不要编造放量/缩量、国家队进场、曲线倒挂等断言；不得残留未翻译的英文术语。
 输出 JSON：
 {"headline":"","links":[{"a":1,"b":2,"kind":"cause","reason":""}],
  "threads":[{"id":"","name":"","ids":[],"note":""}],
@@ -236,10 +247,27 @@ def _precluster_items(items: Sequence[dict]) -> list[tuple[int, dict]]:
     return result
 
 
+_STALE_HOURS = 24.0  # 早于本版交易日收盘前 24h 的报道只当背景，不得解释当日行情
+_BJ = timezone(timedelta(hours=8))
+
+
 def _item_marker(item: dict) -> str:
     ago = item.get("hours_ago")
-    freshness = f"[{ago:.0f}h前] " if isinstance(ago, (int, float)) else ""
+    if isinstance(ago, (int, float)):
+        freshness = "[旧闻] " if ago >= _STALE_HOURS else f"[{ago:.0f}h前] "
+    else:
+        freshness = "[时间未知] "
     return freshness + ("[评论] " if item.get("is_opinion") else "")
+
+
+def _item_time_label(item: dict) -> str:
+    """C 步素材的北京时间标注：[旧闻·11-23 08:12] / [11-24 21:05] / [时间未知]。"""
+    when = _parse_iso(item.get("time"))
+    if when is None:
+        return "[时间未知]"
+    ago = item.get("hours_ago")
+    tag = "旧闻·" if isinstance(ago, (int, float)) and ago >= _STALE_HOURS else ""
+    return f"[{tag}北京时间{when.astimezone(_BJ):%m-%d %H:%M}]"
 
 
 def step_a(client: LLMClient, items: Sequence[dict]) -> list[dict]:
@@ -576,7 +604,7 @@ def step_c(
             cap = 700 if is_deep else 220
             source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
             lines = [
-                f"  - [{items[i].get('source', '')}] {items[i]['title']} :: {(items[i].get('summary') or '')[:cap]}"
+                f"  - {_item_time_label(items[i])} [{items[i].get('source', '')}] {items[i]['title']} :: {(items[i].get('summary') or '')[:cap]}"
                 for i in source_ids[:8]
             ]
             label = "[深度]" if is_deep else "[快讯]"
@@ -588,6 +616,9 @@ def step_c(
             user = render(chunk)
             if layers:
                 user += "\n\n当天市场和数据（只能据此写 market_reaction）：\n" + json.dumps(data_summary(layers), ensure_ascii=False)
+                fact_lines = fact_view(layers).get("lines") or []
+                if fact_lines:
+                    user += "\n\n确定性事实（已核实，写行情只能据此；state=unknown 的项禁止断言）：\n" + "\n".join(f"- {t}" for t in fact_lines)
             doc = client.chat_json(system, user, tag)
             cards = {c["id"]: c for c in doc.get("cards", []) if isinstance(c, dict) and isinstance(c.get("id"), (int, float))}
             missing = [sid for sid in chunk if sid not in cards]
@@ -649,6 +680,7 @@ def step_c(
         source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
         story["n"] = len(source_ids)
         story["sources"] = _sources(source_ids, items)
+        story["published_at"] = _published_at(source_ids, items)
         story["sources_unique"] = len({_media_key(items[i].get("source")) for i in source_ids})
         best = max(
             (cands[c] for c in group["cands"]),
@@ -681,6 +713,19 @@ def step_c(
     return stories
 
 
+def _published_at(source_ids: Iterable[int], items: Sequence[dict]) -> str | None:
+    """归并素材里最新一篇的真实发布时间（UTC ISO `YYYY-MM-DDTHH:MM:SSZ`），没有则 None。"""
+    stamps = [
+        _parse_iso(items[i].get("time"))
+        for i in source_ids
+        if items[i].get("time")
+    ]
+    stamps = [dt for dt in stamps if dt is not None]
+    if not stamps:
+        return None
+    return max(stamps).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _cap_source_list(sources: Iterable[dict], limit: int = 8) -> list[dict]:
     """来源列表去重截断：每家独立媒体先取 1 条（中文源排前），不足 limit 再补同媒体第 2 条。"""
     per_media: dict[str, list[dict]] = {}
@@ -708,7 +753,8 @@ def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -
         entries.append(
             {
                 "name": name,
-                "title": item["title"],
+                # 契约：sources[].title 保留原文标题（world-feed 提供 title_en）
+                "title": str(item.get("title_en") or item["title"]),
                 "url": item.get("url", ""),
                 "zh": bool(item.get("zh")),
             }
@@ -731,6 +777,8 @@ def merge_story(a: dict, b: dict) -> dict:
     ages = [x for x in (a.get("_min_hours_ago"), b.get("_min_hours_ago")) if _is_num(x)]
     if ages:
         merged["_min_hours_ago"] = min(ages)
+    stamps = [x for x in (a.get("published_at"), b.get("published_at")) if x]
+    merged["published_at"] = max(stamps) if stamps else None
     merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
     return merged
 
@@ -815,6 +863,9 @@ def data_summary(layers: dict) -> dict:
         out["ashare"] = layers.get("ashare")
     if layers.get("calendar") is not None:
         out["calendar"] = layers.get("calendar")
+    fact_lines = fact_view(layers).get("lines") or []
+    if fact_lines:
+        out["derived_facts"] = fact_lines
     quakes_ = layers.get("quakes") or []
     if quakes_:
         out["quakes"] = [
@@ -1257,7 +1308,8 @@ def build(
     started = time.time()
     clustered = local_cluster.cluster_items(items)
     clusters = clustered["clusters"]
-    gray_pairs = clustered["gray_pairs"]
+    # 方向相反且跨转折点的簇对不进入 Jev 合并（「反弹前暴跌」≠「反弹后大涨」）
+    gray_pairs = [p for p in clustered["gray_pairs"] if not p.get("direction_conflict")]
     jev = JevClient()
     if jev.available() and gray_pairs:
         merge_jobs = [
@@ -1499,6 +1551,7 @@ def build(
     for story in stories:  # 兜底：进 top 的事件一定是 deep
         if story["id"] in top and story["tier"] != "deep":
             story["tier"] = "deep"
+    apply_severity(stories)  # 语义化紧急程度，与 imp 解耦，urgent 每版封顶 3 件
     headline = ensure_headline(client, str(meta.get("headline") or ""), stories)
     _log(
         f"  stories: D 步关联 {len(links)} 条、主线 {len(threads)} 条、"

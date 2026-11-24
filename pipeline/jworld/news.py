@@ -20,6 +20,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/131 Safari/537.36"
 )
 ACITY_URL = "https://news.acity.me/search.json"
+ACITY_FEED_URL = "https://news.acity.me/world-feed.json"
 ACITY_BASE = "https://news.acity.me"
 PER_FEED = 25
 OPINION_PATHS = ("/commentary/", "/opinion/", "/editorial/", "/analysis/", "/column/")
@@ -274,11 +275,56 @@ def parse_acity(rows) -> list[dict]:
     return out
 
 
-def fetch_acity(timeout: float | None = None) -> list[dict]:
-    """news.acity.me 上「今天 / 昨天」的中文稿。"""
+def parse_world_feed(doc, now: datetime | None = None) -> list[dict]:
+    """world-feed.json → 统一新闻条目：真实 published_at、title_en、lead_zh、is_china、topics。"""
+    rows = doc.get("items") if isinstance(doc, dict) else doc
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        title = clean(row.get("title_zh"))
+        published = parse_date(row.get("published_at"))
+        if not title or not published:
+            continue  # 契约要求必有 published_at；缺时间线的素材不进流水线
+        summary = clean(row.get("lead_zh")) or clean(row.get("summary_zh"))
+        source = (row.get("source_name") or row.get("source") or "news.acity.me").strip()
+        url = (row.get("url") or row.get("canonical_url") or "").strip()
+        item = annotate(
+            {
+                "title": title,
+                "title_en": clean(row.get("title_en")),
+                "summary": summary[:900],
+                "url": url if url.startswith("http") else "",
+                "source": source + "（中文）",
+                "zh": True,
+                "time": published.isoformat(),
+                "topic": "zh",
+                "region": "global",
+                "is_china": bool(row.get("is_china")),
+                "topics": [str(t) for t in row.get("topics") or []],
+            },
+            now=now,
+        )
+        out.append(item)
+    return out
+
+
+def fetch_acity(timeout: float | None = None) -> dict:
+    """news.acity.me 中文稿：优先 world-feed.json（带真实发布时间），失败回退 search.json。"""
+    timeout = timeout or 30
+    try:
+        req = urllib.request.Request(ACITY_FEED_URL, headers={"User-Agent": UA})
+        doc = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+        items = parse_world_feed(doc)
+        if items:
+            _log(f"  news: world-feed.json {len(items)} 条（含发布时间）")
+            return {"items": items, "feed": "world-feed"}
+        _log("  news: world-feed.json 无有效条目，回退 search.json")
+    except Exception as exc:
+        _log(f"  news: world-feed.json 不可用（{type(exc).__name__}: {exc}），回退 search.json")
     req = urllib.request.Request(ACITY_URL, headers={"User-Agent": UA})
-    raw = urllib.request.urlopen(req, timeout=timeout or 30).read()
-    return parse_acity(json.loads(raw))
+    raw = urllib.request.urlopen(req, timeout=timeout).read()
+    return {"items": parse_acity(json.loads(raw)), "feed": "search"}
 
 
 def dedupe(items: list[dict]) -> list[dict]:
@@ -298,11 +344,12 @@ def fetch_all(feeds_path: str | None = None) -> dict:
     feeds = load_feeds(feeds_path)
     rss = fetch_rss(feeds)
     items = list(rss["items"])
-    zh_ok, zh_error = True, None
+    zh_ok, zh_error, zh_feed = True, None, None
     try:
         zh = fetch_acity()
-        items.extend(zh)
-        _log(f"  news: news.acity.me 中文稿 {len(zh)} 条")
+        zh_feed = zh.get("feed")
+        items.extend(zh["items"])
+        _log(f"  news: news.acity.me 中文稿 {len(zh['items'])} 条（{zh_feed}）")
     except Exception as exc:
         zh_ok, zh_error = False, f"{type(exc).__name__}: {exc}"
         _log(f"  news: news.acity.me 失败 {zh_error}")
@@ -319,4 +366,5 @@ def fetch_all(feeds_path: str | None = None) -> dict:
         "failed": rss["failed"],
         "zh_ok": zh_ok,
         "zh_error": zh_error,
+        "zh_feed": zh_feed,
     }

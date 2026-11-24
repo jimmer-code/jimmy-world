@@ -34,6 +34,10 @@ def _text(item: dict) -> str:
     return value.strip()
 
 
+# 未知时间的素材按「中性偏旧」处理：不给新鲜度加分，也不让它白拿时间差豁免
+_UNKNOWN_HOURS = 30.0
+
+
 def _hours(item: dict) -> float:
     value = item.get("hours_ago")
     if isinstance(value, (int, float)):
@@ -45,7 +49,116 @@ def _hours(item: dict) -> float:
             return max(0.0, (datetime.now(timezone.utc) - when).total_seconds() / 3600)
         except ValueError:
             pass
-    return 0.0
+    return _UNKNOWN_HOURS
+
+
+# 行情方向词表：同一主题方向相反的旧闻/新闻在跨越转折点时不得合簇
+# 英文词按词边界匹配（防止 gains 误中 against），中文词按子串匹配
+_DIR_UP_RE = re.compile(
+    r"大涨|上涨|飙升|暴涨|反弹|回升|走高|收涨|创新高|升破|逼近纪录"
+    r"|\b(rally|rallies|rallied|surge|surges|surged|soar|soars|jump|jumps|jumped|rebound|"
+    r"rebounds|rebounded|recover|recovers|recovered|record high|all-time high|climb|climbs|"
+    r"climbed|gain|gains|gained|rise|rises|rose|spike|spikes|spiked)\b",
+    re.I,
+)
+_DIR_DOWN_RE = re.compile(
+    r"大跌|下跌|暴跌|重挫|抛售|崩盘|创新低|收跌|走低|滑坡|跌破"
+    r"|\b(plunge|plunges|plunged|crash|crashes|crashed|slump|slumps|slumped|tumble|tumbles|"
+    r"tumbled|selloff|sell-off|rout|drop|drops|dropped|fall|falls|fell|sink|sinks|sank|"
+    r"slide|slides|slid|decline|declines|declined|record low|dive|dives|dived|retreat|"
+    r"retreats|retreated|sell off)\b",
+    re.I,
+)
+
+
+def _direction(item: dict) -> int:
+    """素材的多空方向：+1 上行 / -1 下行 / 0 无方向。看多词多于看空词才算有方向。"""
+    text = _text(item)
+    up = len(_DIR_UP_RE.findall(text))
+    down = len(_DIR_DOWN_RE.findall(text))
+    if up > down:
+        return 1
+    if down > up:
+        return -1
+    return 0
+
+
+# 方向相反且时间差超过这个小时数 → 认定跨过转折点，硬拆两簇
+_DIR_TURN_GAP_H = 12.0
+
+
+def _bigram_jaccard(a: str, b: str) -> float:
+    """字符二元组 Jaccard（用于同题近重复判定）。"""
+    def grams(text: str) -> set[str]:
+        t = re.sub(r"[\s\W_]+", "", (text or "").lower())
+        if len(t) < 2:
+            return {t} if t else set()
+        return {t[i : i + 2] for i in range(len(t) - 1)}
+
+    ga, gb = grams(a), grams(b)
+    if not ga or not gb:
+        return 0.0
+    return len(ga & gb) / len(ga | gb)
+
+
+def _title_tokens(title: str) -> set[str]:
+    """标题内容词：拉丁词 + 中文二元组（避免「法国/德国」这类单字误判为同题）。"""
+    text = re.sub(r"https?://\S+|[^\w\u4e00-\u9fff]+", " ", (title or "").lower())
+    latin = {w for w in text.split() if len(w) >= 2 and not _CJK.search(w) and w not in _ENTITY_STOP}
+    chars = "".join(_CJK.findall(text))
+    bigrams = {"#" + "".join(chars[i : i + 2]) for i in range(max(0, len(chars) - 1))}
+    return latin | bigrams
+
+
+# 常见国家/地区名：标题双方地名互不重叠时不算同一故事（「法国选举」≠「德国选举」）
+_PLACE_WORDS = (
+    "中国 美国 日本 韩国 朝鲜 俄罗斯 乌克兰 以色列 伊朗 伊拉克 叙利亚 沙特 土耳其 印度 巴基斯坦 "
+    "法国 德国 英国 意大利 西班牙 波兰 荷兰 比利时 瑞士 瑞典 挪威 芬兰 希腊 巴西 阿根廷 墨西哥 "
+    "加拿大 澳大利亚 新西兰 埃及 南非 尼日利亚 肯尼亚 埃塞俄比亚 越南 泰国 印尼 印度尼西亚 马来西亚 "
+    "菲律宾 新加坡 缅甸 柬埔寨 老挝 亚美尼亚 阿塞拜疆 格鲁吉亚 委内瑞拉 哥伦比亚 智利 秘鲁 古巴 海地 "
+    "丹麦 奥地利 爱尔兰 葡萄牙 捷克 斯洛伐克 匈牙利 罗马尼亚 保加利亚 塞尔维亚 克罗地亚 卡塔尔 阿联酋 "
+    "科威特 约旦 黎巴嫩 也门 阿曼 阿富汗 哈萨克斯坦 乌兹别克斯坦 蒙古 孟加拉 斯里兰卡 尼泊尔 台湾 香港 "
+    "china america japan korea russia ukraine israel iran iraq syria turkey india pakistan france germany "
+    "britain italy spain poland netherlands belgium switzerland sweden norway finland greece brazil argentina "
+    "mexico canada australia egypt nigeria kenya ethiopia vietnam thailand indonesia malaysia philippines "
+    "singapore myanmar cambodia armenia azerbaijan georgia venezuela colombia chile peru cuba taiwan "
+    "qatar kuwait jordan lebanon yemen oman afghanistan kazakhstan mongolia bangladesh"
+).split()
+
+
+def _title_places(title: str) -> set[str]:
+    text = (title or "").lower()
+    found = set()
+    for p in _PLACE_WORDS:
+        if p.isascii():
+            if re.search(rf"\b{re.escape(p)}\b", text):
+                found.add(p)
+        elif p in text:
+            found.add(p)
+    return found
+
+
+def _same_story_dup(items: Sequence[dict], idx_a: int, idx_b: int) -> bool:
+    """两条素材是否为「同一故事的重复报道」：标题近重复（字符二元组 ≥0.6，
+    或较小标题的实体词 ≥60% 被对方覆盖），且地名不互斥。"""
+    title_a = items[idx_a].get("title") or ""
+    title_b = items[idx_b].get("title") or ""
+    if not title_a or not title_b:
+        return False
+    places_a, places_b = _title_places(title_a), _title_places(title_b)
+    if places_a and places_b and not (places_a & places_b):
+        return False
+    if _bigram_jaccard(title_a, title_b) >= 0.6:
+        return True
+    ta, tb = _title_tokens(title_a), _title_tokens(title_b)
+    if not ta or not tb:
+        return False
+    small, large = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    return len(small & large) / len(small) >= 0.6
+
+
+def _dir_conflict(dir_a: int, dir_b: int, gap_hours: float) -> bool:
+    return bool(dir_a and dir_b and dir_a != dir_b and gap_hours > _DIR_TURN_GAP_H)
 
 
 def _features(text: str) -> Counter[str]:
@@ -196,7 +309,7 @@ def _region(items: Sequence[dict], ids: list[int]) -> str:
 
 
 def _is_china_item(item: dict) -> bool:
-    if item.get("topic") == "ashare":
+    if item.get("is_china") is True or item.get("topic") == "ashare":
         return True
     txt = _text(item)
     return any(w in txt for w in ("中国", "A股", "沪深", "上证", "创业板", "人民币", "央行", "香港", "台湾", "China", "Chinese", "Beijing"))
@@ -210,6 +323,7 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
     texts = [_text(item) for item in items]
     vectors = _embed(texts, embedder)
     hours = [_hours(item) for item in items]
+    directions = [_direction(item) for item in items]
     ent_sets = [_entity_tokens(item) for item in items]
     has_cjk = [bool(_CJK.search(t)) for t in texts]
     is_dense = bool(vectors and not isinstance(vectors[0], dict))
@@ -231,8 +345,12 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
 
     groups: list[list[int]] = []
     group_hours: list[float] = []
+    group_min_h: list[float] = []
+    group_max_h: list[float] = []
     group_entities: list[set[str]] = []
     group_cjk: list[bool] = []
+    group_dirs: list[Counter] = []
+    group_sources: list[set] = []
     # dense 用质心向量，sparse 用字典累加向量
     centroids: list = []
 
@@ -264,11 +382,35 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
             norm = math.sqrt(sum(v * v for v in merged.values())) or 1.0
             centroids[pos] = {k: v / norm for k, v in merged.items()}
 
+    def _group_dir(pos: int) -> int:
+        counts = group_dirs[pos]
+        return 1 if counts.get(1, 0) > counts.get(-1, 0) else (-1 if counts.get(-1, 0) > counts.get(1, 0) else 0)
+
     for idx in range(len(items)):
         best, best_score = None, -1.0
         h = hours[idx]
         ents = ent_sets[idx]
         cjk = has_cjk[idx]
+        d_item = directions[idx]
+        source = items[idx].get("source")
+
+        def adjusted(sim: float, pos: int) -> float:
+            # 时间线约束：方向相反且跨转折点（>12h）的报道不合簇
+            gap = max(h, group_max_h[pos]) - min(h, group_min_h[pos])
+            if _dir_conflict(d_item, _group_dir(pos), gap):
+                return -1.0
+            delta = abs(h - group_hours[pos])
+            if delta > 18:
+                # 同媒体或近重复文本的同题续报不受时间衰减（跨日去重合并）
+                dup = (source and source in group_sources[pos]) or sim >= 0.88
+                if not dup:
+                    sim -= min(0.22, (delta - 18) / 48 * 0.22)
+            if cjk == group_cjk[pos] and ents and group_entities[pos] and not (ents & group_entities[pos]) and sim < 0.88:
+                sim -= 0.08
+            if len(groups[pos]) >= 18:
+                sim -= 0.06
+            return sim
+
         if np is not None and mat is not None and centroids:
             c_mat = np.asarray(centroids, dtype=np.float32)
             sims = c_mat @ mat[idx]
@@ -276,25 +418,12 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
                 sim = float(sims[pos])
                 if sim < threshold - 0.05:
                     continue
-                delta = abs(h - group_hours[pos])
-                if delta > 18:
-                    sim -= min(0.22, (delta - 18) / 48 * 0.22)
-                if cjk == group_cjk[pos] and ents and group_entities[pos] and not (ents & group_entities[pos]) and sim < 0.88:
-                    sim -= 0.08
-                if len(groups[pos]) >= 18:
-                    sim -= 0.06
+                sim = adjusted(sim, pos)
                 if sim > best_score:
                     best, best_score = pos, sim
         else:
             for pos in range(len(groups)):
-                sim = sim_to_centroid(idx, pos)
-                delta = abs(h - group_hours[pos])
-                if delta > 18:
-                    sim -= min(0.22, (delta - 18) / 48 * 0.22)
-                if cjk == group_cjk[pos] and ents and group_entities[pos] and not (ents & group_entities[pos]) and sim < 0.88:
-                    sim -= 0.08
-                if len(groups[pos]) >= 18:
-                    sim -= 0.06
+                sim = adjusted(sim_to_centroid(idx, pos), pos)
                 if sim > best_score:
                     best, best_score = pos, sim
 
@@ -302,14 +431,70 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
             groups[best].append(idx)
             n = len(groups[best])
             group_hours[best] = (group_hours[best] * (n - 1) + h) / n
+            group_min_h[best] = min(group_min_h[best], h)
+            group_max_h[best] = max(group_max_h[best], h)
             group_entities[best] |= ents
+            group_dirs[best][d_item] += 1
+            if source:
+                group_sources[best].add(source)
             update_centroid(best, idx)
         else:
             groups.append([idx])
             group_hours.append(h)
+            group_min_h.append(h)
+            group_max_h.append(h)
             group_entities.append(set(ents))
             group_cjk.append(cjk)
+            group_dirs.append(Counter({d_item: 1}))
+            group_sources.append({source} if source else set())
             centroids.append(mat[idx].copy() if (np is not None and mat is not None) else vectors[idx])
+
+    def _pair_conflict(a: int, b: int) -> bool:
+        gap = abs(group_hours[a] - group_hours[b])
+        return _dir_conflict(_group_dir(a), _group_dir(b), gap)
+
+    def rep_of(pos: int) -> int:
+        return max(groups[pos], key=lambda i: (1 if items[i].get("zh") else 0, len(ent_sets[i]), -hours[i]))
+
+    # 簇级近重复合并：同一故事的重复报道（标题近重复/实体高覆盖）跨日也并为一簇
+    alive = [True] * len(groups)
+    for a in range(len(groups)):
+        if not alive[a]:
+            continue
+        for b in range(a + 1, len(groups)):
+            if not alive[b] or _pair_conflict(a, b):
+                continue
+            if _same_story_dup(items, rep_of(a), rep_of(b)):
+                groups[a].extend(groups[b])
+                n = len(groups[a])
+                group_hours[a] = sum(hours[i] for i in groups[a]) / n
+                group_min_h[a] = min(group_min_h[a], group_min_h[b])
+                group_max_h[a] = max(group_max_h[a], group_max_h[b])
+                group_entities[a] |= group_entities[b]
+                group_dirs[a] += group_dirs[b]
+                group_sources[a] |= group_sources[b]
+                group_cjk[a] = group_cjk[a] and group_cjk[b]
+                if np is not None and mat is not None:
+                    merged = np.asarray([mat[i] for i in groups[a]], dtype=np.float32).mean(axis=0)
+                    centroids[a] = merged / (np.linalg.norm(merged) or 1.0)
+                elif is_dense:
+                    merged = [sum(vectors[i][k] for i in groups[a]) / n for k in range(len(vectors[0]))]
+                    norm = math.sqrt(sum(x * x for x in merged)) or 1.0
+                    centroids[a] = [x / norm for x in merged]
+                else:
+                    merged = {}
+                    for i in groups[a]:
+                        for k, v in vectors[i].items():
+                            merged[k] = merged.get(k, 0.0) + v
+                    norm = math.sqrt(sum(v * v for v in merged.values())) or 1.0
+                    centroids[a] = {k: v / norm for k, v in merged.items()}
+                alive[b] = False
+
+    keep = [i for i, ok in enumerate(alive) if ok]
+    groups = [groups[i] for i in keep]
+    group_hours = [group_hours[i] for i in keep]
+    group_dirs = [group_dirs[i] for i in keep]
+    centroids = [centroids[i] for i in keep]
 
     # 灰区簇对：只比较质心，用矩阵乘法极速定位 [0.58, max(threshold, 0.84)) 交由 Jev 仲裁
     gray_hi = max(threshold, 0.84)
@@ -326,7 +511,10 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
                 if delta > 18:
                     sim -= min(0.22, (delta - 18) / 48 * 0.22)
                 if 0.58 <= sim < gray_hi:
-                    gray_pairs.append({"a": a, "b": b, "similarity": round(sim, 4)})
+                    pair = {"a": a, "b": b, "similarity": round(sim, 4)}
+                    if _pair_conflict(a, b):
+                        pair["direction_conflict"] = True
+                    gray_pairs.append(pair)
     else:
         for a in range(len(groups)):
             for b in range(a + 1, len(groups)):
@@ -340,13 +528,16 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
                 if delta > 18:
                     sim -= min(0.22, (delta - 18) / 48 * 0.22)
                 if 0.58 <= sim < gray_hi:
-                    gray_pairs.append({"a": a, "b": b, "similarity": round(sim, 4)})
+                    pair = {"a": a, "b": b, "similarity": round(sim, 4)}
+                    if _pair_conflict(a, b):
+                        pair["direction_conflict"] = True
+                    gray_pairs.append(pair)
 
     gray_pairs.sort(key=lambda row: (-row["similarity"], -(len(groups[row["a"]]) + len(groups[row["b"]]))))
 
     result = []
     for pos, ids in enumerate(groups):
-        rep = max(ids, key=lambda i: (1 if items[i].get("zh") else 0, len(ent_sets[i]), -hours[i]))
+        rep = rep_of(pos)
         if np is not None and mat is not None:
             sims = [float(np.dot(mat[i], centroids[pos])) for i in ids]
             centroid_out = [round(float(x), 5) for x in centroids[pos][:16]]
