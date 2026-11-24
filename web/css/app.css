@@ -708,7 +708,9 @@ input { caret-color: var(--accent); }
 .ash-stats { display: grid; gap: 14px; padding: 14px 16px; border-radius: var(--r-md); background: var(--sunk); }
 .ash-turn { display: grid; gap: 2px; }
 .ash-k { font-size: var(--fs-sm); color: var(--ink-2); }
-.ash-turn b { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; }
+.ash-turn .ash-v { display: flex; align-items: baseline; gap: 4px; font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; }
+.ash-turn .ash-v small { font-size: var(--fs-md); font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.ash-turn .ash-d { margin-top: 2px; font-size: var(--fs-sm); }
 .breadth { display: grid; gap: 8px; }
 .bb { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
 .bb i { display: block; min-width: 2px; }

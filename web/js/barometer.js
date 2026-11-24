@@ -129,12 +129,16 @@ export function mkSub(x, today) {
 }
 
 // dropUpLead：领跌行业只展示真实领跌股——lead_stock 为 null 只写行业名与跌幅，lead_pct > 0 的个股一律不出
-function industryList(list, title, cls, { dropUpLead = false } = {}) {
-  const rows = (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5);
+const indRows = (list) => (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5);
+const showLead = (x, dropUpLead) => x.lead_stock && !(dropUpLead && (num(x.lead_pct) ?? 0) > 0);
+// pad：两栏只要有一栏带领涨股小字，没有小字的行也占一行空位，左右两栏逐行对齐
+function industryList(list, title, cls, { dropUpLead = false, pad = false } = {}) {
+  const rows = indRows(list);
   if (!rows.length) return "";
   return `<section class="ind ${cls}"><h4>${title}</h4><ol>${rows.map((x) => `<li>
     <span class="in-n">${esc(x.name)}</span>${chg(num(x.change_pct) ?? NaN)}
-    ${x.lead_stock && !(dropUpLead && (num(x.lead_pct) ?? 0) > 0) ? `<span class="in-s"><span>${esc(x.lead_stock)}</span>${num(x.lead_pct) != null ? chg(num(x.lead_pct)) : ""}</span>` : ""}
+    ${showLead(x, dropUpLead) ? `<span class="in-s"><span>${esc(x.lead_stock)}</span>${num(x.lead_pct) != null ? chg(num(x.lead_pct)) : ""}</span>`
+      : pad ? `<span class="in-s" aria-hidden="true">&nbsp;</span>` : ""}
   </li>`).join("")}</ol></section>`;
 }
 
@@ -155,7 +159,8 @@ function ashareCard(ed) {
   const delta = turnDelta(a.turnover_delta_bn);
   const breadth = breadthBlock(a.breadth);
   const nt = ntBadge(a);
-  const ind = industryList(a.leaders, "领涨行业", "ind-up") + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true });
+  const pad = indRows(a.leaders).some((x) => showLead(x, false)) || indRows(a.laggards).some((x) => showLead(x, true));
+  const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true, pad });
   const pol = (Array.isArray(a.policy_highlights) ? a.policy_highlights : []).filter((x) => x && x.title).slice(0, 4);
   if (!idx.length && !turn && !breadth && !ind && !pol.length && !nt) return "";
   const note = ed.data_notes?.ashare;
@@ -166,7 +171,7 @@ function ashareCard(ed) {
     <div class="ash-top">
       ${idx.length ? `<ul class="stocks">${idx.map(([zh, x]) => stockRow(zh, fmtNum(num(x.price), 2), x.change_pct)).join("")}</ul>` : ""}
       ${turn || breadth || nt ? `<div class="ash-stats">
-        ${turn ? `<div class="ash-turn"><span class="ash-k">两市成交额</span><b class="num">${turn}</b>${delta}</div>` : ""}
+        ${turn ? `<div class="ash-turn"><span class="ash-k">两市成交额</span><b class="ash-v"><span class="num">${turn.split(" ")[0]}</span><small>${turn.split(" ")[1] || ""}</small></b>${delta}</div>` : ""}
         ${nt}
         ${breadth}
       </div>` : ""}
