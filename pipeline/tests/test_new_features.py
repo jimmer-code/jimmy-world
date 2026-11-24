@@ -15,7 +15,50 @@ def test_news_annotations():
 def test_fx_cny_rates(monkeypatch):
     payload = {"rates": {"2026-11-20": {"CNY": 7, "EUR": 0.9, "JPY": 150, "HKD": 7.8, "GBP": 0.8}, "2026-11-21": {"CNY": 7.1, "EUR": 0.91, "JPY": 149, "HKD": 7.9, "GBP": 0.81}}}
     monkeypatch.setattr(layers, "get", lambda *args, **kwargs: json.dumps(payload).encode())
-    assert layers.fx(datetime(2026, 11, 24, tzinfo=timezone.utc))["cny_rates"]["JPY100"] == round(7.1 / 149 * 100, 6)
+    cny = layers.fx(datetime(2026, 11, 24, tzinfo=timezone.utc))["cny_rates"]
+    assert cny["USD"] == 7.1
+    assert cny["JPY100"] == round(7.1 / 149 * 100, 4)
+
+
+def test_markets_sina_fallback_and_rounding(monkeypatch):
+    sina_body = (
+        'var hq_str_hf_OIL="86.53,,86.53,86.55,87.13,86.45,09:20:47,86.68,86.88,0,2,2,2026-11-24,布伦特原油,0";\n'
+        'var hq_str_hf_GC="3694.68,,3693.9,3694.4,3699.5,3648.6,09:20:49,3681.70,3666.7,0,1,1,2026-11-24,纽约黄金,0";\n'
+        'var hq_str_gb_inx="标普500指数,7237.17,4.73,2026-11-24 05:42:44";\n'
+        'var hq_str_sh000001="上证指数,0,3500.00,3535.00";\n'
+        'var hq_str_b_DAX="德国DAX指数,25361.79,559.01,2.25";\n'
+        'var hq_str_DINIW="09:20:56,104.24,104.24,104.32,0,0,0,0,0,美元指数,2026-11-24";\n'
+    ).encode("gbk")
+
+    def fake_get(url, timeout=60, headers=None):
+        if "sinajs" in url:
+            return sina_body
+        if "eastmoney" in url:
+            raise OSError("eastmoney down")
+        if "coingecko" in url:
+            return json.dumps({"bitcoin": {"usd": 61436.123, "usd_24h_change": 0.75791}}).encode()
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "get", fake_get)
+    m = layers.markets(datetime(2026, 11, 24, tzinfo=timezone.utc))
+    assert {x["id"]: (x["price"], x["change_pct"]) for x in m["indices"]}["spx"] == (7237.17, 4.73)
+    assert {x["id"]: (x["price"], x["change_pct"]) for x in m["indices"]}["sse"] == (3535.0, 1.0)
+    assert {x["id"]: x["price"] for x in m["commodities"]}["gold"] == 3694.68
+    assert m["crypto"][0]["change_pct"] == 0.76
+    assert m["dxy"]["price"] == 104.24
+
+
+def test_single_source_imp_cap():
+    class FakeLLM:
+        concurrency = 1
+        def chat_json(self, system, user, tag=""):
+            return {"cards": [{"id": 0, "title": "评论文章", "brief": "简介", "why": "", "cat": "politics", "imp": 9, "place": "北京，中国", "country": "中国", "iso3": "CHN", "lat": 39.9, "lng": 116.4}]}
+
+    from jworld.geo import Geo
+    items = [{"source": "CNA", "title": "Commentary: X", "url": "https://x/commentary/1", "zh": False, "is_opinion": True}]
+    cands = [{"e": "评论", "ids": [0], "imp": 9, "where": "北京，中国"}]
+    out = stories.step_c(FakeLLM(), Geo(), cands, items, [{"cands": [0], "imp": 9}])
+    assert len(out) == 1 and out[0]["imp"] == 5
 
 
 def test_chokepoint_lag(monkeypatch):
