@@ -24,4 +24,6 @@ def test_fetch_layers_failure_becomes_none(monkeypatch):
         raise RuntimeError("端口没开")
 
     monkeypatch.setattr(layers, "LAYERS", [("quakes", boom, "list")])
-    assert layers.fetch_layers(log=False) == {"quakes": None}
+    out = layers.fetch_layers(log=False)
+    assert out["quakes"] is None
+    assert isinstance(out["derived_facts"], dict)
