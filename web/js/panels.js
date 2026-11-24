@@ -55,7 +55,13 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
     const rbar = rg ? `<div class="rail-region"><span class="rr-i">${esc(REGION_ZH[rg] || rg)} · <b class="num">${rN} 件</b></span>
       <button type="button" class="rr-x" data-region="global">回到全球</button></div>` : "";
     let tops = ((hot ? ctx.hot : ctx.top) || []).map((id) => ctx.byId.get(id)).filter(Boolean);
-    if (rg) tops = tops.filter((s) => s.region === rg);
+    if (rg) {
+      // 本区事件按当前榜单口径重排取前 5：先按全局榜单顺序，再补本区其余事件（重要度 / 热度降序）
+      const key = hot ? (s) => (s.scores?.heat ?? s.n ?? 0) : (s) => (s.scores?.importance ?? (s.imp || 0) * 10);
+      const inRg = tops.filter((s) => s.region === rg);
+      const extra = ctx.stories.filter((s) => s.region === rg && !inRg.includes(s)).sort((a, b) => key(b) - key(a));
+      tops = [...inRg, ...extra].slice(0, 5);
+    }
     if (!tops.length) {
       return `${rbar}${seg}<p class="empty">${rg ? "这一地区今天没有大事" : "本期暂无要闻。"}</p>`;
     }
