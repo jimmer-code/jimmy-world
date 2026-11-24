@@ -1,7 +1,7 @@
 // 入口：加载数据，串起地球、右侧栏 / 手机抽屉、下方 Bento 各区；版次前后翻页与往期弹窗；维护 URL 状态。
 import {
   getJSON, parseHash, writeHash, editionLabel, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, reducedMotion,
-  editionKind, KIND_ZH, fmtClock, icon,
+  editionKind, KIND_ZH, fmtClock, icon, hotIds,
 } from "./util.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
@@ -316,12 +316,15 @@ document.addEventListener("click", (e) => {
   }
   const tab = t.closest("[data-tab]");
   if (tab) { state.tab = tab.dataset.tab; renderRail(); return; }
+  const rk = t.closest("[data-rank]");
+  if (rk) { panels.setRank(rk.dataset.rank); renderRail(); return; }
   const st = t.closest("[data-story]");
   if (st) {
     const id = Number(st.dataset.story);
     const inDeep = !!st.closest(".sec");
     let seq = null;
-    if (st.closest(".tcards")) seq = state.ctx.top;
+    const tc = st.closest(".tcards");
+    if (tc) seq = tc.dataset.seq === "hot" ? state.ctx.hot : state.ctx.top;
     else if (st.closest("#catalog")) seq = panels.catalogIds();
     else if (st.closest(".th-chips")) seq = sortIds(threadIds(threadById(st.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
     else if (state.view.kind === "list" && st.closest(".rows")) seq = state.view.ids;
@@ -417,7 +420,7 @@ function renderAll() {
   const byId = new Map(stories.map((s) => [s.id, s]));
   const top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5);
   state.ctx = {
-    stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])),
+    stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])), hot: hotIds(ed),
     links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed),
   };
   Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], sel: null, seq: [] });
