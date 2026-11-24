@@ -88,6 +88,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         generated=generated,
         headline=result["headline"],
         top=result["top"],
+        hot=result.get("hot"),
         stories=result["stories"],
         links=result["links"],
         threads=result["threads"],

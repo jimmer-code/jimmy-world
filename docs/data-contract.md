@@ -30,7 +30,8 @@ site/data/
   "model": "opencode-go/deepseek-v4.1-flash",
 
   "headline": "40-80 字，本期世界与市场的一句话总述，具体、直白、信息密度高",
-  "top": [0, 1, 2, 3, 4],                         // 「今日五件大事」的 story id，按重要性排
+  "top": [0, 1, 2, 3, 4],                         // 「今日五件大事」的 story id，按 scores.importance 严格降序
+  "hot": [3, 0, 5, 1, 2],                         // 可选：「热议榜」story id，按 scores.heat 严格降序（可能与 top 重叠）
 
   "stories": [{
     "id": 0,                                      // 本版内唯一的整数
@@ -41,7 +42,13 @@ site/data/
     "watch_next": "后续看点：接下来盯什么时间点或催化；没有给空串",
     "tier": "deep",                               // "deep"（核心深度要闻 8-12 件）| "brief"（地图快讯 15-20 件）
     "cat": "conflict",                            // conflict|politics|economy|tech|disaster|society|science
-    "imp": 9,                                     // 1-10
+    "imp": 9,                                     // 1-10，由 scores.importance 严格单调推导（向后兼容字段）
+    "scores": {                                   // 可选：慢变量 importance（0-100）+ 快变量 heat（0-100）+ 4 维评分（1-5）
+      "importance": 88.4, "heat": 92.1,
+      "impact": 4.4, "materiality": 4.6, "durability": 4.1, "market": 4.8
+    },
+    "sources_unique": 7,                          // 可选：归并进来的独立媒体家数
+    "pinned": false,                              // 可选：人工置顶（true 时 pick_top 优先）
     "place": "德黑兰，伊朗",                       // 中文「城市，国家」
     "country": "伊朗",                            // 中文国名
     "iso3": "IRN",                                // 与 countries.json 的 properties.iso 一致
@@ -50,7 +57,7 @@ site/data/
     "thread": "us-iran",                          // threads[].id 或 null
     "is_china": false,                            // 涉华
     "n": 19,                                      // 归并进来的报道篇数
-    "sources": [{ "name": "Reuters", "title": "原标题", "url": "https://…", "zh": false }],
+    "sources": [{ "name": "Reuters", "title": "原标题", "url": "https://…", "zh": false }],   // 最多 8 条：每家独立媒体先取 1 条（中文源排前），不足 8 家再补同媒体第 2 条
     "first_seen": "2026-11-23T08:00:00Z",         // 这件事第一次出现在哪一版的时间（跨版次延续时保持不变）
     "status": "developing"                        // new|developing|ongoing，可选，事件演进状态
   }],
@@ -76,7 +83,9 @@ site/data/
                      "usd":[{"code":"CNY","name":"在岸人民币","unit":"元","rate":6.6621,"change_pct":-0.07,"date":"2026-11-24"}] },   // code ∈ CNY/CNH/JPY/EUR/GBP/HKD/KRW
     "markets":     { "asof":"2026-11-24T01:20:00Z", "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶"}], "indices":[{"id":"spx","name":"标普500","price":7237.17,"change_pct":4.73,"region":"americas"}], "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}], "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08},
                      // 地图「股市」专题：每个国家一只代表股指，按 ISO3 给国家上色；time 是 ISO 时间或 YYYY-MM-DD，可为 null
-                     "world":[{"iso":"KOR","name":"韩国KOSPI","price":5006.03,"change_pct":6.32,"time":"2026-11-24T06:30:00Z"}] },
+                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time}]
+                     "world":[{"iso":"KOR","name":"韩国KOSPI","price":5006.03,"change_pct":6.32,"time":"2026-11-24T06:30:00Z",
+                               "extra":[{"name":"韩国KOSDAQ","price":890.1,"change_pct":1.2,"time":"2026-11-24T06:30:00Z"}]}] },
 
     "ashare": {                                   // 可选：A 股盘面复盘（抓不到为 null）
       "asof": "2026-11-24T07:05:00Z",
@@ -129,7 +138,7 @@ site/data/
 
 - 所有给人看的文字都是简体中文。原标题（`sources[].title`、`calendar.*.title_en`）保留原文。
 - 任何字段拿不到就给 `null` 或空数组，不要编。`data` 里某一项抓取失败时，pipeline 可回退使用上一版有效缓存（保留原 `asof` 日期），否则输出 `null`，web 要能隐藏对应图层和面板。
-- 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next`、`data.ashare`、`data.calendar`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
+- 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next` / `scores` / `sources_unique` / `pinned`、顶层 `hot`、`data.markets.world[].extra`、`data.ashare`、`data.calendar`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
