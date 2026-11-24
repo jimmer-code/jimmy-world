@@ -146,7 +146,7 @@ def chokepoints(now: datetime | None = None) -> list[dict]:
     since = (now - timedelta(days=42)).strftime("%Y-%m-%d")
     daily = arcgis(
         "Daily_Chokepoints_Data",
-        where=f"date >= timestamp '{since} 00:00:00'",
+        where=f"date >= DATE '{since}'",  # date 字段已改为 DateOnly，timestamp 写法会被拒
         outFields="portid,portname,date,n_total,n_tanker,n_container",
     )
     if not daily:
