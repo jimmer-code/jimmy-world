@@ -4,20 +4,30 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import json
+import math
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from typing import Iterable, Sequence
 
 from . import config
 from .geo import Geo, is_china
 from .llm import LLMClient, LLMError
-from .edition import apply_story_status
+from .edition import apply_first_seen, apply_story_status
 from . import cluster as local_cluster
+from . import jev as jev_mod
 from .jev import JevClient
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+# 权威一手信源：预排序加成，防止刚爆发的 1-2 源重磅实质新闻被截死
+_AUTHORITY_SOURCES = (
+    "reuters", "bloomberg", "associated press", "ap news", "apnews", " ft ", "financial times",
+    "bbc", "guardian", "nyt", "new york times", "wsj", "wall street journal", "economist",
+    "cnbc", "afp", "nikkei", "财联社", "华尔街见闻", "新华社", "新华", "澎湃", "央视", "人民日报",
+)
 
 
 def _log(msg: str) -> None:
@@ -52,6 +62,91 @@ def _imp(value, default: int = 5) -> int:
         return max(1, min(10, int(round(float(value)))))
     except (TypeError, ValueError):
         return default
+
+
+def imp_from_importance(importance: float) -> int:
+    """0-100 慢变量重要性 → 1-10 整数（严格单调，向后兼容旧 imp 字段）。"""
+    try:
+        return max(1, min(10, int(round(float(importance) / 10))))
+    except (TypeError, ValueError):
+        return 5
+
+
+def _is_num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _importance_of(story: dict) -> float:
+    """慢变量重要性；无 scores 的旧数据退回 imp*10。"""
+    scores = story.get("scores")
+    if isinstance(scores, dict) and _is_num(scores.get("importance")):
+        return float(scores["importance"])
+    return float(story.get("imp") or 0) * 10.0
+
+
+def _heat_of(story: dict) -> float:
+    scores = story.get("scores")
+    if isinstance(scores, dict) and _is_num(scores.get("heat")):
+        return float(scores["heat"])
+    return _importance_of(story)
+
+
+_HEAT_HALF_LIFE = {"developing": 36.0, "new": 24.0, "ongoing": 14.0}
+
+
+def compute_heat(sources_unique, n, status, age_hours) -> float:
+    """快变量热度 0-100：独立媒体数（对数缩放）+ 报道篇数（轻权重）× 状态感知指数衰减。"""
+    half_life = _HEAT_HALF_LIFE.get(status, 24.0)
+    decay = 0.5 ** (max(0.0, float(age_hours)) / half_life)
+    volume = min(
+        1.0,
+        0.8 * (math.log1p(min(max(0, int(sources_unique or 0)), 30)) / math.log1p(12))
+        + 0.2 * (math.log1p(min(max(0, int(n or 0)), 60)) / math.log1p(40)),
+    )
+    return round(min(100.0, 100.0 * volume * decay), 1)
+
+
+def _media_key(name: str) -> str:
+    name = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(name or ""), flags=re.I).strip()
+    return re.sub(r"[^\w\u4e00-\u9fff]+", "", name).lower() or name.lower()
+
+
+def _is_authority(item: dict) -> bool:
+    name = f" {str(item.get('source') or '').lower()} "
+    return any(key in name for key in _AUTHORITY_SOURCES)
+
+
+def _parse_iso(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def apply_staleness_decay(stories: list[dict], generated: str) -> None:
+    """跨版隔日旧闻温和衰减：ongoing 且距 first_seen 超龄时打折 importance；
+    同时按最新报道时间 + first_seen 计算 heat，并重导 imp。"""
+    gen_dt = _parse_iso(generated) or datetime.now(timezone.utc)
+    for story in stories:
+        scores = story.get("scores")
+        if not isinstance(scores, dict):
+            continue
+        first_dt = _parse_iso(story.get("first_seen"))
+        age_h = max(0.0, (gen_dt - first_dt).total_seconds() / 3600) if first_dt else 0.0
+        if story.get("status") == "ongoing":
+            factor = 0.80 if age_h > 36 else (0.88 if age_h > 16 else 1.0)
+            if factor < 1.0:
+                scores["importance"] = round(max(0.0, float(scores.get("importance", 0)) * factor), 1)
+        cluster_age = story.get("_min_hours_ago")
+        fresh_age = min(age_h, float(cluster_age)) if _is_num(cluster_age) else age_h
+        scores["heat"] = compute_heat(
+            story.get("sources_unique") or story.get("n") or 1,
+            story.get("n") or 1,
+            story.get("status"),
+            fresh_age,
+        )
+        if _is_num(scores.get("importance")):
+            story["imp"] = imp_from_importance(scores["importance"])
 
 
 # ---------------------------------------------------------------- prompts
@@ -96,6 +191,8 @@ SYS_D = """你是「今日世界」的总编辑。给你本版的事件卡片（
    kind 只能取 cause（因果）/same_thread（同一条线）/market（市场传导）/response（回应反制）；reason 一句中文说明怎么连（24 字内）；两端编号必须不同。
 2) headline：40-75 字，本期世界与市场的一句话总述，具体、直白、信息密度高（点到两三件核心大事或市场主线），不要空话套话。
 3) threads：本期最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-chips）；如果是上一版已有的主线，必须沿用上一版的 id；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线走到哪了。
+   不要把无关事件硬塞进不匹配的主线（例如纯油价、纯美债新闻不要塞进 ai-chips 这类具体事件主线）。
+   当主线相比上一版发生拆分、或行情/叙事方向大反转（如早报大跌→晚报大涨）：若原主线拆分后不再代表同一叙事，启用新 id；若沿用旧 id，note 必须明确写出转折衔接（如「较早报跌势逆转」）。
 4) prev：把本版和上一版讲同一件事的卡片对上，输出 [{"id":本版编号,"prev":上一版编号}]；没有对应就不写。
 5) ashare_policies：如果提供了 A 股数据或国内政策/财经快讯，提炼 2-4 条当日最影响 A 股的政策、监管或资金要点：[{"title":"18字内标题","impact":"一句话点明对盘面或板块的影响"}]；没有则返回空数组 []。
 6) data_notes：对给你的每一项数据写一句精准解读（key 包含 ashare/calendar/markets/chokepoints/yields/fx/quakes 中实际存在的项）。数据滞后超过 2 天时，严禁把旧数据变化归因于今天突发，必须说明截至日期。
@@ -475,8 +572,29 @@ def step_c(
         source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
         story["n"] = len(source_ids)
         story["sources"] = _sources(source_ids, items)
+        story["sources_unique"] = len({_media_key(items[i].get("source")) for i in source_ids})
+        best = max(
+            (cands[c] for c in group["cands"]),
+            key=lambda c: float((c.get("scores") or {}).get("importance", (c.get("imp") or 0) * 10)),
+        )
+        if isinstance(best.get("scores"), dict):
+            story["scores"] = dict(best["scores"])
+        else:
+            story["scores"] = {
+                "importance": float((best.get("imp") or 5) * 10),
+                "impact": 3.0, "materiality": 3.0, "durability": 3.0, "market": 3.0,
+            }
+        age = [
+            float(cands[c]["cluster"]["min_hours_ago"])
+            for c in group["cands"]
+            if isinstance(cands[c].get("cluster"), dict) and _is_num(cands[c]["cluster"].get("min_hours_ago"))
+        ]
+        if age:
+            story["_min_hours_ago"] = min(age)
         if story["n"] <= 1:
-            story["imp"] = min(story["imp"], 5 if all(items[i].get("is_opinion") for i in source_ids) else 6)
+            cap = 50.0 if all(items[i].get("is_opinion") for i in source_ids) else 60.0
+            story["scores"]["importance"] = min(float(story["scores"].get("importance", 0)), cap)
+        story["imp"] = imp_from_importance(story["scores"]["importance"])
         story["tier"] = "deep" if deep_ids is None or sid in deep_ids else "brief"
         if story["tier"] == "brief":
             story["market_reaction"] = ""
@@ -485,21 +603,31 @@ def step_c(
     return stories
 
 
-def _sources(source_ids: Iterable[int], items: Sequence[dict]) -> list[dict]:
-    out, seen_urls, counts = [], set(), {}
-    ordered_ids = sorted(source_ids, key=lambda index: not bool(items[index].get("zh")))
-    for index in ordered_ids:
+def _cap_source_list(sources: Iterable[dict], limit: int = 8) -> list[dict]:
+    """来源列表去重截断：每家独立媒体先取 1 条（中文源排前），不足 limit 再补同媒体第 2 条。"""
+    per_media: dict[str, list[dict]] = {}
+    seen: set[str] = set()
+    for source in sorted(sources, key=lambda s: not bool(s.get("zh"))):
+        key = source.get("url") or source.get("title")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        per_media.setdefault(_media_key(source.get("name")), []).append(source)
+    out = [entries[0] for entries in per_media.values()]
+    if len(out) < limit:
+        out.extend(entries[1] for entries in per_media.values() if len(entries) > 1)
+    out.sort(key=lambda s: not s["zh"])  # 中文源排前面
+    return out[:limit]
+
+
+def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -> list[dict]:
+    entries = []
+    for index in sorted(source_ids, key=lambda i: not bool(items[i].get("zh"))):
         item = items[index]
-        url = item.get("url") or ""
-        if url and url in seen_urls:
-            continue
-        name = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(item.get("source", "")), flags=re.I).strip()
-        key = re.sub(r"[^\w\u4e00-\u9fff]+", "", name).lower() or name.lower()
-        if counts.get(key, 0) >= 2:
-            continue
-        seen_urls.add(url or item["title"])
-        counts[key] = counts.get(key, 0) + 1
-        out.append(
+        name = re.sub(
+            r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(item.get("source", "")), flags=re.I
+        ).strip()
+        entries.append(
             {
                 "name": name,
                 "title": item["title"],
@@ -507,40 +635,38 @@ def _sources(source_ids: Iterable[int], items: Sequence[dict]) -> list[dict]:
                 "zh": bool(item.get("zh")),
             }
         )
-    out.sort(key=lambda s: not s["zh"])  # 中文源排前面
-    return out[:6]
+    return _cap_source_list(entries, limit)
 
 
 # ---------------------------------------------------------------- 合并
 def merge_story(a: dict, b: dict) -> dict:
     """两件重复的事件合成一件（保留重要性高的标题/简介）。"""
-    keep, drop = (a, b) if a.get("imp", 0) >= b.get("imp", 0) else (b, a)
+    keep, drop = (a, b) if _importance_of(a) >= _importance_of(b) else (b, a)
     merged = dict(keep)
     merged["n"] = int(a.get("n", 0)) + int(b.get("n", 0))
     merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     if len(b.get("brief") or "") > len(merged.get("brief") or ""):
         merged["brief"] = b["brief"]
-    seen, media_counts, sources = set(), {}, []
-    merged_sources = sorted(list(a.get("sources", [])) + list(b.get("sources", [])), key=lambda s: not bool(s.get("zh")))
-    for source in merged_sources:
-        key = source.get("url") or source.get("title")
-        if key in seen:
-            continue
-        media = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(source.get("name", "")), flags=re.I).strip().lower()
-        if media_counts.get(media, 0) >= 2:
-            continue
-        seen.add(key)
-        media_counts[media] = media_counts.get(media, 0) + 1
-        sources.append(source)
-    merged["sources"] = sources[:6]
+    pool = _cap_source_list(list(a.get("sources", [])) + list(b.get("sources", [])), limit=10**6)
+    merged["sources"] = pool[:8]
+    merged["sources_unique"] = len({_media_key(s.get("name")) for s in pool})
+    ages = [x for x in (a.get("_min_hours_ago"), b.get("_min_hours_ago")) if _is_num(x)]
+    if ages:
+        merged["_min_hours_ago"] = min(ages)
     merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
     return merged
 
 
-def dedupe_stories(stories: list[dict], threshold: float = 0.6) -> list[dict]:
-    """标题字符重合度高的两件合并，避免同一件事出现多次。"""
+def _dedupe_rep(story: dict) -> str:
+    return f"{story.get('title', '')} :: {str(story.get('brief') or '')[:160]}"
+
+
+def dedupe_stories(
+    stories: list[dict], threshold: float = 0.6, jev: JevClient | None = None
+) -> list[dict]:
+    """标题字面重合高的先合并；Jev 可用时再对相似候选对做语义仲裁（>=0.72 合并）。"""
     out: list[dict] = []
-    for story in sorted(stories, key=lambda s: -s.get("imp", 0)):
+    for story in sorted(stories, key=lambda s: -_importance_of(s)):
         for position, kept in enumerate(out):
             if jaccard(story.get("title"), kept.get("title")) > threshold:
                 out[position] = merge_story(kept, story)
@@ -548,7 +674,34 @@ def dedupe_stories(stories: list[dict], threshold: float = 0.6) -> list[dict]:
                 break
         else:
             out.append(story)
-    return out
+    if jev is None or not jev.available() or len(out) < 2:
+        return out
+
+    pairs: list[tuple[float, int, int]] = []
+    for i in range(len(out)):
+        for j in range(i + 1, len(out)):
+            a, b = out[i], out[j]
+            jac = jaccard(a.get("title"), b.get("title"))
+            same_slot = bool(a.get("iso3")) and a.get("iso3") == b.get("iso3") and a.get("cat") == b.get("cat")
+            if jac >= 0.22 or same_slot:
+                pairs.append((jac + (0.3 if same_slot else 0.0), i, j))
+    pairs.sort(key=lambda row: -row[0])
+    jobs = [
+        (i, j, _dedupe_rep(out[i]), _dedupe_rep(out[j]))
+        for _, i, j in pairs[: config.JEV_DEDUP_CAP]
+    ]
+    probs = jev.adjudicate_merges(jobs)
+    alive = [True] * len(out)
+    for _, i, j in pairs[: config.JEV_DEDUP_CAP]:
+        if not (alive[i] and alive[j]):
+            continue
+        if probs.get((i, j), 0.0) < 0.72:
+            continue
+        keep_i, drop_i = (i, j) if _importance_of(out[i]) >= _importance_of(out[j]) else (j, i)
+        _log(f"  stories: 语义合并「{out[keep_i].get('title')}」←「{out[drop_i].get('title')}」（{probs[(i, j)]:.2f}）")
+        out[keep_i] = merge_story(out[keep_i], out[drop_i])
+        alive[drop_i] = False
+    return [story for story, ok in zip(out, alive) if ok]
 
 
 # ---------------------------------------------------------------- D
@@ -688,27 +841,99 @@ def normalize_threads(
     return out
 
 
+def _is_multi_source(story: dict) -> bool:
+    return (story.get("sources_unique") or 0) >= 2 or (story.get("n") or 0) >= 2
+
+
 def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
-    """按重要性挑几件大事，尽量不同地区、不同主线。"""
-    remaining = list(stories)
+    """今日大事：严格按 scores.importance（无则退回 imp）从高到低取 n 件。
+
+    硬约束：① 优先多源（sources_unique>=2 或 n>=2，单源仅在全版不足时补位）；
+    ② 同一 thread 最多占 1 席（pinned=True 优先）。落盘顺序按 importance 单调不增。
+    """
+    pool = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s), s.get("id", 0)))
     chosen: list[dict] = []
-    regions: set[str] = set()
-    threads: set[str] = set()
-    while remaining and len(chosen) < n:
-        best = max(
-            remaining,
-            key=lambda s: s.get("imp", 0) * 10
-            + (15 if s.get("tier") == "deep" else 0)
-            - (30 if (s.get("n") or 0) <= 1 else 0)  # 只有一篇报道的不当头条
-            - (25 if s.get("region") in regions else 0)
-            - (12 if s.get("thread") and s["thread"] in threads else 0),
+    chosen_ids: set[int] = set()
+    used_threads: set[str] = set()
+
+    def take(cand: dict) -> bool:
+        thread = cand.get("thread")
+        if thread and thread in used_threads:
+            return False
+        chosen.append(cand)
+        chosen_ids.add(id(cand))
+        if thread:
+            used_threads.add(thread)
+        return True
+
+    for story in pool:  # pinned 优先，仍占主线席位
+        if len(chosen) >= n:
+            break
+        if story.get("pinned"):
+            take(story)
+    for story in pool:
+        if len(chosen) >= n:
+            break
+        if id(story) in chosen_ids or not _is_multi_source(story):
+            continue
+        take(story)
+    for story in pool:  # 全版多源不足时单源补位
+        if len(chosen) >= n:
+            break
+        if id(story) not in chosen_ids:
+            take(story)
+    return [s["id"] for s in sorted(chosen, key=lambda s: -_importance_of(s))]
+
+
+def pick_hot(stories: Sequence[dict], n: int = 5) -> list[int]:
+    """热议榜：按 scores.heat 降序取 n 件，多源优先、同 thread 最多 2 席。"""
+    pool = sorted(stories, key=lambda s: (-_heat_of(s), -_importance_of(s), s.get("id", 0)))
+    chosen: list[dict] = []
+    chosen_ids: set[int] = set()
+    threads: dict[str, int] = {}
+
+    def take(cand: dict) -> bool:
+        thread = cand.get("thread")
+        if thread and threads.get(thread, 0) >= 2:
+            return False
+        chosen.append(cand)
+        chosen_ids.add(id(cand))
+        if thread:
+            threads[thread] = threads.get(thread, 0) + 1
+        return True
+
+    for story in pool:
+        if len(chosen) >= n:
+            break
+        if _is_multi_source(story):
+            take(story)
+    for story in pool:
+        if len(chosen) >= n:
+            break
+        if id(story) not in chosen_ids:
+            take(story)
+    return [s["id"] for s in sorted(chosen, key=lambda s: -_heat_of(s))]
+
+
+def _reindex_stories(
+    stories: list[dict], links: list[dict], threads: list[dict], prev_map: dict[int, int]
+) -> tuple[list[dict], list[dict], dict[int, int]]:
+    """最终版面：按 scores.importance 降序重排并重发 id，同步映射 links/threads/prev_map。"""
+    stories.sort(key=lambda s: (-_importance_of(s), -_heat_of(s)))
+    old_to_new = {s["id"]: i for i, s in enumerate(stories)}
+    for new_id, story in enumerate(stories):
+        story["id"] = new_id
+    new_links = [
+        {**link, "a": old_to_new[link["a"]], "b": old_to_new[link["b"]]}
+        for link in links
+        if link.get("a") in old_to_new and link.get("b") in old_to_new
+    ]
+    for thread in threads:
+        thread["story_ids"] = sorted(
+            old_to_new[i] for i in thread.get("story_ids", []) if i in old_to_new
         )
-        remaining.remove(best)
-        chosen.append(best)
-        regions.add(best.get("region"))
-        if best.get("thread"):
-            threads.add(best["thread"])
-    return [s["id"] for s in chosen]
+    new_prev = {old_to_new[k]: v for k, v in prev_map.items() if k in old_to_new}
+    return new_links, threads, new_prev
 
 
 def fit_headline(text: str, low: int = 40, high: int = 80) -> str:
@@ -959,10 +1184,10 @@ def build(
                 _text_for_item(items[clusters[pair["a"]]["rep_idx"]]),
                 _text_for_item(items[clusters[pair["b"]]["rep_idx"]]),
             )
-            for pair in gray_pairs[:40]
+            for pair in gray_pairs[: config.JEV_MERGE_CAP]
         ]
         merge_probs = jev.adjudicate_merges(merge_jobs)
-        for pair in gray_pairs[:40]:
+        for pair in gray_pairs[: config.JEV_MERGE_CAP]:
             a_idx, b_idx = pair["a"], pair["b"]
             if clusters[a_idx].get("_merged") or clusters[b_idx].get("_merged"):
                 continue
@@ -975,46 +1200,61 @@ def build(
                 a["is_china_hint"] = a.get("is_china_hint") or b.get("is_china_hint")
                 b["_merged"] = True
     clusters = [c for c in clusters if not c.get("_merged")]
-    # 先按多源覆盖度、中文信源和时效预排序，再把最有潜力的前 150 簇交给 Jev 校准打分
-    clusters.sort(
-        key=lambda c: (
-            -(c.get("sources_n", 1) * 3 + (1.5 if c.get("has_zh") else 0) + (1.0 if c.get("is_china_hint") else 0)),
-            float(c.get("min_hours_ago", 24)),
-            -c.get("n", 1),
+    # 预排序：多源覆盖 + 中文信源 + 涉华 + 权威一手信源 + 新鲜度，再把前 260 簇交给 Jev 打分
+    def _pre_rank(cluster: dict) -> tuple:
+        authority = min(2.0, 0.7 * sum(1 for i in cluster.get("ids", []) if _is_authority(items[i])))
+        fresh = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0)
+        return (
+            -(cluster.get("sources_n", 1) * 3
+              + (1.5 if cluster.get("has_zh") else 0)
+              + (1.0 if cluster.get("is_china_hint") else 0)
+              + authority
+              + fresh * 2.0),
+            float(cluster.get("min_hours_ago", 24)),
+            -cluster.get("n", 1),
         )
-    )
-    score_pool = clusters[:150]
+
+    clusters.sort(key=_pre_rank)
+    score_pool = clusters[: config.JEV_SCORE_POOL]
     scores = jev.score_clusters(score_pool, items)
     cands = []
     for index, cluster in enumerate(score_pool):
         score = scores[index] if index < len(scores) else {}
         is_real = float(score.get("is_real_news", 0.5))
-        market = float(score.get("market_moving", 0.2))
         china_rel = float(score.get("china_relevance", 0.2))
-        imp_cont = float(
-            score.get("importance_score")
-            or {"critical": 9.8, "high": 8.0, "medium": 6.0, "low": 4.0}.get(score.get("importance"), 5.5)
-        )
+        dims = {
+            "impact": float(score.get("impact", 3.0)),
+            "materiality": float(score.get("materiality", 3.0)),
+            "durability": float(score.get("durability", 3.0)),
+            "market_impact": float(score.get("market_impact", score.get("market", 3.0))),
+        }
         # 剔除单源低质量非新闻（软文/八卦/琐碎地方新闻）
         if is_real < 0.35 and cluster.get("sources_n", 1) <= 1 and len(score_pool) > config.STORY_MAX:
             continue
-        fresh_bonus = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0) * 1.2
+        importance = jev_mod.weighted_importance(dims)
+        fresh_bonus = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0)
         rank_score = (
-            imp_cont * 10.0
-            + min(cluster.get("sources_n", 1), 8) * 3.5
-            + is_real * 8.0
-            + market * 6.0
-            + china_rel * 4.0
-            + fresh_bonus
+            importance
+            + min(cluster.get("sources_n", 1), 8) * 2.5
+            + is_real * 6.0
+            + china_rel * 3.0
+            + fresh_bonus * 4.0
         )
-        imp_int = _imp(imp_cont + (1.0 if cluster.get("sources_n", 1) >= 3 else 0.0))
         cands.append({
             "e": items[cluster["rep_idx"]].get("title", ""),
             "ids": cluster["ids"],
-            "imp": imp_int,
+            "imp": imp_from_importance(importance),
             "rank_score": round(rank_score, 2),
             "where": items[cluster["rep_idx"]].get("region", "global"),
             "region": cluster.get("region_hint", "global"),
+            "sources_unique": int(cluster.get("sources_n", 1)),
+            "scores": {
+                "importance": importance,
+                "impact": dims["impact"],
+                "materiality": dims["materiality"],
+                "durability": dims["durability"],
+                "market": dims["market_impact"],
+            },
             "cluster": cluster,
         })
     timings["cluster"] = time.time() - started
@@ -1024,6 +1264,21 @@ def build(
     )
     if not cands:
         raise RuntimeError("本地聚类没有产出任何候选事件")
+
+    # Top 10 候选做 Jev 成对校准，校准偏移直接加到 importance（clamp 到 [0,100]）
+    cands.sort(key=lambda c: -c["scores"]["importance"])
+    offsets = jev.calibrate_top_pairs(
+        [{"text": _text_for_item(items[c["cluster"]["rep_idx"]])} for c in cands[:10]]
+    )
+    for cand, offset in zip(cands, offsets):
+        if offset:
+            cand["scores"]["importance"] = round(
+                max(0.0, min(100.0, cand["scores"]["importance"] + offset)), 1
+            )
+            cand["rank_score"] = round(cand["rank_score"] + offset, 2)
+            cand["imp"] = imp_from_importance(cand["scores"]["importance"])
+    if any(offsets):
+        _log(f"  stories: 成对校准偏移 {offsets[:10]}")
 
     # 精选 24-36 条：先按综合分排，同时保证各主要大洲至少留 2 件有质量的候选
     cands.sort(key=lambda row: (-row["rank_score"], -len(row["ids"])))
@@ -1057,14 +1312,20 @@ def build(
     groups = [{"cands": [i], "imp": cands[i]["imp"]} for i in range(len(cands))]
 
     started = time.time()
-    ranked_deep = sorted(range(len(groups)), key=lambda i: (-cands[i]["rank_score"], -len(cands[i]["ids"])))[: config.DEEP_STORIES]
+    # deep 深度要闻：多源优先的 importance 前 DEEP_STORIES 名，保证 top 事件一定是 deep
+    deep_order = sorted(range(len(groups)), key=lambda i: -cands[i]["scores"]["importance"])
+    multi_deep = [
+        i for i in deep_order
+        if cands[i].get("sources_unique", 0) >= 2 or len(cands[i].get("ids", [])) >= 2
+    ]
+    ranked_deep = (multi_deep + [i for i in deep_order if i not in set(multi_deep)])[: config.DEEP_STORIES]
     _enrich_deep_items(items, cands, groups, set(ranked_deep))
     stories = step_c(client, geo, cands, items, groups, layers=layers, deep_ids=set(ranked_deep))
     timings["C"] = time.time() - started
     _log(f"  stories: C 步卡片 {len(stories)} 件（{_seconds(started)}）")
 
-    stories = dedupe_stories(stories)
-    stories = sorted(stories, key=lambda s: -s.get("imp", 0))
+    stories = dedupe_stories(stories, jev=jev)
+    stories = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s)))
     for index, story in enumerate(stories):
         story["id"] = index
         story["first_seen"] = generated
@@ -1103,8 +1364,6 @@ def build(
         story["thread"] = next(
             (t["id"] for t in threads if story["id"] in t["story_ids"]), None
         )
-    top = pick_top(stories)
-    headline = ensure_headline(client, str(meta.get("headline") or ""), stories)
 
     notes = meta.get("data_notes") or {}
     data_notes = {key: norm_text(str(notes.get(key) or "")) for key in ("markets", "chokepoints", "yields", "fx", "quakes", "ashare", "calendar")}
@@ -1135,11 +1394,36 @@ def build(
         and isinstance(row.get("prev"), (int, float))
         and int(row["id"]) in ids
     }
+    apply_first_seen(stories, prev, prev_map, generated)
     apply_story_status(stories, prev, prev_map)
+    # 隔日 ongoing 旧闻温和衰减 importance + 计算 heat + 重导 imp，然后统一重排重发 id
+    apply_staleness_decay(stories, generated)
+    links, threads, prev_map = _reindex_stories(stories, links, threads, prev_map)
+
+    # 最终 deep 席位：多源优先的 importance 前 DEEP_STORIES 名
+    final_order = sorted(stories, key=lambda s: -_importance_of(s))
+    multi = [s for s in final_order if _is_multi_source(s)]
+    deep_final = {s["id"] for s in (multi + [s for s in final_order if not _is_multi_source(s)])[: config.DEEP_STORIES]}
+    for story in stories:
+        tier = "deep" if story["id"] in deep_final else "brief"
+        if tier == "brief" and story.get("tier") == "deep":
+            story["market_reaction"] = ""
+            story["watch_next"] = ""
+        story["tier"] = tier
+
+    top = pick_top(stories)
+    hot = pick_hot(stories)
+    for story in stories:  # 兜底：进 top 的事件一定是 deep
+        if story["id"] in top and story["tier"] != "deep":
+            story["tier"] = "deep"
+    headline = ensure_headline(client, str(meta.get("headline") or ""), stories)
     _log(
         f"  stories: D 步关联 {len(links)} 条、主线 {len(threads)} 条、"
         f"对上上一版 {len(prev_map)} 件（{_seconds(started)}）"
     )
+
+    for story in stories:
+        story.pop("_min_hours_ago", None)
 
     return {
         "stories": stories,
@@ -1147,6 +1431,7 @@ def build(
         "threads": threads,
         "headline": headline,
         "top": top,
+        "hot": hot,
         "data_notes": data_notes,
         "prev_map": prev_map,
         "candidates": len(cands),

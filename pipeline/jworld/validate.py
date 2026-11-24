@@ -140,6 +140,25 @@ def validate_edition(
             err(f"{where}.status 不在 new/developing/ongoing")
         if not isinstance(story.get("is_china"), bool):
             err(f"{where}.is_china 必须是布尔值")
+        if story.get("pinned") is not None and not isinstance(story.get("pinned"), bool):
+            err(f"{where}.pinned 必须是布尔值")
+        if story.get("sources_unique") is not None and (
+            not _is_int(story["sources_unique"]) or story["sources_unique"] < 1
+        ):
+            err(f"{where}.sources_unique 必须是正整数")
+        scores = story.get("scores")
+        if scores is not None:
+            if not isinstance(scores, dict):
+                err(f"{where}.scores 必须是对象")
+            else:
+                for key in ("importance", "heat"):
+                    value = scores.get(key)
+                    if value is not None and (not _is_num(value) or not 0 <= value <= 100):
+                        err(f"{where}.scores.{key} 必须是 0-100 的数字")
+                for key in ("impact", "materiality", "durability", "market"):
+                    value = scores.get(key)
+                    if value is not None and (not _is_num(value) or not 1 <= value <= 5):
+                        err(f"{where}.scores.{key} 必须是 1-5 的数字")
         if story.get("tier") is not None and story.get("tier") not in ("deep", "brief"):
             err(f"{where}.tier 必须是 deep 或 brief")
         for key in ("market_reaction", "watch_next"):
@@ -151,8 +170,8 @@ def validate_edition(
         if not isinstance(sources, list) or not sources:
             err(f"{where}.sources 必须是非空数组")
         else:
-            if len(sources) > 6:
-                warn(f"{where}.sources 有 {len(sources)} 条，最多 6 条")
+            if len(sources) > 8:
+                warn(f"{where}.sources 有 {len(sources)} 条，最多 8 条")
             for position, source in enumerate(sources):
                 if not isinstance(source, dict):
                     err(f"{where}.sources[{position}] 不是对象")
@@ -256,7 +275,7 @@ def validate_edition(
         if thread != expected:
             warn(f"stories[{index}].thread={thread} 与主线成员关系不一致（应为 {expected}）")
 
-    # top
+    # top / hot
     top = doc.get("top")
     if not isinstance(top, list) or len(top) != 5:
         err("top 必须是 5 个事件 id")
@@ -266,6 +285,26 @@ def validate_edition(
         for sid in top:
             if not _is_int(sid) or sid not in story_ids:
                 err(f"top 含不存在的事件 {sid!r}")
+        # 非 pinned 的 top 项应按 scores.importance 单调不增
+        by_id = {s.get("id"): s for s in stories if isinstance(s, dict)}
+        ranks = [
+            (by_id[sid].get("scores") or {}).get("importance")
+            for sid in top
+            if sid in by_id and not by_id[sid].get("pinned")
+        ]
+        ranks = [r for r in ranks if _is_num(r)]
+        if len(ranks) >= 2 and any(ranks[k] < ranks[k + 1] for k in range(len(ranks) - 1)):
+            warn("top 未按 scores.importance 单调不增")
+    hot = doc.get("hot")
+    if hot is not None:
+        if not isinstance(hot, list) or not all(_is_int(sid) for sid in hot):
+            err("hot 必须是事件 id 数组")
+        else:
+            if len(set(hot)) != len(hot):
+                err("hot 里有重复 id")
+            for sid in hot:
+                if sid not in story_ids:
+                    err(f"hot 含不存在的事件 {sid!r}")
 
     # data
     data = doc.get("data")
@@ -326,6 +365,18 @@ def validate_edition(
         for index, item in enumerate(markets.get("world") or []):
             if not isinstance(item, dict) or not item.get("iso") or not _is_num(item.get("change_pct")):
                 err(f"data.markets.world[{index}] 缺少 iso/change_pct")
+                continue
+            extra = item.get("extra")
+            if extra is not None:
+                if not isinstance(extra, list):
+                    err(f"data.markets.world[{index}].extra 必须是数组")
+                else:
+                    for pos, row in enumerate(extra):
+                        if not isinstance(row, dict) or not isinstance(row.get("name"), str) \
+                                or not _is_num(row.get("price")) or not _is_num(row.get("change_pct")):
+                            err(f"data.markets.world[{index}].extra[{pos}] 缺少 name/price/change_pct")
+                        elif row.get("time") is not None and not isinstance(row.get("time"), str):
+                            err(f"data.markets.world[{index}].extra[{pos}].time 必须是字符串或 null")
     fx = data.get("fx")
     if isinstance(fx, dict) and "usd" in fx:
         if not isinstance(fx["usd"], list):
