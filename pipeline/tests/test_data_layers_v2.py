@@ -2,8 +2,30 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 from jworld import layers, news
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+def _panel_get(url, timeout=60, headers=None):
+    """panel.kangupiao.cn 三分支：live / history / panel，其它 URL 一律不应到达。"""
+    if "nt/live.json" in url:
+        return _fixture("nt-live.json")
+    if "nt/history.json" in url:
+        return _fixture("nt-history.json")
+    if "panel.json" in url:
+        return _fixture("panel.json")
+    raise AssertionError(url)
+
+
+def _no_network(*args, **kwargs):
+    raise OSError("offline")
 
 
 def test_ashare_parses_sina_amount_sectors_and_xuangubao_breadth(monkeypatch):
@@ -32,17 +54,134 @@ def test_ashare_parses_sina_amount_sectors_and_xuangubao_breadth(monkeypatch):
         return b'{"data":{"diff":[]}}'
 
     monkeypatch.setattr(layers, "_market_get", fake)
+    monkeypatch.setattr(layers, "get", _no_network)  # panel 超时场景：优雅回退实时源
     prev = {"trade_date": "2026-11-23", "turnover_bn": 15000.0}
     out = layers.ashare(datetime(2026, 11, 24, 7, 15, tzinfo=timezone.utc), prev_ashare=prev)
     assert out is not None
     assert out["session"] == "closed"
+    assert out["turnover_source"] == "realtime"
     assert out["turnover_bn"] == 16550.86
+    assert out["prev_turnover_bn"] == 15000.0
     assert out["turnover_delta_bn"] == 1550.86
+    assert out["national_team"] is None
     assert out["leaders"][0]["name"] == "船舶制造"
     assert out["leaders"][0]["lead_stock"] == "中国船舶"
     assert out["laggards"][0]["name"] == "玻璃行业"
+    # 领跌行业不得挂上涨股：接口只给领涨股，一律置空
+    assert out["laggards"][0]["lead_stock"] is None
+    assert all(row["lead_pct"] is None or row["lead_pct"] <= 0 for row in out["laggards"])
     assert out["breadth"]["up"] == 3210
     assert out["breadth"]["limit_up"] == 64
+    assert out["breadth"]["flat"] is None  # 拿不到平盘给 null 而不是 0
+    assert out["breadth"]["source"] == "realtime"
+
+
+def test_ashare_panel_takes_over_turnover_breadth_and_industry(monkeypatch):
+    """panel 可用且 asof == trade_date：成交额/国家队/breadth/行业全部由 panel 接管。"""
+    sina_idx = b"".join([
+        'var hq_str_s_sh000001="上证指数,3548.37,9.5,0.27,100,77186100";\n'.encode("gbk"),
+        'var hq_str_s_sz399001="深证成指,10423.60,-30.1,-0.29,200,88322500";\n'.encode("gbk"),
+    ])
+    sina_hy = (
+        'var S_Finance_bankuai_sinaindustry = {'
+        '"new_cbzz":"new_cbzz,船舶制造,8,12.9,0.17,3.45,100,200,sh600150,10.0,30,3,中国船舶"'
+        '};'
+    ).encode("gbk")
+
+    def fake_market(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return sina_idx
+        if "newSinaHy" in url:
+            return sina_hy
+        return b'{"data":{"diff":[]}}'
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", _panel_get)
+    out = layers.ashare(datetime(2026, 11, 24, 7, 15, tzinfo=timezone.utc))
+    assert out["turnover_source"] == "panel"
+    assert out["turnover_bn"] == 16550.9
+    # live.json 暂无 prev_mkt：从 history.json days[] 确定性算出 15527.0
+    assert out["prev_turnover_bn"] == 15527.0
+    assert out["turnover_delta_bn"] == 1023.9
+    nt = out["national_team"]
+    assert nt["title"] == "没看到" and nt["level"] == "off" and nt["p"] == 0.109
+    assert nt["confirm"] == {"d": "2026-11-23", "net": 161.0, "netN": 21}
+    assert nt["source"] == "panel.kangupiao.cn"
+    # panel.json asof=2026-11-24 == trade_date → breadth/行业接管
+    assert out["breadth"] == {"up": 4306, "down": 780, "flat": None,
+                            "limit_up": 151, "limit_down": 7, "source": "panel"}
+    assert out["leaders"][0]["name"] == "林业Ⅱ"
+    assert out["laggards"][0]["name"] == "房地产开发"
+    assert all(row["lead_stock"] is None and row["lead_pct"] is None for row in out["laggards"])
+    facts = layers.compute_derived_facts({"ashare": out})
+    assert facts["ashare_volume_trend"]["state"] == "up"
+    assert facts["ashare_national_team"]["state"] == "off"
+
+
+def test_ashare_panel_stale_asof_keeps_realtime(monkeypatch):
+    """panel.json asof 落后于交易日时不接管 breadth/行业。"""
+    sina_idx = 'var hq_str_s_sh000001="上证指数,3548.37,9.5,0.27,100,77186100";\n'.encode("gbk")
+    xgb = json.dumps({"code": 20000, "data": [{"rise_count": 3210, "fall_count": 1820}]}).encode()
+    stale_panel = json.dumps({**json.loads(_fixture("panel.json")), "asof": "2026-11-23"}).encode()
+
+    def fake_market(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return sina_idx
+        if "xuangubao" in url:
+            return xgb
+        raise OSError("sector down")
+
+    def fake_get(url, timeout=60, headers=None):
+        if "nt/live.json" in url:
+            return _fixture("nt-live.json")
+        if "nt/history.json" in url:
+            return _fixture("nt-history.json")
+        if "panel.json" in url:
+            return stale_panel
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", fake_get)
+    out = layers.ashare(datetime(2026, 11, 24, 7, 15, tzinfo=timezone.utc))
+    assert out["turnover_source"] == "panel"  # live.json 仍接管成交额
+    assert out["breadth"]["source"] == "realtime"
+    assert out["breadth"]["up"] == 3210
+
+
+def test_ashare_eastmoney_laggards_get_real_loser_stocks(monkeypatch):
+    """东财板块路径：领跌行业补板块内真实领跌股（lead_pct ≤ 0）。"""
+    sina_idx = 'var hq_str_s_sh000001="上证指数,3548.37,9.5,0.27,100,77186100";\n'.encode("gbk")
+    east_sectors = _east_diff([
+        {"f12": "BK0478", "f14": "煤炭行业", "f3": -1.58, "f128": "*ST春天", "f136": 10.0},
+        {"f12": "BK0437", "f14": "钢铁行业", "f3": -0.9, "f128": "宝钢股份", "f136": 0.4},
+        {"f12": "BK0428", "f14": "半导体", "f3": 2.2, "f128": "中芯国际", "f136": 7.1},
+    ])
+    east_losers = _east_diff([
+        {"f12": "601225", "f14": "陕西煤业", "f3": -3.2},
+        {"f12": "601088", "f14": "中国神华", "f3": -2.1},
+    ])
+
+    def fake_market(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return sina_idx
+        if "newSinaHy" in url:
+            raise OSError("sina sector down")
+        if "fs=b:BK0478" in url:
+            return east_losers
+        if "push2" in url and "fs=m:90" in url:
+            return east_sectors
+        return b'{"data":{"diff":[]}}'
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.ashare(datetime(2026, 11, 24, 7, 15, tzinfo=timezone.utc))
+    laggards = {row["name"]: row for row in out["laggards"]}
+    # *ST春天 ▲10% 这种领涨股绝不允许出现在领跌行业
+    assert laggards["煤炭行业"]["lead_stock"] == "陕西煤业"
+    assert laggards["煤炭行业"]["lead_pct"] == -3.2
+    assert all(row["lead_pct"] is None or row["lead_pct"] <= 0 for row in out["laggards"])
+    leaders = {row["name"]: row for row in out["leaders"]}
+    assert leaders["半导体"]["lead_stock"] == "中芯国际"
 
 
 def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
@@ -59,6 +198,8 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
             "rows": [
                 {"symbol": "DELL", "name": "Dell Technologies Inc.", "marketCap": "$176,768,664,000", "time": "time-after-hours", "epsForecast": "$6.55"},
                 {"symbol": "TINY", "name": "Tiny Corp", "marketCap": "$500,000,000", "time": "time-pre-market", "epsForecast": "$0.10"},
+                {"symbol": "BHP", "name": "BHP Group Ltd", "marketCap": "$140,000,000,000", "time": "time-not-supplied", "epsForecast": ""},
+                {"symbol": "PAST", "name": "Past Corp", "marketCap": "$60,000,000,000", "time": "time-pre-market", "epsForecast": "$1.20"},
             ]
         }
     }).encode("utf-8")
@@ -74,15 +215,74 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
 
     monkeypatch.setattr(layers, "get", fake_get)
     monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr(layers, "_translate_earnings_names", lambda names: {})
+    # BJ 时间 2026-11-24 20:00：DELL amc（BJ 11-25 05:05）未到；PAST bmo（BJ 11-24 21:00）也未到
     out = layers.calendar(datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
     assert out is not None
     assert len(out["economic"]) == 1
     assert len(out["fed_speakers"]) == 1
     assert out["fed_speakers"][0]["speaker"] == "Governor Waller"
-    assert len(out["earnings"]) == 1
-    assert out["earnings"][0]["symbol"] == "DELL"
-    assert out["earnings"][0]["session"] == "amc"
-    assert out["earnings"][0]["market_cap_b"] == 176.77
+    by_symbol = {row["symbol"]: row for row in out["earnings"]}
+    # BHP：session 待定且无 eps 预期 → 剔除；TINY：市值 < 200 亿 → 过滤
+    assert "BHP" not in by_symbol and "TINY" not in by_symbol
+    dell = by_symbol["DELL"]
+    assert dell["session"] == "amc" and dell["session_zh"] == "盘后"
+    assert dell["market_cap_b"] == 176.77
+    # 美东 2026-11-24 16:05（EST，UTC-5）→ 北京 2026-11-25 05:05
+    assert dell["time_bj"] == "2026-11-25 05:05"
+    assert dell["name"] == "戴尔"  # 内置中文名映射，绝不输出英文全称
+    assert dell["name_en"] == "Dell Technologies Inc."
+    past = by_symbol["PAST"]
+    assert past["time_bj"] == "2026-11-24 21:00"  # bmo 美东 08:00 → 北京 21:00
+    assert past["name"] == "PAST"  # 补译失败退回 symbol
+
+
+def test_calendar_drops_past_premarket_earnings(monkeypatch):
+    """已到发布时刻的盘前财报剔除；盘后财报不过滤。"""
+    nasdaq = json.dumps({
+        "data": {
+            "rows": [
+                {"symbol": "OLD", "name": "Old Corp", "marketCap": "$80,000,000,000", "time": "time-pre-market", "epsForecast": "$1.00"},
+                {"symbol": "AMC1", "name": "Amc Corp", "marketCap": "$90,000,000,000", "time": "time-after-hours", "epsForecast": "$2.00"},
+            ]
+        }
+    }).encode("utf-8")
+
+    def fake_get(url, *args, **kwargs):
+        if "nasdaq" in url:
+            return nasdaq if "2026-11-24" in url else b'{"data":{"rows":[]}}'
+        raise OSError(url)
+
+    monkeypatch.setattr(layers, "get", fake_get)
+    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr(layers, "_translate_earnings_names", lambda names: {})
+    # BJ 2026-11-24 22:00（UTC 14:00）：OLD 盘前 21:00 已过 → 剔除
+    out = layers.calendar(datetime(2026, 11, 24, 14, 0, tzinfo=timezone.utc))
+    symbols = {row["symbol"] for row in out["earnings"]}
+    assert symbols == {"AMC1"}
+
+
+def test_calendar_earnings_llm_translation_used_when_unknown(monkeypatch):
+    nasdaq = json.dumps({
+        "data": {
+            "rows": [
+                {"symbol": "ZZZZ", "name": "Zizzle Holdings Inc.", "marketCap": "$80,000,000,000", "time": "time-after-hours", "epsForecast": "$1.00"},
+            ]
+        }
+    }).encode("utf-8")
+
+    def fake_get(url, *args, **kwargs):
+        if "nasdaq" in url:
+            return nasdaq if "2026-11-24" in url else b'{"data":{"rows":[]}}'
+        raise OSError(url)
+
+    monkeypatch.setattr(layers, "get", fake_get)
+    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr(layers, "_translate_earnings_names",
+                        lambda names: {"Zizzle Holdings Inc.": "兹佐控股"})
+    out = layers.calendar(datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
+    row = out["earnings"][0]
+    assert row["name"] == "兹佐控股" and row["name_en"] == "Zizzle Holdings Inc."
 
 
 def test_calendar_sources_fail_independently(monkeypatch):
@@ -189,19 +389,11 @@ def test_world_indices_usa_extra_from_eastmoney(monkeypatch):
         raise AssertionError(url)
 
     monkeypatch.setattr(layers, "_market_get", fake)
-    world = layers._world_indices(datetime(2026, 11, 24, tzinfo=timezone.utc))
-    usa = next(x for x in world if x["iso"] == "USA")
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.markets(datetime(2026, 11, 24, tzinfo=timezone.utc))
+    usa = next(x for x in out["world"] if x["iso"] == "USA")
     extra = {x["name"]: x for x in usa["extra"]}
     assert extra["纳斯达克"]["change_pct"] == 6.51
-    assert extra["道琼斯"]["price"] == 49595.31
-    # markets() 已抓到的行情优先于东财全球股指兜底
-    world = layers._world_indices(
-        datetime(2026, 11, 24, tzinfo=timezone.utc),
-        [{"id": "ndx", "name": "纳斯达克", "price": 24100.0, "change_pct": 6.6}],
-    )
-    usa = next(x for x in world if x["iso"] == "USA")
-    extra = {x["name"]: x for x in usa["extra"]}
-    assert extra["纳斯达克"]["price"] == 24100.0
     assert extra["道琼斯"]["price"] == 49595.31
 
 
@@ -211,26 +403,75 @@ def test_world_indices_sina_six_and_seven_column_dates(monkeypatch):
             raise OSError("east down")
         if "hq.sinajs.cn" in url:
             return (
+                'var hq_str_gb_inx="标普500指数,7237.1699,4.73,0,0,0,0,0,0,0,0,0,0";\n'
+                'var hq_str_gb_ixic="纳斯达克,24089.5577,6.51,0,0,0,0,0,0,0,0,0,0";\n'
+                'var hq_str_gb_dji="道琼斯,49595.3086,3.01,0,0,0,0,0,0,0,0,0,0";\n'
                 # 6 列：日期在索引 [5]（此前读 [6] 导致全部被 freshness 丢掉）
-                'var hq_str_b_SPX="标准普尔500指数,7237.17,326.78,4.73,16:42:33,2026-11-23";\n'
-                'var hq_str_b_CCMP="纳斯达克综合指数,24089.56,1471.83,6.51,16:00:00,2026-11-23";\n'
-                'var hq_str_b_INDU="道琼斯30种工业股票平均价格指数,49595.31,1447.98,3.01,16:42:39,2026-11-23";\n'
-                # 7 列：日期仍在最后一列；过期数据一律丢弃
-                'var hq_str_b_DAX="德国DAX,24500.5,120.3,0.49,x,16:00:00,2026-11-23";\n'
-                'var hq_str_b_HSI="恒生指数,20000,100,0.5,16:00:00,2025-01-02";\n'
+                'var hq_str_b_NKY="日经225指数,49876.5,300.2,0.61,15:00:00,2026-11-24";\n'
+                # 7 列：日期仍在最后一列；非主指数过期数据一律丢弃
+                'var hq_str_b_UKX="英国富时100,9800.5,42.3,0.43,x,16:00:00,2026-11-23";\n'
+                'var hq_str_b_CAC="法国CAC40,8100,20,0.25,x,16:00:00,2025-01-02";\n'
             ).encode("gbk")
         raise AssertionError(url)
 
     monkeypatch.setattr(layers, "_market_get", fake)
-    world = layers._world_indices(datetime(2026, 11, 24, tzinfo=timezone.utc))
-    by_iso = {x["iso"]: x for x in world}
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.markets(datetime(2026, 11, 24, tzinfo=timezone.utc))
+    by_iso = {x["iso"]: x for x in out["world"]}
     usa = by_iso["USA"]
-    assert usa["price"] == 7237.17 and usa["time"] == "2026-11-23"
+    assert usa["price"] == 7237.17
+    assert usa["label"] == "美" and usa["name"] == "标普500"
     extra = {x["name"]: x for x in usa["extra"]}
     assert extra["纳斯达克"]["price"] == 24089.56
     assert extra["道琼斯"]["change_pct"] == 3.01
-    assert by_iso["DEU"]["time"] == "2026-11-23"
-    assert "HKG" not in by_iso
+    assert by_iso["JPN"]["time"] == "2026-11-24"
+    assert by_iso["JPN"]["trade_date"] == "2026-11-24"
+    assert by_iso["GBR"]["time"] == "2026-11-23"
+    assert by_iso["GBR"]["trade_date"] == "2026-11-23"
+    assert "FRA" not in by_iso  # 过期 CAC 数据丢弃
+
+
+def test_markets_world_consistent_with_indices_and_has_twn_can_sgp(monkeypatch):
+    """indices 与 world 同源：同一指数数值必须完全一致；world 补 TWN/CAN/SGP 并带 label/trade_date。"""
+    east = _east_diff([
+        {"f12": "000001", "f14": "上证指数", "f2": 3548.37, "f3": 0.27, "f124": 1764038400},
+        {"f12": "SPX", "f14": "标普500", "f2": 7237.17, "f3": 4.73, "f124": 1763851353},
+        {"f12": "GDAXI", "f14": "德国DAX", "f2": 24500.5, "f3": 0.49, "f124": 1763851353},
+        {"f12": "TWII", "f14": "台湾加权", "f2": 27891.2, "f3": -0.5, "f124": 1764038400},
+        {"f12": "GSPTSE", "f14": "加拿大TSX", "f2": 30250.1, "f3": 0.12, "f124": 1763851353},
+        {"f12": "STI", "f14": "海峡时报", "f2": 4102.3, "f3": 0.35, "f124": 1764038400},
+    ])
+    sina_ng = 'var hq_str_hf_NG="3.603,0,0,0,0,0,0,3.523,0,0,2026-11-24,00:00:00";\n'
+    sina_dxy = 'var hq_str_DINIW="美元指数,107.1234,0,107.05,0,0,2026-11-24,00:00:00";\n'
+
+    def fake(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return (sina_ng + sina_dxy).encode("gbk")
+        if "push2" in url:
+            return east
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "_market_get", fake)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.markets(datetime(2026, 11, 24, tzinfo=timezone.utc))
+    world = {x["iso"]: x for x in out["world"]}
+    indices = {x["id"]: x for x in out["indices"]}
+    # 同一指数两处完全一致
+    for iso, ident in (("USA", "spx"), ("CHN", "sse"), ("DEU", "dax")):
+        assert world[iso]["price"] == indices[ident]["price"]
+        assert world[iso]["change_pct"] == indices[ident]["change_pct"]
+    # TWN / CAN / SGP 补齐
+    assert world["TWN"]["name"] == "台湾加权" and world["TWN"]["label"] == "台"
+    assert world["CAN"]["name"] == "加拿大标普TSX" and world["CAN"]["label"] == "加"
+    assert world["SGP"]["name"] == "新加坡海峡时报" and world["SGP"]["label"] == "新"
+    assert all(x["trade_date"] for x in out["world"])
+    assert all(x["label"] for x in out["world"])
+    assert all("trade_date" in x for x in out["indices"])
+    # DXY 两位小数；天然气名必须是美国 Henry Hub
+    assert out["dxy"]["price"] == 107.12
+    ng = next(x for x in out["commodities"] if x["id"] == "natgas")
+    assert ng["name"] == "美国天然气 (Henry Hub)"
+    assert ng["change_pct"] == 2.27
 
 
 def test_parse_wscn_json_feed():
