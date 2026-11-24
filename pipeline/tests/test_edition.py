@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
+
 from pathlib import Path
 
-from jworld import edition as ed
+from jworld import config, edition as ed
 
 
 def test_atomic_write(tmp_path: Path):
@@ -34,7 +35,7 @@ def test_index_trimmed_to_30(tmp_path: Path):
         for i in range(1, 31)
     ] + [{"id": "2025-12-31-pm"}]
     (tmp_path / "index.json").write_text(json.dumps(existing, ensure_ascii=False))
-    entries = ed.update_index(tmp_path, {"id": "2026-11-24-am", "generated": "g", "headline": "新", "stories": 48})
+    entries = ed.update_index(tmp_path, {"id": "2026-11-24-am", "generated": "g", "headline": "新", "stories": 48}, max_items=30)
     assert len(entries) == 30
     assert entries[0]["id"] == "2026-11-24-am"
     assert len({e["id"] for e in entries}) == 30
@@ -98,3 +99,74 @@ def test_load_previous_tolerates_bad_file(tmp_path: Path):
     assert ed.load_previous(tmp_path) is None
     (tmp_path / "latest.json").write_text('{"stories": [{"id": 1}]}')
     assert ed.load_previous(tmp_path)["stories"][0]["id"] == 1
+
+
+# ---------------------------------------------------------------- 每日 7 档版次
+
+def test_edition_id_aligns_to_seven_slots():
+    """00/05→00，06/08→06，09/11→09，12/14→12，15/17→15，18/20→18，21/23→21。"""
+    expected = {0: "00", 5: "00", 6: "06", 8: "06", 9: "09", 11: "09",
+                12: "12", 14: "12", 15: "15", 17: "15", 18: "18", 20: "18", 21: "21", 23: "21"}
+    for hour, slot in expected.items():
+        now = datetime(2026, 11, 24, hour, 30, tzinfo=config.BEIJING)
+        assert config.edition_id(now) == f"2026-11-24-{slot}", f"hour={hour}"
+    # 跨时区输入也按北京时间对齐：UTC 16:30 = 北京次日 00:30
+    assert config.edition_id(datetime(2026, 11, 23, 16, 30, tzinfo=timezone.utc)) == "2026-11-24-00"
+
+
+def test_edition_kind_old_and_new_formats():
+    assert config.edition_kind("2026-11-24-am") == "am"
+    assert config.edition_kind("2026-11-24-pm") == "pm"
+    assert config.edition_kind("2026-11-24-00") == "am"
+    assert config.edition_kind("2026-11-24-09") == "am"
+    assert config.edition_kind("2026-11-24-12") == "pm"
+    assert config.edition_kind("2026-11-24-21") == "pm"
+    assert config.edition_kind(None) == "am"  # 兜底不炸
+
+
+def test_build_edition_derives_edition_type_from_hh():
+    doc = ed.build_edition(
+        edition="2026-11-24-21", generated="g", headline="h", top=[], stories=[],
+        links=[], threads=[], data={}, data_notes={}, stats={}, model="m",
+    )
+    assert doc["edition_type"] == "pm"
+    doc = ed.build_edition(
+        edition="2026-11-24-06", generated="g", headline="h", top=[], stories=[],
+        links=[], threads=[], data={}, data_notes={}, stats={}, model="m",
+    )
+    assert doc["edition_type"] == "am"
+
+
+def test_rebuild_index_sorts_mixed_old_and_new_ids(tmp_path: Path):
+    directory = tmp_path / "editions"
+    directory.mkdir()
+    ids = [
+        "2026-11-24-00", "2026-11-24-06", "2026-11-24-am", "2026-11-24-09",
+        "2026-11-24-12", "2026-11-24-15", "2026-11-24-pm", "2026-11-24-18",
+        "2026-11-24-21", "2026-11-23-pm",
+    ]
+    for eid in ids:
+        (directory / f"{eid}.json").write_text(
+            json.dumps({"id": eid, "generated": "g", "headline": "h", "stories": []})
+        )
+    entries = ed.rebuild_index(tmp_path)
+    assert [e["id"] for e in entries] == [
+        "2026-11-24-21", "2026-11-24-18", "2026-11-24-pm", "2026-11-24-15",
+        "2026-11-24-12", "2026-11-24-09", "2026-11-24-am", "2026-11-24-06",
+        "2026-11-24-00", "2026-11-23-pm",
+    ]
+
+
+def test_update_index_sorts_mixed_ids(tmp_path: Path):
+    existing = [{"id": "2026-11-24-am"}, {"id": "2026-11-24-15"}, {"id": "2026-11-23-pm"}]
+    (tmp_path / "index.json").write_text(json.dumps(existing))
+    entries = ed.update_index(
+        tmp_path, {"id": "2026-11-24-21", "generated": "g", "headline": "h", "stories": 2}
+    )
+    assert [e["id"] for e in entries] == [
+        "2026-11-24-21", "2026-11-24-15", "2026-11-24-am", "2026-11-23-pm",
+    ]
+
+
+def test_index_max_is_210():
+    assert config.INDEX_MAX == 210

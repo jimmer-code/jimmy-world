@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 今日世界：在 InstaBox 上跑一轮流水线，把数据同步到腾讯云首尔的静态站。
-# cron（UTC）：30 23 * * * / 45 9 * * *  → 北京 07:30 / 17:45，和 news 爬虫错开，避免同时压 Magpie。
+# cron（UTC）：0 1,4,7,10,13,16,22 * * *  → 北京 00/06/09/12/15/18/21 点，每天 7 档版次。
 set -euo pipefail
 
 ROOT=/data/home/world
@@ -11,7 +11,7 @@ REMOTE=/var/www/world/data
 exec 9>/tmp/jimmy-world.lock
 flock -n 9 || { echo "=== skipped: previous run still active ==="; exit 0; }
 
-set -a; . "$ROOT/.env"; set +a          # MAGPIE_API_KEY、OPENROUTER_API_KEY、NTFY_TOPIC（不进 git）
+set -a; . "$ROOT/.env"; set +a          # OPENCODE_API_KEY（直连 OpenCode Go）、MAGPIE_API_KEY（回退）、OPENROUTER_API_KEY、NTFY_TOPIC（不进 git）
 
 notify() {
   [[ -n "${NTFY_TOPIC:-}" ]] || return 0
