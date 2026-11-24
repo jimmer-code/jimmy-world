@@ -35,5 +35,6 @@ cd web && python3 -m http.server 8080                               # 本地看
 ## 运维登记
 
 - 日程快轨：tencent 上常驻 systemd 服务 `world-calendar-live`（代码 `/opt/world-calendar-live/calendar_live.py`，来源 `pipeline/jworld/calendar_live.py`，只用标准库），写 `/var/www/world/data/calendar-live.json`；上线和更新用 `bash deploy/calendar-live/deploy.sh`，日志 `sudo journalctl -u world-calendar-live -n 100`。
+- 实时大盘：tencent 上常驻 systemd 服务 `world-market-live`（代码 `/opt/world-market-live/market_live.py`，来源 `pipeline/jworld/market_live.py`，只用标准库），写 `/var/www/world/data/market-live.json`，读同机 `/var/www/panel/nt/live.json`；上线和更新用 `bash deploy/market-live/deploy.sh`，日志 `sudo journalctl -u world-market-live -n 100`。
 - ops-hub 登记名：`jimmy-world`（`~/ops-hub/portfolio.yaml`，查看用 `ops info jimmy-world`）
 - 本项目负责流水线、网页和部署脚本；ops-hub 负责部署位置、域名、探活。改了部署方式、域名或数据路径后同步更新 ops-hub 登记，再在 ops-hub 里运行 `ops docs` 检查。

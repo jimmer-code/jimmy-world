@@ -296,20 +296,16 @@ input { caret-color: var(--accent); }
 .top-r { margin-left: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ed { display: flex; align-items: center; gap: 0; padding: 2px; border-radius: 12px; background: var(--fill-2); }
 .ed .ib { width: 30px; height: 30px; border-radius: 10px; }
-.ed-sel { position: relative; display: inline-flex; align-items: center; color: var(--ink); }
-.ed-sel select {
-  appearance: none; -webkit-appearance: none; border: 0; background: transparent; height: 32px; padding: 0 22px 0 6px;
-  font-size: var(--fs-sm); font-weight: 600; color: var(--ink); cursor: pointer; border-radius: 8px;
+/* 版次：「‹ 📅 11月25日 晚报 ⌄ ›」一个控件，点中间打开往期（早晚两期 + 最新） */
+.ed-pick {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: 10px;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--ink); white-space: nowrap; transition: background-color 160ms, transform 160ms var(--ease-out);
 }
-.ed-sel select:disabled { cursor: default; padding-right: 6px; }
-.ed-sel select:disabled + .ic { display: none; }
-.ed-sel .ic { position: absolute; right: 4px; pointer-events: none; color: var(--ink-2); }
-.ed-arch {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 12px;
-  font-size: var(--fs-sm); font-weight: 600; color: var(--ink); background: var(--fill-2); transition: background-color 160ms, transform 160ms var(--ease-out);
-}
-.ed-arch:hover { background: var(--fill); }
-.ed-arch:active { transform: scale(0.96); }
+.ed-pick .ic { color: var(--ink-2); }
+.ed-pick:not(:disabled):hover { background: var(--fill); }
+.ed-pick:not(:disabled):active { transform: scale(0.97); }
+.ed-pick:disabled { cursor: default; }
+.ed-pick:disabled .ed-chev { display: none; }
 .ed-time { color: var(--ink-2); font-size: var(--fs-xs); white-space: nowrap; padding: 0 4px; }
 .ed-time .num { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
 .theme-sw { display: inline-flex; padding: 2px; border-radius: 12px; background: var(--fill-2); }
@@ -714,6 +710,8 @@ input { caret-color: var(--accent); }
 .ml-pulse { position: relative; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .ml-pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: ml-pulse 1.8s var(--ease) infinite; }
 @keyframes ml-pulse { from { transform: scale(1); opacity: 0.6; } to { transform: scale(2.6); opacity: 0; } }
+.ml-sum { font-size: var(--fs-sm); line-height: 1.65; color: var(--ink-2); }
+.ml-sum b { font-weight: 600; color: var(--ink); }
 .ml-hero { display: grid; gap: 8px; }
 .ml-hv { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .ml-hn { font-size: var(--fs-sm); color: var(--ink-2); }
@@ -755,6 +753,10 @@ input { caret-color: var(--accent); }
 .ml-rows .chg { justify-content: flex-end; }
 .ml-turn { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 0.5px solid var(--line-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .ml-turn b { font-size: var(--fs-lg); font-weight: 600; color: var(--ink); }
+.ml-tv { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ml-td { font-size: var(--fs-xs); font-weight: 600; }
+.ml-td.up { color: var(--up); } .ml-td.down { color: var(--down); }
+.ml-sum { padding-top: 10px; border-top: 0.5px solid var(--line-2); }
 /* 国家队（搬自 panel.kangupiao.cn）：上班了 / 像在上班 强调红，有点动静中性，没看到柔和灰 */
 .nt-p { display: flex; align-items: baseline; gap: 10px; }
 .nt-p b { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
@@ -1148,8 +1150,7 @@ button.g-touch-hint:hover { background: var(--glass); }
   .seg-glass > button { padding: 0 11px; }
   .map-legend { display: none !important; }
   #editionBadge { display: none !important; }
-  .ed-arch span { display: none; }
-  .ed-arch { padding: 0; width: 32px; justify-content: center; }
+  .ed-pick > .ic:first-child { display: none; }
   .brand { font-size: var(--fs-md); gap: 6px; }
   .brand-mark { width: 20px; height: 20px; }
   .top-in { gap: 6px; }
@@ -1168,8 +1169,8 @@ button.g-touch-hint:hover { background: var(--glass); }
 }
 @media (max-width: 380px) {
   .ed .ib { width: 26px; }
-  .ed-sel select { padding: 0 6px; font-size: var(--fs-xs); }
-  .ed-sel .ic { display: none; }
+  .ed-pick { padding: 0 6px; font-size: var(--fs-xs); }
+  .ed-pick .ed-chev { display: none; }
   .rg { padding: 0 10px; }
 }
 @media (pointer: coarse) {

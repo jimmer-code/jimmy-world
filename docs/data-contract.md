@@ -259,6 +259,34 @@ site/data/
 - **调度**：没有临近条目时 30 分钟一抓（若下一条更近，就睡到它的 `release_at` + 5 秒）。有条目处在发布窗口内（宏观 `[t, t+15min]`、财报 `[t, t+45min]`）且还没 released 时进入 burst，每 45 秒一抓，直到窗口里全部 released 或窗口过去。
 - **合并规则（前端）**：只在看最新版次时叠加；往期版次严格不读快轨。按 `id` 合并：快轨提供 `status` / `actual` / `revised` / `forecast` / `previous` / `surprise*` / `eps_actual` / `surprise_pct`，标题与公司名优先保留版次里的中文；快轨里有而版次里没有的条目（版次之后才进窗口的）追加显示。快轨 `asof` 超过 2 小时视为失效，不叠加。
 
+## 实时大盘 `data/market-live.json`
+
+tencent 上常驻的采集器（`deploy/market-live/`，`jworld/market_live.py`，只用标准库，不调 LLM）写的侧挂文件。行情来自腾讯行情接口（`qt.gtimg.cn` 报价、`web.ifzq.gtimg.cn` 分时），国家队直接读同机 `/var/www/panel/nt/live.json`（读不到时走 `https://panel.kangupiao.cn/nt/live.json`）。
+
+```jsonc
+{
+  "schema": 1,
+  "asof": "2026-11-25T00:01:00Z", "asof_bj": "2026-11-25 08:01",
+  "cn": {
+    "session": "closed",                 // pre | open | lunch | closed（行情日 ≠ 今天且已过 09:35 视为休市 → closed）
+    "trade_date": "2026-11-24", "quote_time_bj": "2026-11-24 16:14",
+    "span": 240,                         // 一个交易日的分钟数（美股 390）
+    "hours_bj": ["09:30", "15:00"],      // 北京时间开收盘；美股随夏令时 ["21:30","04:00"] / ["22:30","05:00"]
+    "close_bj": "2026-11-24 15:00",      // 本交易日收盘的北京时间
+    "turnover_bn": 16550.9,              // 两市成交额（亿元），取自国家队 mkt，同一交易日才有
+    "indices": [{ "id": "sse", "name": "上证指数", "price": 3548.37, "prev_close": 3538.95, "change": 9.42, "change_pct": 0.27,
+                  "high": 3585.22, "low": 3539.01, "time_bj": "2026-11-24 16:14",
+                  "spark": [[0, 3540.1], [5, 3551.2]] }]   // [第几分钟, 价格]，5 分钟抽点 + 最后一点
+  },
+  "us": { /* 同结构：spx / ndx / dji */ },
+  "nt": { "date": "2026-11-24", "level": "off", "title": "没看到", "p": 0.109, "mkt": 16550.9, "mkt_delta": 1022.1,
+          "series": [{ "t": "09:35", "amt": 109.4, "br": 2.49, "rel": 2.5, "idx": 3578.7, "spike": false }], "source": "panel.kangupiao.cn" }
+}
+```
+
+- **调度**：任一市场盘中 30 秒一抓，盘前或午间休市 60 秒，其余 5 分钟；分时盘中 55 秒缓存、收盘后 10 分钟。写入同样是临时文件 + `os.replace`，Caddy `no-cache`，`publish.sh` 不覆盖。
+- **前端**：只在看最新版次时读；`asof` 超过 15 分钟不出卡。概要句由前端按分时形态（高开 / 低开 / 平开 ±0.2%，冲高回落、探底回升、高走、低走、窄幅震荡）和三大指数方向确定性生成。国家队只在 `nt.date == cn.trade_date` 时显示。
+
 ## 时间线
 
 - 每条新闻素材都要有真实发布时间（`news.acity.me` 用 `world-feed.json` 的 `published_at`）。拿不到发布时间的素材不得作为当日行情的解释依据。

@@ -51,7 +51,8 @@ US_INDICES = (
 CN_SPAN = 240          # A 股一天 240 分钟（午休压掉）
 US_SPAN = 390          # 美股常规时段 390 分钟
 SPARK_STEP = 5         # 分时按 5 分钟抽点（加上最新一点），文件保持在几 KB
-SPARK_TTL = 55         # 分时 55 秒内不重拉
+SPARK_TTL = 55         # 开盘中分时 55 秒内不重拉
+SPARK_TTL_IDLE = 600   # 不在盘中 10 分钟重拉一次（收盘后补齐最后一分钟、跨日换成新一天）
 FAST, WARM, IDLE = 30, 60, 300
 
 # 国家队 live.json 原样带过来的字段（口径见 panel AGENTS.md / nt/web/core.js）
@@ -243,7 +244,8 @@ def fetch_market(market: str, specs, now: datetime, fetch, state: LiveState, quo
     url = CN_MINUTE_URL if market == "cn" else US_MINUTE_URL
     for row, code in pairs:
         cached = state.spark.get(code)
-        fresh = cached and (time.monotonic() - cached[0] < SPARK_TTL or session == "closed")
+        ttl = SPARK_TTL if session == "open" else SPARK_TTL_IDLE
+        fresh = cached and time.monotonic() - cached[0] < ttl
         if not fresh:
             try:
                 pts = parse_minutes(json.loads(fetch(url.format(code=code)).decode("utf-8")), code, market)
@@ -257,7 +259,20 @@ def fetch_market(market: str, specs, now: datetime, fetch, state: LiveState, quo
         row.pop("_local_day", None)
     return {"session": session, "trade_date": day, "quote_time_bj": max(times) if times else None,
             "span": CN_SPAN if market == "cn" else US_SPAN, "hours_bj": hours_bj(market, day or now.astimezone(ET).date().isoformat()),
-            "indices": rows}
+            "close_bj": close_bj(market, day), "indices": rows}
+
+
+def close_bj(market: str, day: str | None) -> str | None:
+    """该交易日收盘时刻（北京时间「YYYY-MM-DD HH:MM」）：A 股 15:00；美股美东 16:00 → 北京次日 04:00/05:00。"""
+    if not day:
+        return None
+    try:
+        y, m, d = (int(x) for x in day.split("-"))
+    except ValueError:
+        return None
+    if market == "cn":
+        return f"{day} 15:00"
+    return bj_str(datetime(y, m, d, 16, 0, tzinfo=ET))
 
 
 def hours_bj(market: str, day: str) -> list[str]:
