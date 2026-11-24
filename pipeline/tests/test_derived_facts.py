@@ -111,13 +111,20 @@ def test_volume_trend_real_data_2026_11_24():
 
 
 def test_volume_trend_intraday_is_unknown():
-    """盘中成交额与昨日全天不可比：session != closed 一律 unknown。"""
-    for session in ("intraday", "prev_close"):
+    """盘中成交额与昨日全天不可比：session == intraday 一律 unknown（prev_close 是已收盘的上一交易日，可比）。"""
+    for session in ("intraday",):
         ashare = {"trade_date": "2026-11-24", "session": session,
                   "turnover_bn": 8000.0, "prev_turnover_bn": 15527.0, "turnover_delta_bn": -7527.0}
         fact = layers.compute_derived_facts({"ashare": ashare})["ashare_volume_trend"]
         assert fact["state"] == "unknown"
         assert "禁止判断放缩量" in fact["text"]
+
+
+def test_volume_trend_prev_close_is_comparable():
+    ashare = {"trade_date": "2026-11-24", "session": "prev_close",
+              "turnover_bn": 16550.9, "prev_turnover_bn": 15528.8, "turnover_delta_bn": 1022.1}
+    fact = layers.compute_derived_facts({"ashare": ashare})["ashare_volume_trend"]
+    assert fact["state"] == "up" and "放量" in fact["text"]
 
 
 def test_volume_trend_missing_data_is_unknown():

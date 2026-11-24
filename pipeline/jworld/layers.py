@@ -1433,7 +1433,7 @@ def _fact_volume_trend(ashare: dict | None) -> dict:
     if turnover is None or prev is None or delta is None:
         return {"state": "unknown", **base,
                 "text": "成交额数据缺失：禁止判断放缩量"}
-    if row.get("session") != "closed":
+    if row.get("session") not in ("closed", "prev_close"):   # prev_close = 上一交易日已收盘数据，可比
         return {"state": "unknown", **base,
                 "text": f"当前非收盘状态（session={row.get('session')}）：盘中成交额与上一交易日全天不可比，禁止判断放缩量"}
     if prev > 0 and abs(delta / prev) < 0.01:
