@@ -679,7 +679,7 @@ function renderCalendar() {
   const ed = liveEd();
   const opt = liveOpt();
   const card = $("baro-calendar");
-  const html = calendarCard(ed, opt);
+  const html = calendarCard(ed, { ...opt, earnOpen: !!card?.querySelector(".cal-more")?.open });
   if (card && html) card.outerHTML = html;
   const market = marketTab(ed, { hasBriefing: !$("sec-briefing").hidden, live: opt });
   if (market !== state.marketHtml) {

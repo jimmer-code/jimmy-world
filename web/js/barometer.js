@@ -220,6 +220,15 @@ const calRow = (inner, url, done = false) => (url
 const calGroup = (title, rows) => (rows.length
   ? `<section class="cal-g"><h4>${title}<span class="cal-n num">${rows.length}</span></h4><ul>${rows.join("")}</ul></section>` : "");
 
+// 财报一多就把卡片撑得比旁边的 A 股卡长很多：只露前 EARN_SHOW 家，其余收进「其余 N 家」，展开状态由调用方带回
+const EARN_SHOW = 3;
+function earnGroup(rows, open = false) {
+  if (rows.length <= EARN_SHOW + 1) return calGroup("重点美股财报", rows);
+  const rest = rows.slice(EARN_SHOW);
+  return `<section class="cal-g"><h4>重点美股财报<span class="cal-n num">${rows.length}</span></h4><ul>${rows.slice(0, EARN_SHOW).join("")}</ul>
+    <details class="cal-more"${open ? " open" : ""}><summary><span class="cal-more-l">其余 <span class="num">${rest.length}</span> 家</span><span class="cal-less-l">收起</span>${icon("chevD", 14)}</summary><ul>${rest.join("")}</ul></details></section>`;
+}
+
 function calItems(ed) {
   const c = calOf(ed);
   if (!c) return null;
@@ -268,7 +277,7 @@ export function calendarCard(ed, live = LIVE_OFF) {
         ? `<span class="cal-s">${badge}${x.session_zh ? `<i class="tag">${esc(x.session_zh)}</i>` : ""}</span>` : ""}</span>
       ${calRight(rel ? [["实际 EPS", x.eps_actual, "act"], ["预期 EPS", x.eps_forecast]] : [["市值", x.capT], ["预期 EPS", x.eps_forecast]])}`, null, rel);
   });
-  const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + calGroup("重点美股财报", earn);
+  const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + earnGroup(earn, live.earnOpen);
   if (!body) return "";
   const pm = editionKind(ed) === "pm";
   const note = ed.data_notes?.calendar;
