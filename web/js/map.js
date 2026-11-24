@@ -1210,13 +1210,28 @@ export function createMap({ el, on }) {
   function stockByIso() {
     return new Map((ed?.data?.markets?.world || []).filter((x) => x?.iso).map((x) => [x.iso, x]));
   }
+  const stockPx = (v) => Number(v).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  const stockOk = (e) => e && Number.isFinite(Number(e.price)) && Number(e.price) > 0 && Number.isFinite(Number(e.change_pct));
+  // 主指数之外的附加指数（如美国的纳斯达克、道琼斯）：新版次走 world 记录的 extra；
+  // 旧版次美国项没有 extra 时从 markets.indices 里找纳指、道指补显
+  function stockExtras(x, iso) {
+    let extras = (Array.isArray(x?.extra) ? x.extra : []).filter((e) => stockOk(e) && e.name !== x?.name);
+    if (!extras.length && iso === "USA") {
+      const idx = ed?.data?.markets?.indices || [];
+      const find = (ids, re) => idx.find((i) => ids.includes(String(i?.id || "").toLowerCase()) || re.test(String(i?.name || "")));
+      extras = [find(["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/), find(["dji", "djia"], /道琼斯|道指/)].filter((e) => stockOk(e));
+    }
+    return extras;
+  }
   function stockTip(f) {
     const x = stockByIso().get(f.properties.iso);
     const val = x ? Number(x.change_pct) : NaN;
     if (!x || !Number.isFinite(val)) return `<div class="gt-t">${esc(f.properties.zh)}</div><p class="gt-b">暂无该国股市数据</p>`;
     const day = /^\d{4}-\d{2}-\d{2}$/.test(x.time || "") ? dateMD(x.time, "zh") : x.time ? fmtDay(x.time) : "";
+    const extras = stockExtras(x, f.properties.iso);
     return `<div class="gt-t">${esc(f.properties.zh)}</div>
-      <div class="gt-big">${chg(val)}</div><p class="gt-sub">${esc(x.name)} ${Number.isFinite(Number(x.price)) ? Number(x.price).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) : ""}${day ? ` · ${day}` : ""}</p>`;
+      <div class="gt-big">${chg(val)}</div><p class="gt-sub">${esc(x.name)} ${Number.isFinite(Number(x.price)) ? stockPx(x.price) : ""}${day ? ` · ${day}` : ""}</p>
+      ${extras.length ? `<dl class="gt-kv">${extras.map((e) => `<div><dt>${esc(e.name || "指数")}</dt><dd><span class="num">${stockPx(e.price)}</span> ${chg(Number(e.change_pct))}</dd></div>`).join("")}</dl>` : ""}`;
   }
 
   /* ---------- 指针交互 ---------- */
