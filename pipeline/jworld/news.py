@@ -9,6 +9,7 @@ import re
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -23,6 +24,13 @@ ACITY_BASE = "https://news.acity.me"
 PER_FEED = 25
 OPINION_PATHS = ("/commentary/", "/opinion/", "/editorial/", "/analysis/", "/column/")
 OPINION_PREFIXES = ("commentary:", "opinion:", "editorial:", "analysis:", "column:")
+NOISE_PATTERNS = (
+    r"\b(score|scores|fixtures?|standings?|live blog|live updates?)\b",
+    r"\b(photo|photos|gallery|in pictures|week in review|weekly review)\b",
+    r"\b(sports?|football|soccer|cricket|tennis|basketball|baseball)\b",
+    r"(娱乐|八卦|直播|图片集锦|一周回顾|周报|推广|广告|赞助|促销)",
+)
+NOISE_RE = re.compile("|".join(NOISE_PATTERNS), re.I)
 
 
 def _log(msg: str) -> None:
@@ -34,14 +42,23 @@ def clean(text: str | None) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def parse_date(value: str | None) -> datetime | None:
-    if not value:
+def parse_date(value: str | int | float | None) -> datetime | None:
+    if value is None or value == "":
         return None
+    if isinstance(value, (int, float)):
+        ts = float(value) / (1000.0 if abs(float(value)) > 1e11 else 1.0)
+        try:
+            return datetime.fromtimestamp(ts, timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            return None
+    text = str(value).strip()
+    if text.isdigit():
+        return parse_date(int(text))
     try:
-        date = parsedate_to_datetime(value)
+        date = parsedate_to_datetime(text)
     except (TypeError, ValueError):
         try:
-            date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            date = datetime.fromisoformat(text.replace("Z", "+00:00"))
         except ValueError:
             return None
     return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
@@ -55,6 +72,10 @@ def annotate(item: dict, now: datetime | None = None) -> dict:
     url = str(item.get("url") or "").lower()
     item["is_opinion"] = any(path in url for path in OPINION_PATHS) or title.startswith(OPINION_PREFIXES)
     return item
+
+
+def is_noise(title: str, summary: str = "") -> bool:
+    return bool(NOISE_RE.search(f"{title} {summary}"))
 
 
 def load_feeds(path: str | None = None) -> list[dict]:
@@ -72,12 +93,47 @@ def load_feeds(path: str | None = None) -> list[dict]:
                 "url": url,
                 "topic": feed.get("topic") or "",
                 "region": feed.get("region") or "global",
+                "zh": bool(feed.get("zh")),
             }
         )
     return out
 
 
 def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
+    # A few free domestic finance endpoints return a JSON array/object rather
+    # than RSS.  Keep this small adapter generic so feeds can opt in without
+    # changing the fetcher.
+    if raw.lstrip().startswith((b"{", b"[")):
+        try:
+            doc = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return []
+        rows = doc if isinstance(doc, list) else doc.get("data") or doc.get("items") or []
+        if isinstance(rows, dict):
+            rows = rows.get("items") or rows.get("diff") or list(rows.values())
+        if isinstance(rows, dict):
+            rows = list(rows.values())
+        result = []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            raw_content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("content"))
+            title = clean(row.get("title") or row.get("name") or row.get("f14"))
+            if not title and raw_content:
+                # 快讯常无独立标题，取首句或前 60 字作标题
+                first_sent = re.split(r"[。！？\n]", raw_content, maxsplit=1)[0].strip()
+                title = (first_sent or raw_content)[:80]
+            url = str(row.get("url") or row.get("uri") or row.get("link") or "").strip()
+            raw_ts = row.get("display_time") or row.get("pubDate") or row.get("published") or row.get("time")
+            date = parse_date(raw_ts)
+            summary = raw_content[:400] if raw_content != title else ""
+            if not title or (date and date < cutoff) or is_noise(title, summary):
+                continue
+            result.append(annotate({"title": title, "summary": summary, "url": url,
+                                    "source": feed["name"], "zh": bool(feed.get("zh")),
+                                    "time": date.isoformat() if date else None,
+                                    "topic": feed.get("topic", ""), "region": feed.get("region", "global")}))
+        return result[:PER_FEED]
     root = ET.fromstring(raw)
     tag = lambda el: el.tag.split("}")[-1]  # noqa: E731
     items = []
@@ -96,6 +152,8 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
             if key in fields and fields[key].text:
                 summary = clean(fields[key].text)[:400]
                 break
+        if is_noise(title, summary):
+            continue
         date = None
         for key in ("pubDate", "published", "updated", "date"):
             if key in fields:
@@ -110,13 +168,49 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                 "summary": summary,
                 "url": (link or "").strip(),
                 "source": feed["name"],
-                "zh": False,
+                "zh": bool(feed.get("zh")),
                 "time": date.isoformat() if date else None,
                 "topic": feed.get("topic", ""),
                 "region": feed.get("region", "global"),
             }
         ))
     return items[:PER_FEED]
+
+
+class _SnippetParser(HTMLParser):
+    _skip = {"script", "style", "nav", "header", "footer", "aside", "form", "noscript", "svg"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in self._skip:
+            self.depth += 1
+
+    def handle_endtag(self, tag):
+        if tag.lower() in self._skip and self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if not self.depth:
+            text = clean(data)
+            if text:
+                self.parts.append(text)
+
+
+def fetch_article_snippet(url: str, max_chars: int = 800, timeout: float = 8.0) -> str:
+    """Best-effort extraction of readable article text using only stdlib."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        raw = urllib.request.urlopen(req, timeout=timeout).read()
+        parser = _SnippetParser()
+        parser.feed(raw.decode("utf-8", "replace"))
+        text = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
+        return text[:max(0, max_chars)]
+    except Exception:
+        return ""
 
 
 def fetch_feed(feed: dict, cutoff: datetime, timeout: float) -> tuple[list[dict], str | None]:

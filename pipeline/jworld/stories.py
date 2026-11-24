@@ -13,6 +13,8 @@ from . import config
 from .geo import Geo, is_china
 from .llm import LLMClient, LLMError
 from .edition import apply_story_status
+from . import cluster as local_cluster
+from .jev import JevClient
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -65,41 +67,44 @@ SYS_B = """你是「今日世界」网站的总编辑。下面是今天全球的
 任务：
 1) 跨批次合并同一件事：同一事件在不同候选里重复出现（换个说法、不同城市、同一方的最新进展）必须合进一组。宁可合并，不要重复。
    但只是同属一个话题的不同事件不要硬并（例如两起不同的停电/事故/袭击，各自成组）。
-2) 选出今天最值得看的 45-55 件事。标准：对世界有影响、对普通中国家庭有意义（物价、油价、汇率、出行、科技产品、安全）、信息量足。
+2) 选出今天最值得看的 24-36 件事。标准：对世界有影响、对普通中国家庭有意义（物价、油价、汇率、出行、科技产品、安全）、信息量足。
 3) 各大洲要均衡：亚洲、欧洲、中东、非洲、美洲、大洋洲，候选里有的地区至少留 3 件。
 4) 每件给最终重要性 imp（1-10 整数）。
 5) 不要选体育比分、娱乐八卦、地方小事、软文、纯个股行情、图片集锦、一周回顾、单一来源的重大传闻和纯评论。
 输出 JSON：{"stories":[{"ids":[候选编号],"imp":8}]}
 ids 只能用给你的候选编号；同一候选编号只能出现在一组里；按重要性从高到低排。"""
 
-SYS_C = """你为家庭版「今日世界」地图写事件卡片，读者是不看英文新闻的普通中国家人（父母、伴侣），要用大白话。
-每个事件给你若干原始标题和摘要。只根据给的材料写，材料里没有的事实不要编；不确定的细节就略过。地点填写事件实际发生地，不要把媒体或评论员所在地当成事件地点。
+SYS_C = """你为「今日世界」撰写事件卡片，面向所有关心全球局势与金融市场的读者，用直白、准确、有深度的简体中文。
+每个事件给你若干原始标题、摘要或正文片段，同时提供当天市场行情快照。只根据给的材料写，材料里没有的事实不要编；不确定的细节就略过。地点填写事件实际发生地，不要把媒体或评论员所在地当成事件地点。
 写这些字段：
-- title：中文标题，16 字以内，像人说话，不要标题党，不要引号
-- brief：2-3 句大白话：发生了什么、为什么重要；不用术语；不要提新闻机构的名字，不要写「据报道」「外媒称」，直接说发生了什么
-- why：一句话「跟我们有什么关系」；没有直接关系就写对世界的影响，不要硬扯
+- title：中文标题，18 字以内，直接说清核心事件，不要标题党，不要引号
+- brief：2-3 句讲清核心事实、时间节点与关键主体；不要写「据报道」「外媒称」，直接陈述事实
+- why：为什么重要（1-2 句）：点出背后的博弈逻辑、政策/产业链或宏观影响，禁止写「值得关注」「影响有限」等空话
+- market_reaction：标记为[深度]的事件必填（普通快讯留空串""）——结合材料和当天市场数据写出具体股/债/汇/大宗或板块反应；若事件与市场无直接明显反应就留空串""，严禁硬扯或写「未见明显行情反应」
+- watch_next：标记为[深度]的事件必填（普通快讯留空串""）——接下来盯什么时间点、会议、数据或博弈信号；没有明确看点写空串""
 - cat：conflict(冲突战争) politics(政治外交) economy(经济市场) tech(科技AI) disaster(灾害事故) society(社会民生) science(科学健康)
 - place：中文「城市，国家」；country：中文国名
 - iso3：国家三字代码，必须从下面这份真实列表里选，不要自造：
 __ISO_LIST__
 - lat/lng：该事件主要发生地的经纬度（小数，东经为正、西经为负）
-输出 JSON：{"cards":[{"id":事件编号,"title":"","brief":"","why":"","cat":"","place":"","country":"","iso3":"","lat":0,"lng":0}]}
-每件事一张卡，id 用给你的事件编号，不要漏。"""
+输出 JSON：{"cards":[{"id":事件编号,"title":"","brief":"","why":"","market_reaction":"","watch_next":"","cat":"","place":"","country":"","iso3":"","lat":0,"lng":0}]}
+每件事一张卡，id 必须与输入的事件编号一一对应，一张都不要漏。"""
 
-SYS_D = """你是「今日世界」网站的总编辑。给你本版的事件卡片（编号、标题、简介、地点）和几项世界数据，另外给你上一版的主线和事件标题。
+SYS_D = """你是「今日世界」的总编辑。给你本版的事件卡片（编号、标题、简介、地点）、当天市场与宏观数据、A 股/国内快讯线索，以及上一版的主线和事件标题。
 做这几件事：
-1) links：20-35 对真正相关的事件（因果、同一条主线、市场传导、一方回应另一方）。只连真有关系的，不要因为同属经济就连。
-   kind 只能取 cause（因果）/same_thread（同一条线）/market（市场传导）/response（回应反制）；reason 一句中文说明怎么连（20 字内）；两端编号必须不同。
-2) headline：40-70 字，「今天的世界」一句话总述，像跟家人说话，具体一点（点到两三件大事），不要空话套话。
-3) threads：今天最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-race），
-   如果是上一版已有的主线，必须沿用上一版的 id（看给你的上一版主线）；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线今天走到哪了。
+1) links：15-30 对真正相关的事件（因果、同一条主线、市场传导、一方回应另一方）。只连真有关系的，不要因为同属经济就连。
+   kind 只能取 cause（因果）/same_thread（同一条线）/market（市场传导）/response（回应反制）；reason 一句中文说明怎么连（24 字内）；两端编号必须不同。
+2) headline：40-75 字，本期世界与市场的一句话总述，具体、直白、信息密度高（点到两三件核心大事或市场主线），不要空话套话。
+3) threads：本期最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-chips）；如果是上一版已有的主线，必须沿用上一版的 id；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线走到哪了。
 4) prev：把本版和上一版讲同一件事的卡片对上，输出 [{"id":本版编号,"prev":上一版编号}]；没有对应就不写。
-最后 data_notes：对给你的每一项数据写一句给普通人看的解读（key 用给你的数据名），没什么特别就写「今天比较平稳」。数据滞后超过2天时，严禁把旧数据变化归因于今天的新闻突发，必须说清截至日期。
+5) ashare_policies：如果提供了 A 股数据或国内政策/财经快讯，提炼 2-4 条当日最影响 A 股的政策、监管或资金要点：[{"title":"18字内标题","impact":"一句话点明对盘面或板块的影响"}]；没有则返回空数组 []。
+6) data_notes：对给你的每一项数据写一句精准解读（key 包含 ashare/calendar/markets/chokepoints/yields/fx/quakes 中实际存在的项）。数据滞后超过 2 天时，严禁把旧数据变化归因于今天突发，必须说明截至日期。
 输出 JSON：
 {"headline":"","links":[{"a":1,"b":2,"kind":"cause","reason":""}],
  "threads":[{"id":"","name":"","ids":[],"note":""}],
  "prev":[{"id":1,"prev":3}],
- "data_notes":{"markets":"","chokepoints":"","yields":"","fx":"","quakes":""}}"""
+ "ashare_policies":[{"title":"","impact":""}],
+ "data_notes":{"ashare":"","calendar":"","markets":"","chokepoints":"","yields":"","fx":"","quakes":""}}"""
 
 
 # ---------------------------------------------------------------- A
@@ -386,6 +391,8 @@ def normalize_card(card: dict, geo: Geo, plan: str) -> dict | None:
         "region": geo.region_for(iso3),
         "thread": None,
         "is_china": is_china(iso3, title, brief),
+        "market_reaction": norm_text(str(card.get("market_reaction") or "")),
+        "watch_next": norm_text(str(card.get("watch_next") or "")),
     }
 
 
@@ -395,6 +402,8 @@ def step_c(
     cands: Sequence[dict],
     items: Sequence[dict],
     groups: Sequence[dict],
+    layers: dict | None = None,
+    deep_ids: set[int] | None = None,
 ) -> list[dict]:
     system = SYS_C.replace("__ISO_LIST__", _iso_list(geo))
 
@@ -403,18 +412,42 @@ def step_c(
         for sid in chunk:
             group = groups[sid]
             plan = _group_text(group, cands)
+            is_deep = deep_ids is None or sid in deep_ids
+            cap = 700 if is_deep else 220
             source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
             lines = [
-                f"  - [{items[i].get('source', '')}] {items[i]['title']} :: {(items[i].get('summary') or '')[:200]}"
+                f"  - [{items[i].get('source', '')}] {items[i]['title']} :: {(items[i].get('summary') or '')[:cap]}"
                 for i in source_ids[:8]
             ]
-            parts.append(f"事件 {sid}（参考概括：{plan}）\n" + "\n".join(lines))
+            label = "[深度]" if is_deep else "[快讯]"
+            parts.append(f"事件 {sid} {label}（参考概括：{plan}）\n" + "\n".join(lines))
         return "\n\n".join(parts)
 
     def run(chunk: list[int], tag: str) -> dict[int, dict]:
         try:
-            doc = client.chat_json(system, render(chunk), tag)
-            return {c["id"]: c for c in doc.get("cards", []) if isinstance(c.get("id"), (int, float))}
+            user = render(chunk)
+            if layers:
+                user += "\n\n当天市场和数据（只能据此写 market_reaction）：\n" + json.dumps(data_summary(layers), ensure_ascii=False)
+            doc = client.chat_json(system, user, tag)
+            cards = {c["id"]: c for c in doc.get("cards", []) if isinstance(c, dict) and isinstance(c.get("id"), (int, float))}
+            missing = [sid for sid in chunk if sid not in cards]
+            if missing:
+                _log(f"  stories: {tag} 缺少事件 {missing}，拆半重跑")
+                if len(missing) == 1:
+                    try:
+                        retry = client.chat_json(system, render(missing), tag + "-retry")
+                        cards.update({c["id"]: c for c in retry.get("cards", []) if isinstance(c, dict) and c.get("id") == missing[0]})
+                    except LLMError:
+                        pass
+                else:
+                    # A response with zero or several omitted ids is commonly
+                    # caused by an oversized prompt. Re-run the missing ids
+                    # as their own smaller batch, including when all ids were
+                    # omitted in the first response.
+                    mid = max(1, len(missing) // 2)
+                    cards.update(run(missing[:mid], tag + "-missing-a"))
+                    cards.update(run(missing[mid:], tag + "-missing-b"))
+            return cards
         except LLMError as exc:
             if len(chunk) <= 1:
                 _log(f"  stories: {tag} 放弃事件 {chunk}（{exc}）")
@@ -444,6 +477,10 @@ def step_c(
         story["sources"] = _sources(source_ids, items)
         if story["n"] <= 1:
             story["imp"] = min(story["imp"], 5 if all(items[i].get("is_opinion") for i in source_ids) else 6)
+        story["tier"] = "deep" if deep_ids is None or sid in deep_ids else "brief"
+        if story["tier"] == "brief":
+            story["market_reaction"] = ""
+            story["watch_next"] = ""
         stories.append(story)
     return stories
 
@@ -543,6 +580,10 @@ def data_summary(layers: dict) -> dict:
             "indices": [{"id": x.get("id"), "price": x.get("price"), "change_pct": x.get("change_pct")} for x in (markets_.get("indices") or [])],
             "crypto": markets_.get("crypto"), "dxy": markets_.get("dxy"),
         }
+    if layers.get("ashare") is not None:
+        out["ashare"] = layers.get("ashare")
+    if layers.get("calendar") is not None:
+        out["calendar"] = layers.get("calendar")
     quakes_ = layers.get("quakes") or []
     if quakes_:
         out["quakes"] = [
@@ -657,6 +698,7 @@ def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
         best = max(
             remaining,
             key=lambda s: s.get("imp", 0) * 10
+            + (15 if s.get("tier") == "deep" else 0)
             - (30 if (s.get("n") or 0) <= 1 else 0)  # 只有一篇报道的不当头条
             - (25 if s.get("region") in regions else 0)
             - (12 if s.get("thread") and s["thread"] in threads else 0),
@@ -669,8 +711,8 @@ def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
     return [s["id"] for s in chosen]
 
 
-def fit_headline(text: str, low: int = 40, high: int = 70) -> str:
-    """超过 70 字时在标点处收尾，不把句子拦腰截断。"""
+def fit_headline(text: str, low: int = 40, high: int = 80) -> str:
+    """超过 80 字时在标点处收尾，不把句子拦腰截断。"""
     text = norm_text(text)
     if len(text) <= high:
         return text
@@ -684,13 +726,13 @@ def fit_headline(text: str, low: int = 40, high: int = 70) -> str:
 
 def ensure_headline(client: LLMClient, headline: str, stories: Sequence[dict]) -> str:
     headline = norm_text(headline)
-    if 40 <= len(headline) <= 70:
+    if 40 <= len(headline) <= 80:
         return headline
     titles = "；".join(s["title"] for s in sorted(stories, key=lambda s: -s.get("imp", 0))[:6])
     try:
         doc = client.chat_json(
-            "你是中文编辑。把给定的一句话改写成 40-70 个汉字的「今天世界」总述，"
-            "像跟家人说话，具体、平实，不要标题党。只输出 JSON：{\"headline\":\"\"}",
+            "你是中文编辑。把给定的一句话改写成 40-80 个汉字的本期世界与市场总述，"
+            "具体、直白、信息密度高，不要标题党。只输出 JSON：{\"headline\":\"\"}",
             f"原标题：{headline}\n今天的大事：{titles}",
             "D-headline",
         )
@@ -709,15 +751,30 @@ def step_d(
     stories: Sequence[dict],
     layers: dict,
     prev: dict | None,
+    edition: str | None = None,
+    ashare_clues: Sequence[str] = (),
 ) -> dict:
     lines = "\n".join(
         f"{s['id']}. {s['title']}｜{s['brief'][:120]}｜{s['place']}" for s in stories
     )
     context = previous_context(prev)
+    edition_type = "pm" if str(edition or "").endswith("-pm") else "am"
+    edition_hint = (
+        "这是早报（am）：重点概括隔夜全球大事与美欧市场动态，并点出今天白天与 A 股需要关注的焦点。"
+        if edition_type == "am" else
+        "这是晚报（pm）：重点概括今日 A 股收盘主线、政策资金动向与日间全球新变化，并点出今晚美股（财报/数据/美联储）的核心看点。"
+    )
+    clues_block = (
+        "\n\n今日 A 股与国内财经快讯线索（供提炼 ashare_policies 和 data_notes.ashare）：\n"
+        + "\n".join(f"- {c}" for c in ashare_clues[:20])
+        if ashare_clues else ""
+    )
     payload = (
-        lines
+        f"版次：{edition_type}。{edition_hint}\n\n"
+        + lines
         + "\n\n数据：\n"
         + json.dumps(data_summary(layers), ensure_ascii=False)
+        + clues_block
         + "\n\n上一版主线：\n"
         + json.dumps(context["threads"], ensure_ascii=False)
         + "\n\n上一版事件标题：\n"
@@ -786,6 +843,96 @@ def translate_hazards(client: LLMClient, quakes: Sequence[dict], disasters: Sequ
     return qout, dout
 
 
+_CALENDAR_TERMS = {
+    "unemployment claims": "初请失业金人数",
+    "nonfarm payrolls": "非农就业人数",
+    "consumer price index": "消费者价格指数",
+    "producer price index": "生产者价格指数",
+    "gross domestic product": "国内生产总值",
+    "retail sales": "零售销售",
+    "interest rate decision": "利率决定",
+    "fomc": "联邦公开市场委员会会议",
+    "speech": "讲话",
+    "testimony": "证词陈述",
+    "remarks": "讲话",
+}
+
+
+def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
+    """保留 title_en，同时把日程的展示标题转为中文。"""
+    if not isinstance(calendar, dict):
+        return calendar
+    out = json.loads(json.dumps(calendar, ensure_ascii=False))
+    english = []
+    for section in ("economic", "fed_speakers"):
+        for row in out.get(section) or []:
+            if isinstance(row, dict):
+                value = str(row.get("title_en") or row.get("title") or row.get("topic") or "").strip()
+                if value and any("\u4e00" <= char <= "\u9fff" for char in value) is False:
+                    english.append(value)
+    mapping = {}
+    if english and client is not None:
+        try:
+            response = client.chat_json(
+                "把经济日程和美联储活动的英文标题翻成简洁自然的简体中文。只输出 JSON：{\"translations\":{\"英文\":\"中文\"}}",
+                json.dumps(sorted(set(english)), ensure_ascii=False),
+                "calendar-zh",
+            )
+            mapping = response.get("translations") if isinstance(response, dict) else {}
+        except LLMError:
+            mapping = {}
+
+    def fallback(value: str) -> str:
+        lowered = value.lower()
+        for term, replacement in _CALENDAR_TERMS.items():
+            if term in lowered:
+                return replacement
+        return value
+
+    for section in ("economic", "fed_speakers"):
+        for row in out.get(section) or []:
+            if not isinstance(row, dict):
+                continue
+            original = str(row.get("title_en") or row.get("title") or row.get("topic") or "")
+            if original:
+                row.setdefault("title_en", original)
+                row["title"] = str(mapping.get(original) or fallback(original))
+            if section == "fed_speakers":
+                topic = str(row.get("topic") or "")
+                if topic and not any("\u4e00" <= char <= "\u9fff" for char in topic):
+                    row["topic"] = str(mapping.get(topic) or fallback(topic))
+    return out
+
+
+def _enrich_deep_items(items: Sequence[dict], cands: Sequence[dict], groups: Sequence[dict], deep_ids: set[int]) -> None:
+    """为深度事件补抓短正文，失败时保留 RSS 摘要。"""
+    from .news import fetch_article_snippet
+
+    jobs: list[tuple[dict, str]] = []
+    seen: set[str] = set()
+    for sid in deep_ids:
+        if sid >= len(groups):
+            continue
+        source_ids = sorted({i for c in groups[sid]["cands"] for i in cands[c]["ids"]})
+        for index in source_ids[:4]:
+            item = items[index]
+            url = str(item.get("url") or "").strip()
+            if url and url not in seen and len(str(item.get("summary") or "")) < 240:
+                seen.add(url)
+                jobs.append((item, url))
+    if not jobs:
+        return
+    with cf.ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
+        futures = {pool.submit(fetch_article_snippet, url, 1200, 8.0): item for item, url in jobs}
+        for future, item in ((future, item) for future, item in futures.items()):
+            try:
+                text = future.result()
+            except Exception:
+                text = ""
+            if text and len(text) > len(str(item.get("summary") or "")):
+                item["summary"] = text
+
+
 # ---------------------------------------------------------------- 总流程
 def build(
     client: LLMClient,
@@ -800,19 +947,119 @@ def build(
     timings: dict[str, float] = {}
 
     started = time.time()
-    cands = step_a(client, items)
-    timings["A"] = time.time() - started
-    _log(f"  stories: A 步候选 {len(cands)} 件（{_seconds(started)}）")
+    clustered = local_cluster.cluster_items(items)
+    clusters = clustered["clusters"]
+    gray_pairs = clustered["gray_pairs"]
+    jev = JevClient()
+    if jev.available() and gray_pairs:
+        merge_jobs = [
+            (
+                pair["a"],
+                pair["b"],
+                _text_for_item(items[clusters[pair["a"]]["rep_idx"]]),
+                _text_for_item(items[clusters[pair["b"]]["rep_idx"]]),
+            )
+            for pair in gray_pairs[:40]
+        ]
+        merge_probs = jev.adjudicate_merges(merge_jobs)
+        for pair in gray_pairs[:40]:
+            a_idx, b_idx = pair["a"], pair["b"]
+            if clusters[a_idx].get("_merged") or clusters[b_idx].get("_merged"):
+                continue
+            if merge_probs.get((a_idx, b_idx), 0.0) >= 0.65:
+                a, b = clusters[a_idx], clusters[b_idx]
+                a["ids"] = sorted(set(a["ids"]) | set(b["ids"]))
+                a["n"] = len(a["ids"])
+                a["sources_n"] = len({items[i].get("source") for i in a["ids"] if items[i].get("source")})
+                a["has_zh"] = a.get("has_zh") or b.get("has_zh")
+                a["is_china_hint"] = a.get("is_china_hint") or b.get("is_china_hint")
+                b["_merged"] = True
+    clusters = [c for c in clusters if not c.get("_merged")]
+    # 先按多源覆盖度、中文信源和时效预排序，再把最有潜力的前 150 簇交给 Jev 校准打分
+    clusters.sort(
+        key=lambda c: (
+            -(c.get("sources_n", 1) * 3 + (1.5 if c.get("has_zh") else 0) + (1.0 if c.get("is_china_hint") else 0)),
+            float(c.get("min_hours_ago", 24)),
+            -c.get("n", 1),
+        )
+    )
+    score_pool = clusters[:150]
+    scores = jev.score_clusters(score_pool, items)
+    cands = []
+    for index, cluster in enumerate(score_pool):
+        score = scores[index] if index < len(scores) else {}
+        is_real = float(score.get("is_real_news", 0.5))
+        market = float(score.get("market_moving", 0.2))
+        china_rel = float(score.get("china_relevance", 0.2))
+        imp_cont = float(
+            score.get("importance_score")
+            or {"critical": 9.8, "high": 8.0, "medium": 6.0, "low": 4.0}.get(score.get("importance"), 5.5)
+        )
+        # 剔除单源低质量非新闻（软文/八卦/琐碎地方新闻）
+        if is_real < 0.35 and cluster.get("sources_n", 1) <= 1 and len(score_pool) > config.STORY_MAX:
+            continue
+        fresh_bonus = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0) * 1.2
+        rank_score = (
+            imp_cont * 10.0
+            + min(cluster.get("sources_n", 1), 8) * 3.5
+            + is_real * 8.0
+            + market * 6.0
+            + china_rel * 4.0
+            + fresh_bonus
+        )
+        imp_int = _imp(imp_cont + (1.0 if cluster.get("sources_n", 1) >= 3 else 0.0))
+        cands.append({
+            "e": items[cluster["rep_idx"]].get("title", ""),
+            "ids": cluster["ids"],
+            "imp": imp_int,
+            "rank_score": round(rank_score, 2),
+            "where": items[cluster["rep_idx"]].get("region", "global"),
+            "region": cluster.get("region_hint", "global"),
+            "cluster": cluster,
+        })
+    timings["cluster"] = time.time() - started
+    _log(
+        f"  stories: 本地聚类 {len(clustered['clusters'])} 组→合并后 {len(clusters)} 组→入围 {len(cands)} 组，"
+        f"Jev 调用 {jev.calls} 次（缓存 {jev.cache_hits}）（{_seconds(started)}）"
+    )
     if not cands:
-        raise RuntimeError("A 步没有产出任何候选事件")
+        raise RuntimeError("本地聚类没有产出任何候选事件")
+
+    # 精选 24-36 条：先按综合分排，同时保证各主要大洲至少留 2 件有质量的候选
+    cands.sort(key=lambda row: (-row["rank_score"], -len(row["ids"])))
+    selected_idx: list[int] = list(range(min(config.STORY_MAX, len(cands))))
+    selected_set = set(selected_idx)
+    for region in ("asia", "europe", "mideast", "africa", "americas", "oceania"):
+        have = sum(1 for i in selected_idx if cands[i].get("region") == region)
+        if have >= 2:
+            continue
+        pool_r = [i for i in range(len(cands)) if i not in selected_set and cands[i].get("region") == region and cands[i]["imp"] >= 6]
+        for idx_r in pool_r[: 2 - have]:
+            if len(selected_idx) >= config.STORY_MAX:
+                # 换掉当前选中里数量最多地区的末尾项
+                reg_counts: dict[str, int] = {}
+                for i in selected_idx:
+                    r = cands[i].get("region") or "global"
+                    reg_counts[r] = reg_counts.get(r, 0) + 1
+                drop_pos = next(
+                    (pos for pos in range(len(selected_idx) - 1, -1, -1)
+                     if reg_counts.get(cands[selected_idx[pos]].get("region") or "global", 0) > 3),
+                    None,
+                )
+                if drop_pos is not None:
+                    selected_set.discard(selected_idx.pop(drop_pos))
+            if len(selected_idx) < config.STORY_MAX:
+                selected_idx.append(idx_r)
+                selected_set.add(idx_r)
+
+    selected_idx.sort(key=lambda i: (-cands[i]["rank_score"], -len(cands[i]["ids"])))
+    cands = [cands[i] for i in selected_idx]
+    groups = [{"cands": [i], "imp": cands[i]["imp"]} for i in range(len(cands))]
 
     started = time.time()
-    groups = step_b(client, geo, cands)
-    timings["B"] = time.time() - started
-    _log(f"  stories: B 步 {len(groups)} 组（{_seconds(started)}）")
-
-    started = time.time()
-    stories = step_c(client, geo, cands, items, groups)
+    ranked_deep = sorted(range(len(groups)), key=lambda i: (-cands[i]["rank_score"], -len(cands[i]["ids"])))[: config.DEEP_STORIES]
+    _enrich_deep_items(items, cands, groups, set(ranked_deep))
+    stories = step_c(client, geo, cands, items, groups, layers=layers, deep_ids=set(ranked_deep))
     timings["C"] = time.time() - started
     _log(f"  stories: C 步卡片 {len(stories)} 件（{_seconds(started)}）")
 
@@ -825,9 +1072,29 @@ def build(
     if len(stories) < config.STORY_MIN:
         _log(f"  stories: 警告：只有 {len(stories)} 件，少于 {config.STORY_MIN}")
 
+    ashare_clues = [
+        f"[{it.get('source', '')}] {it.get('title', '')}"
+        for it in items
+        if it.get("topic") == "ashare" or (it.get("zh") and any(w in str(it.get("title") or "") for w in ("A股", "央行", "证监会", "沪深", "科创", "政策", "降息", "降准", "财政", "发改委", "两市")))
+    ][:20]
+
     started = time.time()
-    meta = step_d(client, stories, layers, prev)
+    meta = step_d(client, stories, layers, prev, edition=edition, ashare_clues=ashare_clues)
     timings["D"] = time.time() - started
+
+    # 将总编提炼的 A 股政策要点写回 layers["ashare"]["policy_highlights"]
+    raw_policies = meta.get("ashare_policies")
+    if isinstance(layers.get("ashare"), dict) and isinstance(raw_policies, list):
+        cleaned_policies = []
+        for row in raw_policies:
+            if not isinstance(row, dict):
+                continue
+            p_title = norm_text(str(row.get("title") or ""))[:32]
+            p_impact = norm_text(str(row.get("impact") or ""))[:80]
+            if p_title:
+                cleaned_policies.append({"title": p_title, "impact": p_impact})
+        if cleaned_policies:
+            layers["ashare"]["policy_highlights"] = cleaned_policies[:4]
 
     ids = {s["id"] for s in stories}
     links = filter_links(meta.get("links", []), ids)
@@ -840,9 +1107,25 @@ def build(
     headline = ensure_headline(client, str(meta.get("headline") or ""), stories)
 
     notes = meta.get("data_notes") or {}
-    data_notes = {
-        key: norm_text(str(notes.get(key) or "")) for key in ("markets", "chokepoints", "yields", "fx", "quakes")
-    }
+    data_notes = {key: norm_text(str(notes.get(key) or "")) for key in ("markets", "chokepoints", "yields", "fx", "quakes", "ashare", "calendar")}
+    ashare = layers.get("ashare") or {}
+    if not data_notes["ashare"] and isinstance(ashare, dict):
+        policy = [str(row.get("title") or "") for row in ashare.get("policy_highlights") or [] if isinstance(row, dict)]
+        leaders = [str(row.get("name") or "") for row in ashare.get("leaders") or [] if isinstance(row, dict)]
+        laggards = [str(row.get("name") or "") for row in ashare.get("laggards") or [] if isinstance(row, dict)]
+        fragments = []
+        if policy:
+            fragments.append("政策要点：" + "、".join(policy[:2]))
+        if leaders or laggards:
+            fragments.append("领涨" + ("、".join(leaders[:2]) or "暂无") + "，领跌" + ("、".join(laggards[:2]) or "暂无"))
+        data_notes["ashare"] = "；".join(fragments) or "今天 A 股数据有限"
+    calendar = layers.get("calendar") or {}
+    if not data_notes["calendar"] and isinstance(calendar, dict):
+        events = [str(row.get("title") or row.get("title_en") or "") for row in calendar.get("economic") or [] if isinstance(row, dict)]
+        earnings = [str(row.get("symbol") or "") for row in calendar.get("earnings") or [] if isinstance(row, dict)]
+        data_notes["calendar"] = "；".join(
+            part for part in ("重点数据：" + "、".join(events[:2]) if events else "", "重点财报：" + "、".join(earnings[:3]) if earnings else "") if part
+        ) or "未来 24 小时暂无重点日程"
 
     prev_map = {
         int(row["id"]): int(row["prev"])
@@ -868,4 +1151,11 @@ def build(
         "prev_map": prev_map,
         "candidates": len(cands),
         "timings": timings,
+        "clusters": len(clustered["clusters"]),
+        "jev_calls": jev.calls,
+        "deep_stories": sum(1 for story in stories if story.get("tier") == "deep"),
     }
+
+
+def _text_for_item(item: dict) -> str:
+    return f"{item.get('title', '')} {str(item.get('summary') or '')[:160]}"

@@ -15,6 +15,14 @@ COUNTRIES_PATH = Path(
     os.environ.get("JW_COUNTRIES", str(REPO_DIR / "web" / "data" / "countries.json"))
 )
 CACHE_DIR = Path(os.environ.get("JW_CACHE", str(PIPELINE_DIR / ".cache" / "llm")))
+JEV_CACHE_DIR = Path(os.environ.get("JW_JEV_CACHE", str(PIPELINE_DIR / ".cache" / "jev")))
+
+OPENROUTER_API_KEY_ENV = "OPENROUTER_API_KEY"
+JEV_BASE_URL = os.environ.get("JW_JEV_BASE", "https://openrouter.ai/api/alpha/decisions")
+JEV_MODEL = os.environ.get("JW_JEV_MODEL", "typesafe/jev-1.14")
+JEV_CONCURRENCY = int(os.environ.get("JW_JEV_CONCURRENCY", "10"))
+JEV_TIMEOUT = float(os.environ.get("JW_JEV_TIMEOUT", "30"))
+EMBED_MODEL = os.environ.get("JW_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 
 MODEL = os.environ.get("JW_MODEL", "opencode-go/deepseek-v4.1-flash")
 LLM_BASE_URL = os.environ.get(
@@ -28,7 +36,7 @@ LLM_CONCURRENCY = int(os.environ.get("JW_CONCURRENCY", "4"))
 LLM_TIMEOUT = float(os.environ.get("JW_LLM_TIMEOUT", "300"))
 LLM_BACKOFF = (10, 30, 60, 120)  # 429/5xx/连接失败/空正文的等待秒数
 
-NEWS_HOURS = int(os.environ.get("JW_NEWS_HOURS", "36"))
+NEWS_HOURS = int(os.environ.get("JW_NEWS_HOURS", "24"))
 NEWS_TIMEOUT = float(os.environ.get("JW_NEWS_TIMEOUT", "20"))
 NEWS_WORKERS = int(os.environ.get("JW_NEWS_WORKERS", "24"))
 
@@ -36,11 +44,12 @@ BATCH_A = int(os.environ.get("JW_BATCH_A", "110"))  # A 步每批标题数
 BATCH_C = int(os.environ.get("JW_BATCH_C", "8"))  # C 步每批事件数
 MIN_SPLIT = 14  # 拆批到这么小还失败就跳过
 CANDIDATE_CAP = 600  # B 步候选上限
-STORY_MIN = 45
-STORY_MAX = 55
+STORY_MIN = 24
+STORY_MAX = 36
+DEEP_STORIES = int(os.environ.get("JW_DEEP_STORIES", "10"))
 
-INDEX_MAX = 30  # index.json 最多保留版次
-RETENTION_DAYS = 30  # editions/ 保留天数
+INDEX_MAX = 60  # index.json 最多保留版次
+RETENTION_DAYS = 45  # editions/ 保留天数
 HISTORY_MAX = 6  # 主线 history 最多条数
 
 BEIJING = timezone(timedelta(hours=8))

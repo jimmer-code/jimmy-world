@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 今日世界：在 InstaBox 上跑一轮流水线，把数据同步到腾讯云首尔的静态站。
-# cron（UTC）：20 22,10 * * *  → 北京 06:20 / 18:20，和 news 爬虫（23/05/11 点）错开，避免同时压 Magpie。
+# cron（UTC）：30 23 * * * / 45 9 * * *  → 北京 07:30 / 17:45，和 news 爬虫错开，避免同时压 Magpie。
 set -euo pipefail
 
 ROOT=/data/home/world
@@ -11,7 +11,7 @@ REMOTE=/var/www/world/data
 exec 9>/tmp/jimmy-world.lock
 flock -n 9 || { echo "=== skipped: previous run still active ==="; exit 0; }
 
-set -a; . "$ROOT/.env"; set +a          # MAGPIE_API_KEY、NTFY_TOPIC（不进 git）
+set -a; . "$ROOT/.env"; set +a          # MAGPIE_API_KEY、OPENROUTER_API_KEY、NTFY_TOPIC（不进 git）
 
 notify() {
   [[ -n "${NTFY_TOPIC:-}" ]] || return 0
@@ -21,6 +21,10 @@ trap 'notify "流水线失败 exit=$? @ $(date -u +%FT%TZ)"' ERR
 
 echo "=== world $(date -u +%FT%TZ) start ==="
 mkdir -p "$OUT"
+# 先从线上拉回历史版次，InstaBox 目录重置时也不会清空往期归档
+mkdir -p "$OUT/editions"
+rsync -az "$TENCENT_HOST:$REMOTE/editions/" "$OUT/editions/" || true
+rsync -az "$TENCENT_HOST:$REMOTE/index.json" "$OUT/index.json" || true
 # 上一版从线上拉回来（主线延续要用），本地有就用本地
 cd "$ROOT/app/pipeline"
 .venv/bin/python -m jworld run --out "$OUT"

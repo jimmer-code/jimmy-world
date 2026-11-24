@@ -3,73 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f9f9f8">
-<meta name="description" content="今日世界要闻：以亚洲为中心的世界地图、五件大事与全球数据。">
+<meta name="theme-color" content="#f5f5f7">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="今日世界要闻：可拖动旋转的交互式地球、五件大事、A 股复盘、今晚美股日程与全球数据。">
 <title>今日世界</title>
-<script>try{if(localStorage.getItem("jworld.theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<script>try{if(localStorage.getItem("jworld.theme")==="dark"){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#07090e"}}catch(e){}</script>
+<link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%230071e3'/%3E%3Cpath d='M3.6 12h16.8M12 3.4c2.4 2.3 3.6 5.2 3.6 8.6s-1.2 6.3-3.6 8.6M12 3.4C9.6 5.7 8.4 8.6 8.4 12s1.2 6.3 3.6 8.6' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="./">今日世界</a>
+    <a class="brand" href="./" aria-label="今日世界 首页">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M2.9 12h18.2M12 2.75c2.6 2.5 3.9 5.6 3.9 9.25S14.6 18.75 12 21.25M12 2.75C9.4 5.25 8.1 8.35 8.1 12s1.3 6.75 3.9 9.25"/></svg>
+      <span>今日世界</span>
+    </a>
+    <span class="ed-kind" id="editionBadge" hidden></span>
     <div class="top-r">
-      <label class="ed">
-        <span class="sr-only">选择版次</span>
-        <select id="edSel" disabled><option>加载中</option></select>
-        <span class="ed-time mono" id="edTime"></span>
-      </label>
-      <div class="theme-sw" id="themeSw" role="group" aria-label="主题">
-        <button type="button" data-theme-set="light" aria-pressed="true">浅色</button>
-        <button type="button" data-theme-set="dark" aria-pressed="false">深色</button>
+      <div class="ed" role="group" aria-label="版次">
+        <button type="button" class="ib" id="edPrev" data-ed-nav="prev" aria-label="上一版" disabled><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
+        <label class="ed-sel"><span class="sr">选择版次</span><select id="edSel" disabled><option>加载中</option></select><svg class="ic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg></label>
+        <button type="button" class="ib" id="edNext" data-ed-nav="next" aria-label="下一版" disabled><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg></button>
+      </div>
+      <button type="button" class="ed-arch" id="archiveBtn" aria-haspopup="dialog" hidden><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="3.5"/><path d="M4 10h16M8.5 3.5v3.5M15.5 3.5v3.5"/></svg><span>往期</span></button>
+      <span class="ed-time" id="edTime"></span>
+      <div class="theme-sw" role="group" aria-label="主题">
+        <button type="button" data-theme-set="light" aria-pressed="true" aria-label="浅色"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/></svg></button>
+        <button type="button" data-theme-set="dark" aria-pressed="false" aria-label="深色"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.6A7.9 7.9 0 0 1 9.4 4.5a7.9 7.9 0 1 0 10.1 10.1z"/></svg></button>
       </div>
     </div>
   </div>
 </header>
 
 <main class="wrap">
-  <section class="lead">
+  <section class="lead" aria-label="今日总述">
     <h1 class="headline" id="headline"><span class="sk sk-h"></span><span class="sk sk-h short"></span></h1>
-    <div class="pulse" id="pulse" aria-label="全球数据速览"></div>
+    <div class="pulse" id="pulse" aria-label="行情脉搏"></div>
   </section>
 
   <div class="boot-error" id="bootError" hidden>
-    <p>数据加载失败。</p>
-    <button class="btn" type="button" id="retryBtn">重试</button>
+    <p>数据加载失败，请检查网络后重试。</p>
+    <button class="btn-tint" type="button" id="retryBtn">重试</button>
   </div>
 
-  <section class="stage" id="stage" aria-label="世界地图">
-    <div class="mapcol">
-      <div class="map" id="map">
-        <div class="modes float" id="modes" role="tablist" aria-label="地图专题"></div>
+  <section class="stage" id="stage" aria-label="交互式地球">
+    <div class="globe" id="map" data-inset="#rail">
+      <div class="g-tl">
+        <div class="seg seg-glass float" id="modes" role="tablist" aria-label="地图专题"></div>
         <div class="map-cap float" id="mapCap" hidden></div>
-        <div class="zoombox float">
-          <button type="button" data-zoom="in" aria-label="放大">+</button>
-          <button type="button" data-zoom="out" aria-label="缩小">−</button>
-          <button type="button" data-zoom="reset" aria-label="回到全球">⌂</button>
-        </div>
-        <div class="map-legend float" id="mapLegend"></div>
-        <div class="yield-cards" id="yieldCards" hidden></div>
-        <div class="maptip float" id="maptip" hidden></div>
-        <div class="map-skeleton" id="mapSkeleton"></div>
       </div>
-      <nav class="regions" id="regions" aria-label="地区"></nav>
+      <div class="g-tr">
+        <div class="seg seg-glass seg-ic float" id="viewSeg" role="group" aria-label="视角" style="--n:2;--i:0">
+          <i class="seg-thumb" aria-hidden="true"></i>
+          <button type="button" data-view="globe" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5M12 3.5C9.6 5.8 8.4 8.6 8.4 12s1.2 6.2 3.6 8.5"/></svg><span>3D 地球</span></button>
+          <button type="button" data-view="flat" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/></svg><span>平面图</span></button>
+        </div>
+        <div class="yield-cards float" id="yieldCards" hidden></div>
+      </div>
+      <div class="g-bl">
+        <div class="map-legend float" id="mapLegend" hidden></div>
+        <nav class="regions float" id="regions" aria-label="地区"></nav>
+      </div>
+      <div class="g-br float ctrl" role="group" aria-label="地球控制">
+        <button type="button" class="ctrl-b" id="autoBtn" aria-pressed="true" aria-label="关闭自转"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.6 4.2v3.6H16"/></svg></button>
+        <span class="ctrl-zoom">
+          <button type="button" class="ctrl-b" data-zoom="in" aria-label="放大"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v12M6 12h12"/></svg></button>
+          <button type="button" class="ctrl-b" data-zoom="out" aria-label="缩小"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h12"/></svg></button>
+        </span>
+        <button type="button" class="ctrl-b" data-zoom="reset" aria-label="回到全球"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
+      </div>
+      <div class="gtip" id="maptip" role="status" hidden></div>
+      <div class="map-skeleton" id="mapSkeleton"><i></i></div>
     </div>
-    <aside class="rail" id="rail" aria-label="今日要闻"></aside>
+    <aside class="rail" id="rail" aria-label="今日要闻与市场"></aside>
+  </section>
+
+  <section class="sec" id="sec-briefing" hidden>
+    <header class="sec-h"><h2 id="briefingTitle">收盘与今晚</h2></header>
+    <div class="bento brief-grid" id="briefing"></div>
   </section>
 
   <section class="sec" id="sec-threads" hidden>
-    <h2 class="sec-h">主线进展</h2>
-    <div class="threads" id="threads"></div>
+    <header class="sec-h"><h2>主线进展</h2></header>
+    <div class="bento threads" id="threads"></div>
   </section>
 
   <section class="sec" id="sec-baro" hidden>
-    <h2 class="sec-h">全球数据</h2>
-    <div class="baro" id="baro"></div>
+    <header class="sec-h"><h2>全球数据</h2></header>
+    <div class="bento baro" id="baro"></div>
   </section>
 
   <section class="sec" id="sec-all" hidden>
-    <h2 class="sec-h">全部要闻<span class="sec-n mono" id="catN"></span></h2>
+    <header class="sec-h"><h2>全部要闻</h2><span class="sec-n num" id="catN"></span></header>
     <div id="catalog"></div>
   </section>
 </main>
@@ -79,11 +105,21 @@
 <div class="scrim" id="scrim" hidden></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="详情" hidden>
   <div class="sheet-handle" aria-hidden="true"><i></i></div>
-  <button class="sheet-x" type="button" aria-label="关闭">×</button>
+  <button class="sheet-x ib" type="button" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
   <div class="sheet-body" id="sheetBody"></div>
 </div>
 
-<noscript><p class="noscript">请启用 JavaScript 以显示地图与要闻。</p></noscript>
+<dialog class="archive" id="archiveModal" aria-labelledby="archiveTitle">
+  <div class="ar-in">
+    <header class="ar-h">
+      <div><h2 id="archiveTitle">往期</h2><p class="ar-note">每天 07:30 早报、17:45 晚报，保留最近 30 天</p></div>
+      <button type="button" class="ib ar-x" id="archiveClose" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+    </header>
+    <div class="ar-list" id="archiveList"></div>
+  </div>
+</dialog>
+
+<noscript><p class="noscript">请启用 JavaScript 以显示地球与要闻。</p></noscript>
 <script src="vendor/d3.min.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>

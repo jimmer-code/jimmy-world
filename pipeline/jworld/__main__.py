@@ -6,6 +6,7 @@ import argparse
 import concurrent.futures as cf
 import sys
 import time
+import inspect
 from collections import Counter
 from pathlib import Path
 
@@ -34,7 +35,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     layer_data: dict | None = None
     with cf.ThreadPoolExecutor(max_workers=2) as pool:
         news_future = pool.submit(news.fetch_all)
-        layer_future = pool.submit(layers.fetch_layers)
+        fetch_kwargs = {}
+        try:
+            if "prev_data" in inspect.signature(layers.fetch_layers).parameters:
+                fetch_kwargs["prev_data"] = (prev or {}).get("data")
+        except (TypeError, ValueError):
+            pass
+        layer_future = pool.submit(layers.fetch_layers, **fetch_kwargs)
         news_result = news_future.result()
         layer_data = layer_future.result()
 
@@ -54,6 +61,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         layer_data["quakes"] = q_zh
     if layer_data.get("disasters") is not None:
         layer_data["disasters"] = d_zh
+    if layer_data.get("calendar") is not None:
+        layer_data["calendar"] = stories.translate_calendar(client, layer_data["calendar"])
 
     try:
         result = stories.build(client, geo, items, layer_data, prev, edition_id, generated)
@@ -70,6 +79,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         "feeds": news_result["feeds_ok"],
         "stories": len(result["stories"]),
         "links": len(result["links"]),
+        "clusters": result.get("clusters", 0),
+        "jev_calls": result.get("jev_calls", 0),
+        "deep_stories": result.get("deep_stories", 0),
     }
     doc = edition_mod.build_edition(
         edition=edition_id,
@@ -86,6 +98,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             "yields": layer_data.get("yields"),
             "fx": layer_data.get("fx"),
             "markets": layer_data.get("markets"),
+            "ashare": layer_data.get("ashare"),
+            "calendar": layer_data.get("calendar"),
         },
         data_notes=result["data_notes"],
         stats=stats,
@@ -119,9 +133,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     summary = (
         f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/"
-        f"{news_result['feeds_total']} 候选={result.get('candidates', 0)} "
-        f"事件={len(result['stories'])} 关联={len(result['links'])} "
-        f"主线={len(result['threads'])} 数据层={sum(1 for v in layer_data.values() if v is not None)}/5 "
+        f"{news_result['feeds_total']} 聚类={result.get('clusters', 0)} Jev={result.get('jev_calls', 0)} "
+        f"事件={len(result['stories'])}(深度{result.get('deep_stories', 0)}) 关联={len(result['links'])} "
+        f"主线={len(result['threads'])} 数据层={sum(1 for v in layer_data.values() if v is not None)}/{len(layer_data)} "
         f"总耗时={elapsed / 60:.1f}分钟 | {paths['latest']}"
     )
     log(summary)

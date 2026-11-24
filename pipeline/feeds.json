@@ -1,797 +1,325 @@
 {
- "note": "本项目自选的新闻源列表（名称+网址），按地区/主题均衡挑选。",
- "feeds": [
-  {
-   "name": "BBC World",
-   "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "Guardian World",
-   "url": "https://www.theguardian.com/world/rss",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "AP News",
-   "url": "https://news.google.com/rss/search?q=site%3Aapnews.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "Reuters World",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20world%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "CNN World",
-   "url": "https://www.cnn.com/sitemap/news.xml",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "Trump - Truth Social",
-   "url": "https://trumpstruth.org/feed",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "New York Times World",
-   "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "Washington Post World",
-   "url": "https://feeds.washingtonpost.com/rss/world",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "The Economist",
-   "url": "https://news.google.com/rss/search?q=site%3Aeconomist.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "The Independent",
-   "url": "https://www.independent.co.uk/news/world/rss",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "NPR World",
-   "url": "https://feeds.npr.org/1004/rss.xml",
-   "topic": "politics",
-   "region": "global"
-  },
-  {
-   "name": "Reuters US",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20US%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "NPR News",
-   "url": "https://feeds.npr.org/1001/rss.xml",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "PBS NewsHour",
-   "url": "https://www.pbs.org/newshour/feeds/rss/headlines",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "ABC News",
-   "url": "https://feeds.abcnews.com/abcnews/topstories",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "CBS News",
-   "url": "https://www.cbsnews.com/latest/rss/main",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "NBC News",
-   "url": "https://feeds.nbcnews.com/nbcnews/public/news",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "Wall Street Journal",
-   "url": "https://feeds.content.dowjones.io/public/rss/RSSUSnews",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "Politico",
-   "url": "https://rss.politico.com/politics-news.xml",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "The Hill",
-   "url": "https://thehill.com/news/feed",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "Axios",
-   "url": "https://api.axios.com/feed/",
-   "topic": "us",
-   "region": "americas"
-  },
-  {
-   "name": "France 24",
-   "url": "https://www.france24.com/en/rss",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "EuroNews",
-   "url": "https://www.euronews.com/rss?format=xml",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Le Monde",
-   "url": "https://www.lemonde.fr/en/rss/une.xml",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "DW News",
-   "url": "https://rss.dw.com/xml/rss-en-all",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Telegraph",
-   "url": "https://www.telegraph.co.uk/rss.xml",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Interfax EN",
-   "url": "https://news.google.com/rss/search?q=site%3Ainterfax.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Tagesschau",
-   "url": "https://www.tagesschau.de/xml/rss2/",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Handelsblatt",
-   "url": "https://www.handelsblatt.com/contentexport/feed/schlagzeilen",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Welt",
-   "url": "https://www.welt.de/feeds/latest.rss",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Interfax RU",
-   "url": "https://www.interfax.ru/rss.asp",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "ANSA",
-   "url": "https://www.ansa.it/sito/ansait_rss.xml",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "NOS Nieuws",
-   "url": "https://feeds.nos.nl/nosnieuwsalgemeen",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "SVT Nyheter",
-   "url": "https://www.svt.se/nyheter/rss.xml",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Yle News",
-   "url": "https://yle.fi/rss/news",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "NRK",
-   "url": "https://www.nrk.no/nyheter/siste.rss",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Aftenposten",
-   "url": "https://www.aftenposten.no/rss",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "DR Nyheder",
-   "url": "https://www.dr.dk/nyheder/service/feeds/allenyheder",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "Arctic Today",
-   "url": "https://news.google.com/rss/search?q=site%3Aarctictoday.com%20when%3A14d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "europe",
-   "region": "europe"
-  },
-  {
-   "name": "BBC Middle East",
-   "url": "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Al Jazeera",
-   "url": "https://www.aljazeera.com/xml/rss/all.xml",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Al Arabiya",
-   "url": "https://news.google.com/rss/search?q=site%3Aenglish.alarabiya.net%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Guardian ME",
-   "url": "https://www.theguardian.com/world/middleeast/rss",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "BBC Persian",
-   "url": "https://feeds.bbci.co.uk/persian/rss.xml",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Iran International",
-   "url": "https://news.google.com/rss/search?q=site%3Airanintl.com%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Haaretz",
-   "url": "https://news.google.com/rss/search?q=site%3Ahaaretz.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Jerusalem Post",
-   "url": "https://www.jpost.com/rss/rssfeedsheadlines.aspx",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Ynetnews",
-   "url": "https://www.ynetnews.com/Integration/StoryRss3089.xml",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Arab News",
-   "url": "https://news.google.com/rss/search?q=site%3Aarabnews.com%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "The National",
-   "url": "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Oman Observer",
-   "url": "https://www.omanobserver.om/rssFeed/1",
-   "topic": "middleeast",
-   "region": "mideast"
-  },
-  {
-   "name": "Hacker News",
-   "url": "https://hnrss.org/frontpage",
-   "topic": "tech",
-   "region": "global"
-  },
-  {
-   "name": "Ars Technica",
-   "url": "https://feeds.arstechnica.com/arstechnica/technology-lab",
-   "topic": "tech",
-   "region": "global"
-  },
-  {
-   "name": "The Verge",
-   "url": "https://www.theverge.com/rss/index.xml",
-   "topic": "tech",
-   "region": "global"
-  },
-  {
-   "name": "MIT Tech Review",
-   "url": "https://www.technologyreview.com/feed/",
-   "topic": "tech",
-   "region": "global"
-  },
-  {
-   "name": "Wired",
-   "url": "https://www.wired.com/feed/rss",
-   "topic": "tech",
-   "region": "global"
-  },
-  {
-   "name": "AI News",
-   "url": "https://news.google.com/rss/search?q=(OpenAI%20OR%20Anthropic%20OR%20Google%20AI%20OR%20%22large%20language%20model%22%20OR%20ChatGPT)%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "ai",
-   "region": "global"
-  },
-  {
-   "name": "VentureBeat AI",
-   "url": "https://venturebeat.com/category/ai/feed/",
-   "topic": "ai",
-   "region": "global"
-  },
-  {
-   "name": "The Verge AI",
-   "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
-   "topic": "ai",
-   "region": "global"
-  },
-  {
-   "name": "MIT Tech Review",
-   "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
-   "topic": "ai",
-   "region": "global"
-  },
-  {
-   "name": "ArXiv AI",
-   "url": "https://export.arxiv.org/rss/cs.AI",
-   "topic": "ai",
-   "region": "global"
-  },
-  {
-   "name": "CNBC",
-   "url": "https://www.cnbc.com/id/100003114/device/rss/rss.html",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "MarketWatch",
-   "url": "https://news.google.com/rss/search?q=site%3Amarketwatch.com%20markets%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "Yahoo Finance",
-   "url": "https://finance.yahoo.com/news/rssindex",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "Financial Times",
-   "url": "https://www.ft.com/rss/home",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "Reuters Business",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20business%20markets%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "Fox Business",
-   "url": "https://moxie.foxbusiness.com/google-publisher/latest.xml",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "Business Insider",
-   "url": "https://www.businessinsider.com/rss",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "GlobeNewswire",
-   "url": "https://www.globenewswire.com/RssFeed/subjectcode/22/feedTitle/GlobeNewswire",
-   "topic": "finance",
-   "region": "global"
-  },
-  {
-   "name": "Oil & Gas",
-   "url": "https://news.google.com/rss/search?q=(oil%20price%20OR%20OPEC%20OR%20%22natural%20gas%22%20OR%20pipeline%20OR%20LNG)%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "commodities",
-   "region": "global"
-  },
-  {
-   "name": "Gold & Metals",
-   "url": "https://news.google.com/rss/search?q=(%22gold%20price%22%20OR%20%22silver%20price%22%20OR%20%22precious%20metals%22%20OR%20%22copper%20price%22)%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "commodities",
-   "region": "global"
-  },
-  {
-   "name": "Agriculture",
-   "url": "https://news.google.com/rss/search?q=(wheat+OR+corn+OR+soybeans+OR+coffee+OR+sugar)+price+OR+commodity+when:3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "commodities",
-   "region": "global"
-  },
-  {
-   "name": "Reuters Energy",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20energy%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "energy",
-   "region": "global"
-  },
-  {
-   "name": "Nuclear Energy",
-   "url": "https://news.google.com/rss/search?q=(%22nuclear%20energy%22%20OR%20%22nuclear%20power%22%20OR%20%22nuclear%20reactor%22)%20when%3A3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "energy",
-   "region": "global"
-  },
-  {
-   "name": "Mining & Resources",
-   "url": "https://news.google.com/rss/search?q=(lithium+OR+\"rare+earth\"+OR+cobalt+OR+mining)+when:3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "energy",
-   "region": "global"
-  },
-  {
-   "name": "BBC Africa",
-   "url": "https://feeds.bbci.co.uk/news/world/africa/rss.xml",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Guardian Africa",
-   "url": "https://www.theguardian.com/world/africa/rss",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "France 24 Africa",
-   "url": "https://www.france24.com/en/africa/rss",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Africa News",
-   "url": "https://news.google.com/rss/search?q=(Africa%20OR%20Nigeria%20OR%20Kenya%20OR%20%22South%20Africa%22%20OR%20Ethiopia)%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Sahel Crisis",
-   "url": "https://news.google.com/rss/search?q=(Sahel%20OR%20Mali%20OR%20Niger%20OR%20%22Burkina%20Faso%22%20OR%20Wagner)%20when%3A3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "News24",
-   "url": "https://feeds.news24.com/articles/news24/TopStories/rss",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Africanews",
-   "url": "https://www.africanews.com/feed/",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Jeune Afrique",
-   "url": "https://www.jeuneafrique.com/feed/",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Premium Times",
-   "url": "https://www.premiumtimesng.com/feed",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Vanguard Nigeria",
-   "url": "https://www.vanguardngr.com/feed/",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Channels TV",
-   "url": "https://www.channelstv.com/feed/",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "Daily Trust",
-   "url": "https://dailytrust.com/feed/",
-   "topic": "africa",
-   "region": "africa"
-  },
-  {
-   "name": "BBC Latin America",
-   "url": "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "Guardian Americas",
-   "url": "https://www.theguardian.com/world/americas/rss",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "Guardian Caribbean",
-   "url": "https://www.theguardian.com/world/caribbean/rss",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "France 24 LatAm",
-   "url": "https://www.france24.com/en/americas/rss",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "Mexico News Daily",
-   "url": "https://mexiconewsdaily.com/feed/",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "Primicias",
-   "url": "https://www.primicias.ec/feed/",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "Infobae Americas",
-   "url": "https://www.infobae.com/arc/outboundfeeds/rss/",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "El Universo",
-   "url": "https://www.eluniverso.com/arc/outboundfeeds/rss/category/noticias/?outputType=xml",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "Clarín",
-   "url": "https://www.clarin.com/rss/lo-ultimo/",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "InSight Crime",
-   "url": "https://insightcrime.org/feed/",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "HaitiLibre English",
-   "url": "https://www.haitilibre.com/rss-flash-en.php",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "AyiboPost",
-   "url": "https://news.google.com/rss/search?q=site%3Aayibopost.com%20Haiti%20when%3A14d&hl=fr&gl=FR&ceid=FR:fr",
-   "topic": "latam",
-   "region": "americas"
-  },
-  {
-   "name": "BBC Asia",
-   "url": "https://feeds.bbci.co.uk/news/world/asia/rss.xml",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Guardian Pacific",
-   "url": "https://www.theguardian.com/world/pacific-islands/rss",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "France 24 Asia Pacific",
-   "url": "https://www.france24.com/en/asia-pacific/rss",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "The Diplomat",
-   "url": "https://thediplomat.com/feed/",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Reuters Asia",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20(China%20OR%20Japan%20OR%20Taiwan%20OR%20Korea)%20when%3A3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Reuters India",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20India%20when%3A3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Japan Today",
-   "url": "https://japantoday.com/feed/atom",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Nikkei Asia",
-   "url": "https://news.google.com/rss/search?q=site%3Aasia.nikkei.com%20when%3A3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "CNA",
-   "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "NDTV",
-   "url": "https://feeds.feedburner.com/ndtvnews-top-stories",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "South China Morning Post",
-   "url": "https://news.google.com/rss/search?q=site%3Ascmp.com%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "The Hindu",
-   "url": "https://www.thehindu.com/feeder/default.rss",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Asia News",
-   "url": "https://news.google.com/rss/search?q=site%3Aasianews.it%20when%3A3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Xinhua",
-   "url": "https://news.google.com/rss/search?q=site%3Axinhuanet.com%20OR%20Xinhua%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Asahi Shimbun",
-   "url": "https://www.asahi.com/rss/asahi/newsheadlines.rdf",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "MOFCOM (China)",
-   "url": "https://news.google.com/rss/search?q=site%3Amofcom.gov.cn%20when%3A7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Bangkok Post",
-   "url": "https://news.google.com/rss/search?q=site%3Abangkokpost.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "VnExpress",
-   "url": "https://vnexpress.net/rss/tin-moi-nhat.rss",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Yonhap News",
-   "url": "https://www.yonhapnewstv.co.kr/browse/feed/",
-   "topic": "asia",
-   "region": "asia"
-  },
-  {
-   "name": "Foreign Policy",
-   "url": "https://foreignpolicy.com/feed/",
-   "topic": "thinktanks",
-   "region": "global"
-  },
-  {
-   "name": "Atlantic Council",
-   "url": "https://www.atlanticcouncil.org/feed/",
-   "topic": "thinktanks",
-   "region": "global"
-  },
-  {
-   "name": "Foreign Affairs",
-   "url": "https://www.foreignaffairs.com/rss.xml",
-   "topic": "thinktanks",
-   "region": "global"
-  },
-  {
-   "name": "War on the Rocks",
-   "url": "https://warontherocks.com/feed/",
-   "topic": "thinktanks",
-   "region": "global"
-  },
-  {
-   "name": "CSIS",
-   "url": "https://www.csis.org/rss.xml",
-   "topic": "thinktanks",
-   "region": "global"
-  },
-  {
-   "name": "CrisisWatch",
-   "url": "https://www.crisisgroup.org/rss",
-   "topic": "crisis",
-   "region": "global"
-  },
-  {
-   "name": "IAEA",
-   "url": "https://www.iaea.org/feeds/topnews",
-   "topic": "crisis",
-   "region": "global"
-  },
-  {
-   "name": "WHO",
-   "url": "https://www.who.int/rss-feeds/news-english.xml",
-   "topic": "crisis",
-   "region": "global"
-  },
-  {
-   "name": "UNHCR",
-   "url": "https://news.google.com/rss/search?q=site:unhcr.org+OR+UNHCR+refugees+when:3d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "crisis",
-   "region": "global"
-  },
-  {
-   "name": "Reuters Science",
-   "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20science%20when%3A2d&hl=en-US&gl=US&ceid=US:en",
-   "topic": "science",
-   "region": "global"
-  },
-  {
-   "name": "Nature News",
-   "url": "https://www.nature.com/nature.rss",
-   "topic": "science",
-   "region": "global"
-  },
-  {
-   "name": "BBC Science",
-   "url": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
-   "topic": "science",
-   "region": "global"
-  },
-  {
-   "name": "Guardian Science",
-   "url": "https://www.theguardian.com/science/rss",
-   "topic": "science",
-   "region": "global"
-  },
-  {
-   "name": "ScienceDaily",
-   "url": "https://www.sciencedaily.com/rss/all.xml",
-   "topic": "science",
-   "region": "global"
-  }
- ]
+  "note": "本项目自选的新闻源列表（名称+网址），按地区/主题均衡挑选。",
+  "feeds": [
+    {
+      "name": "BBC World",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
+      "name": "Guardian World",
+      "url": "https://www.theguardian.com/world/rss",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
+      "name": "NPR World",
+      "url": "https://feeds.npr.org/1004/rss.xml",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "PBS NewsHour",
+      "url": "https://www.pbs.org/newshour/feeds/rss/headlines",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "France 24",
+      "url": "https://www.france24.com/en/rss",
+      "topic": "politics",
+      "region": "europe"
+    },
+    {
+      "name": "Euronews",
+      "url": "https://www.euronews.com/rss?format=xml",
+      "topic": "politics",
+      "region": "europe"
+    },
+    {
+      "name": "DW News",
+      "url": "https://rss.dw.com/xml/rss-en-all",
+      "topic": "politics",
+      "region": "europe"
+    },
+    {
+      "name": "ANSA",
+      "url": "https://www.ansa.it/sito/ansait_rss.xml",
+      "topic": "politics",
+      "region": "europe"
+    },
+    {
+      "name": "Tagesschau",
+      "url": "https://www.tagesschau.de/xml/rss2/",
+      "topic": "politics",
+      "region": "europe"
+    },
+    {
+      "name": "Al Jazeera",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "topic": "conflict",
+      "region": "mideast"
+    },
+    {
+      "name": "Jerusalem Post",
+      "url": "https://www.jpost.com/rss/rssfeedsheadlines.aspx",
+      "topic": "politics",
+      "region": "mideast"
+    },
+    {
+      "name": "The National",
+      "url": "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml",
+      "topic": "politics",
+      "region": "mideast"
+    },
+    {
+      "name": "BBC Africa",
+      "url": "https://feeds.bbci.co.uk/news/world/africa/rss.xml",
+      "topic": "politics",
+      "region": "africa"
+    },
+    {
+      "name": "Africanews",
+      "url": "https://www.africanews.com/feed/",
+      "topic": "politics",
+      "region": "africa"
+    },
+    {
+      "name": "Premium Times",
+      "url": "https://www.premiumtimesng.com/feed",
+      "topic": "politics",
+      "region": "africa"
+    },
+    {
+      "name": "Guardian Americas",
+      "url": "https://www.theguardian.com/world/americas/rss",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "France 24 Americas",
+      "url": "https://www.france24.com/en/americas/rss",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "Infobae",
+      "url": "https://www.infobae.com/arc/outboundfeeds/rss/",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "The Guardian Asia",
+      "url": "https://www.theguardian.com/world/asia/rss",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "CNA",
+      "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Nikkei Asia",
+      "url": "https://asia.nikkei.com/rss/feed/nar",
+      "topic": "economy",
+      "region": "asia"
+    },
+    {
+      "name": "The Hindu",
+      "url": "https://www.thehindu.com/feeder/default.rss",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Yonhap",
+      "url": "https://www.yonhapnewstv.co.kr/browse/feed/",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "VnExpress",
+      "url": "https://vnexpress.net/rss/tin-moi-nhat.rss",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "The Diplomat",
+      "url": "https://thediplomat.com/feed/",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Guardian Pacific",
+      "url": "https://www.theguardian.com/world/pacific-islands/rss",
+      "topic": "politics",
+      "region": "oceania"
+    },
+    {
+      "name": "ABC Australia",
+      "url": "https://www.abc.net.au/news/feed/51120/rss.xml",
+      "topic": "politics",
+      "region": "oceania"
+    },
+    {
+      "name": "RNZ",
+      "url": "https://www.rnz.co.nz/rss/national.xml",
+      "topic": "politics",
+      "region": "oceania"
+    },
+    {
+      "name": "GitHub Blog",
+      "url": "https://github.blog/feed/",
+      "topic": "tech",
+      "region": "global"
+    },
+    {
+      "name": "Ars Technica",
+      "url": "https://feeds.arstechnica.com/arstechnica/technology-lab",
+      "topic": "tech",
+      "region": "global"
+    },
+    {
+      "name": "The Verge",
+      "url": "https://www.theverge.com/rss/index.xml",
+      "topic": "tech",
+      "region": "global"
+    },
+    {
+      "name": "MIT Technology Review",
+      "url": "https://www.technologyreview.com/feed/",
+      "topic": "tech",
+      "region": "global"
+    },
+    {
+      "name": "Nature News",
+      "url": "https://www.nature.com/nature.rss",
+      "topic": "science",
+      "region": "global"
+    },
+    {
+      "name": "CNBC",
+      "url": "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+      "topic": "economy",
+      "region": "americas"
+    },
+    {
+      "name": "Financial Times",
+      "url": "https://www.ft.com/rss/home",
+      "topic": "economy",
+      "region": "europe"
+    },
+    {
+      "name": "Reuters Business",
+      "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20business%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "topic": "economy",
+      "region": "global"
+    },
+    {
+      "name": "USGS Earthquakes",
+      "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.atom",
+      "topic": "disaster",
+      "region": "global"
+    },
+    {
+      "name": "ScienceDaily",
+      "url": "https://www.sciencedaily.com/rss/all.xml",
+      "topic": "science",
+      "region": "global"
+    },
+    {
+      "name": "Guardian Science",
+      "url": "https://www.theguardian.com/science/rss",
+      "topic": "science",
+      "region": "global"
+    },
+    {
+      "name": "NYT Business",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+      "topic": "economy",
+      "region": "global"
+    },
+    {
+      "name": "BBC Technology",
+      "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+      "topic": "tech",
+      "region": "global"
+    },
+    {
+      "name": "华尔街见闻·A股快讯",
+      "url": "https://api-one-wscn.awtmt.com/apiv1/content/lives?channel=a-stock-channel&limit=30",
+      "topic": "ashare",
+      "region": "asia",
+      "zh": true
+    },
+    {
+      "name": "华尔街见闻·全球快讯",
+      "url": "https://api-one-wscn.awtmt.com/apiv1/content/lives?channel=global-channel&limit=25",
+      "topic": "finance",
+      "region": "global",
+      "zh": true
+    },
+    {
+      "name": "NYT World",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+      "topic": "politics",
+      "region": "europe"
+    },
+    {
+      "name": "Politico",
+      "url": "https://rss.politico.com/politics-news.xml",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "Axios",
+      "url": "https://api.axios.com/feed/",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "CBS News",
+      "url": "https://www.cbsnews.com/latest/rss/main",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "Guardian Africa",
+      "url": "https://www.theguardian.com/world/africa/rss",
+      "topic": "politics",
+      "region": "africa"
+    },
+    {
+      "name": "France 24 Africa",
+      "url": "https://www.france24.com/en/africa/rss",
+      "topic": "politics",
+      "region": "africa"
+    },
+    {
+      "name": "Guardian Caribbean",
+      "url": "https://www.theguardian.com/world/caribbean/rss",
+      "topic": "politics",
+      "region": "americas"
+    },
+    {
+      "name": "France 24 Asia Pacific",
+      "url": "https://www.france24.com/en/asia-pacific/rss",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Foreign Policy",
+      "url": "https://foreignpolicy.com/feed/",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
+      "name": "Crisis Group",
+      "url": "https://www.crisisgroup.org/rss",
+      "topic": "conflict",
+      "region": "global"
+    }
+  ]
 }
