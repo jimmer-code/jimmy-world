@@ -481,12 +481,31 @@ def _sina_fields(raw: bytes | str) -> dict[str, list[str]]:
     return out
 
 
-def _market_get(url: str, headers: dict) -> bytes:
+def _market_get_once(url: str, headers: dict) -> bytes:
     try:
         return get(url, headers=headers)
     except TypeError:
         # 兼容旧测试或调用方注入的 get(url) 函数
         return get(url)
+
+
+# 东财 push2 主域名对海外机器常回 502，编号镜像可用（2026-11-25 在 instabox 实测）
+_PUSH2_MIRRORS = ("82.push2.eastmoney.com", "33.push2.eastmoney.com", "1.push2.eastmoney.com")
+
+
+def _market_get(url: str, headers: dict) -> bytes:
+    try:
+        return _market_get_once(url, headers)
+    except Exception:
+        if "//push2.eastmoney.com/" not in url:
+            raise
+        last = None
+        for host in _PUSH2_MIRRORS:
+            try:
+                return _market_get_once(url.replace("//push2.eastmoney.com/", f"//{host}/"), headers)
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+        raise last
 
 
 def _eastmoney_rows(raw: bytes | str) -> list[dict]:
