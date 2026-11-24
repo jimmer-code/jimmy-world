@@ -543,6 +543,10 @@ def fact_view(data: dict | None) -> dict:
         add_line(row)
     for row in facts.get("commodity_facts") or []:
         add_line(row)
+    for row in facts.get("macro_releases") or []:
+        add_line(row)
+    for row in facts.get("index_facts") or []:
+        add_line(row)
 
     # 量能：derived → ashare.turnover_delta_bn 推导 → ashare 缺层时 None（跳过检查）
     vol = facts.get("ashare_volume_trend")
@@ -753,6 +757,34 @@ def _text_targets(doc: dict):
             yield link, "reason"
 
 
+# 指数点位误加百分号（「美元指数跌0.49%至103.82%」）：指数名后同一句里（可跨逗号）「至 / 报 / 收于…」紧跟的数字是点位，
+# 点位 ≥ 50 才认定（涨跌幅、国债收益率都远小于 50，不会误伤），确定性去掉多余的 %
+_INDEX_NAMES = (r"美元指数|上证指数|上证综指|沪指|深证成指|深成指|创业板指|科创50|沪深300|标普500|标普|"
+                r"纳斯达克(?:综合指数|100指数|100)?|纳指|道琼斯(?:工业)?(?:指数)?|道指|恒生指数|恒指|恒生科技指数|"
+                r"日经225|日经指数|日经|韩国综合指数|KOSPI|德国DAX|DAX|富时100|法国CAC40|CAC40|欧洲斯托克50")
+_INDEX_PCT = re.compile(
+    rf"((?:{_INDEX_NAMES})[^。；;！？!?\n]{{0,24}}?(?:至|报|收于|收报|收在|升至|涨至|跌至|回落至|站上|跌破|失守|逼近)\s*)"
+    r"(\d{1,6}(?:,\d{3})*(?:\.\d+)?)\s*[%％]")
+
+
+def fix_index_percent(text: str) -> tuple[str, int]:
+    """返回 (清洗后的文字, 修掉几处)。"""
+    count = 0
+
+    def repl(m: re.Match) -> str:
+        nonlocal count
+        try:
+            value = float(m.group(2).replace(",", ""))
+        except ValueError:
+            return m.group(0)
+        if value < 50:
+            return m.group(0)
+        count += 1
+        return m.group(1) + m.group(2)
+
+    return _INDEX_PCT.sub(repl, text), count
+
+
 # 有硬性字数上限的字段：闸门改写不得超过（标题与契约检查一致，>24 字即违规）
 _FIELD_MAX = {"title": 24}
 
@@ -799,6 +831,11 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         text = obj.get(field)
         if not isinstance(text, str) or not text.strip():
             continue
+        text, n_pct = fix_index_percent(text)
+        if n_pct:
+            obj[field] = text
+            report["found"] += n_pct
+            report["fixed"] += n_pct
         problems = find_violations(text, facts)
         if not problems:
             continue

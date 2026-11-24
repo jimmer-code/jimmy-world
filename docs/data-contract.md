@@ -98,15 +98,18 @@ site/data/
                      // 每个标的都带 trade_date（YYYY-MM-DD，该行情所属的当地交易日），拿不到为 null
                      // 天然气固定 id "natgas"，name 必须是「美国天然气 (Henry Hub)」，unit「美元/百万英热」；不得称作欧洲天然气
                      "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶","trade_date":"2026-11-24"}],
-                     "indices":[{"id":"spx","name":"标普500","price":7237.17,"change_pct":4.73,"region":"americas","iso":"USA","trade_date":"2026-11-23"}],
+                     // 股指（indices / world / world[].extra）另带 session："intraday"（当地常规交易时段内、行情是当地今天的）或 "close"。
+                     // 由 layers._exchange_session 按交易所当地时区与开收盘时间确定性判定（不建节假日表：trade_date 早于当地今天即 close）；
+                     // trade_date 缺失时补成当地最近一个已开盘的交易日，股指的 trade_date 不再为 null
+                     "indices":[{"id":"ndx","name":"纳斯达克","price":23603.2,"change_pct":-2.02,"region":"americas","iso":"USA","trade_date":"2026-11-24","session":"intraday"}],
                      "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}],
                      "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08},   // price 统一 2 位小数
                      // 地图「股市」专题：每个国家一只代表股指，按 ISO3 给国家上色；time 是 ISO 时间或 YYYY-MM-DD，可为 null
-                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time}]
+                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time,trade_date,session}]
                      // indices 与 world 来自同一次抓取：同一指数在两处 price / change_pct 完全一致（不再出现 DAX 两个数）
                      // world 必含（抓得到时）：USA CHN HKG TWN JPN KOR IND DEU GBR FRA AUS BRA CAN SGP；label 是地图上的短国名（「美」「中」「港」「台」…）
                      // TWN 与欧洲、巴西等指数目前只有东方财富一个可用源（新浪 b_* 已陈旧，超 4 天的报价一律丢弃）；东财不可达时这些国家缺席，不用旧数据凑
-                     "world":[{"iso":"KOR","label":"韩","name":"韩国KOSPI","price":5006.03,"change_pct":6.32,"time":"2026-11-24T06:30:00Z","trade_date":"2026-11-24",
+                     "world":[{"iso":"KOR","label":"韩","name":"韩国KOSPI","price":5006.03,"change_pct":6.32,"time":"2026-11-24T06:30:00Z","trade_date":"2026-11-24","session":"close",
                                "extra":[{"name":"韩国KOSDAQ","price":890.1,"change_pct":1.2,"time":"2026-11-24T06:30:00Z"}]}] },
 
     "ashare": {                                   // 可选：A 股盘面复盘（抓不到为 null）
@@ -141,27 +144,44 @@ site/data/
       ]
     },
 
-    "calendar": {                                 // 可选：今晚美股 / 未来 24-48h 关注日程（抓不到为 null）
+    "calendar": {                                 // 可选：今晚美股 / 前 12h 到后 36h 的关注日程（抓不到为 null）。慢轨：随版次写死；最新版次在网页上叠加快轨 calendar-live.json（见下文「日程快轨」）
       "asof": "2026-11-24T09:45:00Z",
       "window_label": "今晚美股与未来 24 小时",
-      "economic": [                               // 重点宏观数据（按北京时间排）
-        { "time_bj": "2026-11-24 21:30", "country": "US", "country_zh": "美国", "title": "美国初请失业金人数", "title_en": "Unemployment Claims", "impact": "high", "forecast": "220K", "previous": "217K" }
+      "economic": [                               // 重点宏观数据，窗口 [asof-12h, asof+36h]，按 release_at 排
+        // 主源华尔街见闻 macrodatas（中文标题，title_en 为 null）；失败或为空时回退 ForexFactory（英文 title_en，stories.translate_calendar 补中文 title）
+        // status 三态：upcoming（未到 release_at）/ pending（已到时刻、还没有 actual）/ released（actual 已出）
+        // surprise：只按数值比大小，不代表利好利空——beat = actual 高于 forecast，miss = 低于，inline = 按 forecast 的小数位四舍五入后相等；缺 forecast 或 actual 为 null
+        { "id": "wscn-15840", "release_at": "2026-11-24T15:00:00Z", "time_bj": "2026-11-24 23:00",
+          "country": "US", "country_zh": "美国", "title": "11月谘商会消费者信心指数", "title_en": null,
+          "impact": "medium", "forecast": "92.1", "previous": "91.7", "actual": "103.3", "revised": null,
+          "status": "released", "surprise": "beat", "surprise_zh": "高于预期", "source": "wscn" }
       ],
-      "fed_speakers": [                           // 美联储官员讲话 / FOMC 日程
+      "fed_speakers": [                           // 美联储官员讲话 / FOMC 日程（只走慢轨，快轨不覆盖）
         // speaker / topic / title 为简体中文；英文原文保留在 speaker_en / topic_en / title_en
         { "time_bj": "2026-11-25 02:00", "speaker": "沃勒（美联储理事）", "speaker_en": "Governor Christopher J. Waller", "topic": "美国经济前景", "topic_en": "Economic Outlook", "title_en": "Speech by Governor Waller", "url": "https://…" }
       ],
-      "earnings": [                               // 重点美股财报（市值过滤或核心关注名单），按 time_bj 排序
+      "earnings": [                               // 重点美股财报（市值 ≥ 200 亿美元或核心关注名单），按 release_at 排序
         // name 一律简体中文（内置映射表 + LLM 补译，补译失败时退回 symbol，绝不输出英文全称）；name_en 保留原名
         // time_bj：北京时间近似发布时刻（盘前 bmo = 美东 08:00、盘后 amc = 美东 16:05，按当日夏令时换算）；date 是美东日期，仅留作兼容
-        // 已过 time_bj 的盘前财报剔除；session 为 待定 且无 eps_forecast 的剔除
-        { "date": "2026-11-24", "time_bj": "2026-11-24 21:00", "session": "bmo", "session_zh": "盘前", "symbol": "BABA", "name": "阿里巴巴", "name_en": "Alibaba Group Holding Ltd", "market_cap_b": 215.4, "eps_forecast": "2.12" }
+        // 时段待定：time_bj 为 null，release_at 内部按美东 16:05 估算（只用于状态与调度）；session 待定且无 eps_forecast 的剔除
+        // 已过 release_at 的财报保留，进入 pending / released；status 同上
+        // eps_actual / surprise_pct 来自 Nasdaq earnings-surprise（主）/ quote eps（备），必须 fiscal_quarter 一致且公布日在财报日 ±3 天内，否则视为没出
+        // 注意：Nasdaq 的实际 EPS 常滞后 1 天左右，所以 pending 可能维持到次日；不编数
+        { "id": "earn-DELL-2026-11-24", "date": "2026-11-24", "release_at": "2026-11-24T21:05:00Z", "time_bj": "2026-11-25 05:05",
+          "session": "amc", "session_zh": "盘后", "symbol": "DELL", "name": "戴尔", "name_en": "Dell Technologies Inc.",
+          "market_cap_b": 176.77, "fiscal_quarter": "Oct/2026", "eps_forecast": "$6.55",
+          "eps_actual": null, "surprise_pct": null, "status": "upcoming", "surprise": null, "surprise_zh": null }
       ]
     },
 
     // 新：确定性事实层。全部由 layers.compute_derived_facts(data) 用纯 Python 从上面的数据算出，LLM 只能引用、不许自己推。
     // 每项都有 text：可以直接写进正文的中文陈述；数据缺失时 state="unknown"，text 写明「缺失：禁止判断…」，web 不展示 derived_facts
     "derived_facts": {
+      "macro_releases": [                        // 前 12h 内已公布（status=released）的高影响宏观数据，最多 6 条；没有就是空数组
+        { "id": "wscn-15901", "release_at": "2026-11-25T13:30:00Z", "country_zh": "美国", "title": "10月核心PCE物价指数环比",
+          "actual": "0.4%", "forecast": "0.3%", "previous": "0.3%", "surprise": "beat",
+          "text": "美国10月核心PCE物价指数环比公布 0.4%，高于预期 0.3%（前值 0.3%）" }
+      ],
       "ashare_volume_trend": { "state": "up", "turnover_bn": 16550.9, "prev_turnover_bn": 15527.0, "delta_bn": 1023.9,
                                "text": "两市成交 1.66 万亿元，较上一交易日放量 1024 亿元" },          // state: up|down|flat(|Δ|<1%)|unknown
       "ashare_national_team": { "state": "off", "date": "2026-11-24", "p": 0.109, "title": "没看到",
@@ -174,7 +194,9 @@ site/data/
                           // shape：near_inverted 优先；否则 far_inverted；都没有为 normal；数据不足为 unknown
       "fx_facts": [ { "pair": "EUR/USD", "rate": 1.0959, "change_pct": 0.53, "text": "欧元兑美元上涨 0.53% 至 1.0959" } ],   // 与 fx.pairs 一一对应
       "commodity_facts": [ { "id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.603, "change_pct": 2.27,
-                             "text": "美国 Henry Hub 天然气上涨 2.27% 至 3.603 美元/百万英热" } ]       // markets.commodities 每项一条
+                             "text": "美国 Henry Hub 天然气上涨 2.27% 至 3.603 美元/百万英热" } ],      // markets.commodities 每项一条
+      "index_facts": [ { "id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "trade_date": "2026-11-24", "session": "intraday",
+                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（当地 11月24日盘中）" } ]      // markets.indices 每项一条；写稿引用涨跌必须照带括号里的交易日与口径
     }
   },
   "data_notes": {
@@ -198,7 +220,7 @@ site/data/
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
-- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增，向后兼容：旧版次没有时前端按下文兜底。
+- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session`、`derived_facts.index_facts` 是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
 
 ## severity（语义化紧急程度）
 
@@ -211,6 +233,28 @@ site/data/
 | `normal` | 其余 | 不显示 |
 
 旧版次没有 `severity`：前端一律按 `imp ≥ 7 → major`，否则 `normal`，**不推断 `urgent`**。
+
+## 日程快轨 `data/calendar-live.json`
+
+慢轨是版次里的 `data.calendar`，每天两版、写死不变。快轨是 tencent 上常驻的采集器（`deploy/calendar-live/`，`jworld/calendar_live.py`，只用标准库）独立刷新的侧挂文件，只管「这条数据出没出、出了多少」：
+
+```jsonc
+{
+  "schema": 1,
+  "asof": "2026-11-25T13:31:12Z",              // 本次抓取时刻
+  "mode": "burst",                              // idle | burst：当前调度档位
+  "next_release_at": "2026-11-25T15:00:00Z",    // 下一条未公布条目的时刻；没有为 null
+  "window": { "from": "2026-11-25T01:31:12Z", "to": "2026-11-27T01:31:12Z" },
+  "sources": { "economic": "wscn", "earnings": "nasdaq" },   // economic 回退时为 "ff"；抓失败为 null
+  "economic": [ /* 同 data.calendar.economic 的条目结构 */ ],
+  "earnings": [ /* 同 data.calendar.earnings 的条目结构；name 为内置映射或 symbol，不调 LLM */ ]
+}
+```
+
+- **不含 `fed_speakers`**：讲话日程和中文译名只走慢轨。
+- **写入**：先写同目录临时文件再 `os.replace`，读者永远看不到半截 JSON。Caddy 对它 `Cache-Control: no-cache`；`publish.sh` 和 `run-remote.sh` 都不覆盖它。
+- **调度**：没有临近条目时 30 分钟一抓（若下一条更近，就睡到它的 `release_at` + 5 秒）。有条目处在发布窗口内（宏观 `[t, t+15min]`、财报 `[t, t+45min]`）且还没 released 时进入 burst，每 45 秒一抓，直到窗口里全部 released 或窗口过去。
+- **合并规则（前端）**：只在看最新版次时叠加；往期版次严格不读快轨。按 `id` 合并：快轨提供 `status` / `actual` / `revised` / `forecast` / `previous` / `surprise*` / `eps_actual` / `surprise_pct`，标题与公司名优先保留版次里的中文；快轨里有而版次里没有的条目（版次之后才进窗口的）追加显示。快轨 `asof` 超过 2 小时视为失效，不叠加。
 
 ## 时间线
 
@@ -234,6 +278,8 @@ site/data/
 6. 穿帮词正则：`材料未提供|行情快照|暂无可用|不在当日.*范围内|根据(提供的)?材料`；正文里非专有名词的残留英文单词（如 `plurilateral`）。
 7. `tier == "deep"` 但 `market_reaction` 与 `watch_next` 都为空 → 降为 `brief`。
 8. 「油价 / 原油 / 布油 / 布伦特 / WTI」在同一分句里的涨跌断言，方向与 `commodity_facts` 中布伦特（缺则 WTI）的 `change_pct` 一致；涨跌幅不足 0.3% 不判方向；明确指向过去（上周 / 昨日 / 此前）、假设预测（若 / 或将 / 预计）、否定句不算当期断言。
+
+`fact_view` 给提示词的事实行（`lines`）同时带上 `derived_facts.macro_releases[].text`，LLM 写到刚公布的宏观数据时只能引用这些数值。
 
 ## 上游接口（只读）
 

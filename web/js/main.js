@@ -7,7 +7,8 @@ import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { renderDetail, renderList } from "./detail.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, renderBriefing, marketTab, FX_KEY } from "./barometer.js";
+import { renderPulse, renderBarometer, renderBriefing, calendarCard, marketTab, FX_KEY } from "./barometer.js";
+import { LIVE_URL, TICK_MS, REFRESH_MS, mergeCalendar, pollPlan } from "./livecal.js";
 
 const $ = (id) => document.getElementById(id);
 const railEl = $("rail");
@@ -397,11 +398,22 @@ function setRegion(id, { fly = true, source = "button" } = {}) {
   const changed = id !== state.region;
   state.region = id;
   if (state.mode !== "news" && id !== "global") setMode("news");
-  if (fly) map.setRegion(id);
+  map.setRegion(id, { fly }); // fly:false 也同步地图的地区状态，避免主线等处改了 main 而地图没跟上
   panels.setRegion(id);
   renderRegions();
   renderRail(); // 右栏榜单只列本地区（tabs 视图出现筛选条）
   if (changed) document.dispatchEvent(new CustomEvent("jw:regionchange", { bubbles: true, detail: { region: id, source } }));
+}
+// 「全球」按钮、右栏「回到全球」、右下角靶心统一走这里：清选中 / 国家 / 主线，右栏退回全球榜单，地图强制飞回全球默认视角
+function resetGlobal() {
+  if (state.reader.open) closeReader({ silent: true });
+  clearSelection();
+  if (state.thread) setThread(null, { keepView: true });
+  map.setCountry(null, { fly: false });
+  if (state.view.kind !== "tabs") { state.view = { kind: "tabs" }; state.stack = []; }
+  sheetClose({ silent: true });
+  setRegion("global", { fly: false });
+  map.home();
 }
 document.addEventListener("jw:regionchange", (e) => {
   const { region, source } = e.detail || {};
@@ -454,9 +466,9 @@ document.addEventListener("click", (e) => {
   if (vw) { map.setView(vw.dataset.view); renderView(); return; }
   if (t.closest("#autoBtn")) { map.setAuto(!map.autoOn()); renderView(); return; }
   const rg = t.closest("[data-region]");
-  if (rg) { setRegion(rg.dataset.region); return; }
+  if (rg) { if (rg.dataset.region === "global") resetGlobal(); else setRegion(rg.dataset.region); return; }
   const zm = t.closest("[data-zoom]");
-  if (zm) { const z = zm.dataset.zoom; if (z === "reset") { setRegion("global", { fly: false }); map.home(); } else map.zoomBy(z === "in" ? 1.6 : 1 / 1.6); return; }
+  if (zm) { const z = zm.dataset.zoom; if (z === "reset") resetGlobal(); else map.zoomBy(z === "in" ? 1.6 : 1 / 1.6); return; }
   const jump = t.closest("[data-jump]");
   if (jump) { sheetClose({ silent: true }); smoothTo($(jump.dataset.jump)); return; }
   const cp = t.closest("[data-cp]");
@@ -630,12 +642,14 @@ function renderAll() {
   setMode("news");
   renderView();
 
-  // 市场焦点：首屏正下方的双栏大卡（早报晚报都放这里，标题随早晚报变化）
-  const briefing = renderBriefing(ed);
+  // 市场焦点：首屏正下方的双栏大卡（早报晚报都放这里，标题随早晚报变化）；日程在最新版次叠加快轨
+  const opt = liveOpt();
+  const calView = liveEd();
+  const briefing = renderBriefing(calView, opt);
   $("briefing").innerHTML = briefing;
   $("sec-briefing").hidden = !briefing;
   $("briefingTitle").textContent = kind === "pm" ? "收盘与今晚" : "今日市场";
-  state.marketHtml = marketTab(ed, { hasBriefing: !!briefing });
+  state.marketHtml = marketTab(calView, { hasBriefing: !!briefing, live: opt });
 
   panels.setContext(state.ctx);
   renderRail();
@@ -647,6 +661,62 @@ function renderAll() {
   requestAnimationFrame(pulseOverflow);
   $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
 }
+
+/* ---------- 日程快轨（data/calendar-live.json，只叠加到最新版次） ---------- */
+const live = { doc: null, timer: 0, lastFetch: 0, busy: false };
+const isLatest = () => !!state.ed && !state.keepE;
+const liveOpt = () => ({ latest: isLatest(), nowMs: Date.now() });
+// 往期版次 mergeCalendar 原样返回，严格不读快轨
+function liveEd() {
+  const ed = state.ed;
+  const cal = ed?.data?.calendar;
+  const merged = mergeCalendar(cal, live.doc, liveOpt());
+  return merged === cal ? ed : { ...ed, data: { ...ed.data, calendar: merged } };
+}
+// 局部重渲染：只换日程卡和右栏「市场」页，不动地球和其它卡
+function renderCalendar() {
+  if (!state.ed) return;
+  const ed = liveEd();
+  const opt = liveOpt();
+  const card = $("baro-calendar");
+  const html = calendarCard(ed, opt);
+  if (card && html) card.outerHTML = html;
+  const market = marketTab(ed, { hasBriefing: !$("sec-briefing").hidden, live: opt });
+  if (market !== state.marketHtml) {
+    state.marketHtml = market;
+    if (state.view.kind === "tabs" && state.tab === "market") renderRail();
+  }
+}
+async function fetchLive() {
+  if (live.busy || !isLatest()) return;
+  live.busy = true;
+  const edId = state.ed.id;
+  try {
+    const doc = await getJSON(LIVE_URL);
+    if (state.ed?.id === edId && isLatest()) live.doc = doc;
+  } catch { /* 快轨缺失或失败：静默退回版次数据 */ }
+  live.lastFetch = Date.now();
+  live.busy = false;
+  if (isLatest()) renderCalendar();
+}
+// 60 秒一拍：有待公布或 5 分钟内到点的条目就拉快轨；1 小时内有条目就本地刷新倒计时；否则 10 分钟兜底拉一次
+function liveTick() {
+  if (!isLatest() || document.hidden) return;
+  const plan = pollPlan(liveEd().data?.calendar, liveOpt());
+  if (plan.fetch || Date.now() - live.lastFetch >= REFRESH_MS) fetchLive();
+  else if (plan.tick) renderCalendar();
+}
+function liveSync() {
+  clearInterval(live.timer);
+  live.timer = 0;
+  if (!isLatest()) { live.doc = null; return; }
+  if (!state.ed?.data?.calendar) return;
+  live.timer = setInterval(liveTick, TICK_MS);
+  if (!document.hidden) fetchLive();
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && live.timer) fetchLive(); // 切回页面立即拉一次
+});
 
 /* ---------- 版次翻页与往期 ---------- */
 const WEEK = "日一二三四五六";
@@ -724,7 +794,9 @@ function applyEdition(ed, { keepE = false } = {}) {
   state.keepE = keepE;
   sheetClose({ silent: true });
   closeReader({ silent: true });
+  if (keepE) live.doc = null; // 往期版次：丢掉快轨，严格隔离
   renderAll();
+  liveSync();
 }
 
 function fail(err) {

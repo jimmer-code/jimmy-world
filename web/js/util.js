@@ -219,11 +219,12 @@ export const editionKind = (ed) => (ed?.edition_type === "am" || ed?.edition_typ
   : editionSlot(ed?.id)?.kind ?? (/-pm$/.test(String(ed?.id ?? "")) ? "pm" : "am"));
 export const KIND_ZH = { am: "早报", pm: "晚报" };
 
-// 版次标题：常规「11月24日 15:00 收盘」、紧凑「11/24 收盘」；旧版「11月24日 早报 / 晚报」
-export function editionLabel(id, { compact = false } = {}) {
+// 版次标题：常规「11月24日 15:00 收盘」、紧凑「11/24 收盘」、clock「11/24 15:00」；旧版「11月24日 早报 / 晚报」
+export function editionLabel(id, { compact = false, clock = false } = {}) {
   const s = editionSlot(id);
   if (!s) return String(id ?? "");
   const day = String(id).slice(0, 10);
+  if (clock) return `${dateMD(day)} ${s.clock || s.zh}`; // 「11/24 09:00」：同一天多档版次一眼分清
   if (compact) return `${dateMD(day)} ${s.zh}`;
   return `${dateMD(day, "zh")}${s.clock ? ` ${s.clock}` : ""}${SLOT_ZH[s.code] ? ` ${s.zh}` : ""}`;
 }

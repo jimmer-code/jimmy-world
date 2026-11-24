@@ -24,11 +24,14 @@ function scoreBlock(s) {
   if (!sc || typeof sc !== "object") return "";
   const imp = num(sc.importance), heat = num(sc.heat);
   if (imp == null && heat == null) return "";
-  const pair = (k, v) => `<span class="ds-p"><em>${k}</em><b class="num">${(v / 10).toFixed(1)}</b><small class="ds-u">/ 10</small></span>`;
+  // 悬停看精确百分制分：两件都显示 8.3 时，排序看的是 83.2 和 82.6
+  const pair = (k, v) => `<span class="ds-p" title="${k}精确分 ${v.toFixed(1)} / 100"><em>${k}</em><b class="num">${(v / 10).toFixed(1)}</b><small class="ds-u">/ 10</small></span>`;
   const dims = DIMS.map(([k, zh]) => ({ zh, v: num(sc[k]) })).filter((d) => d.v != null);
   return `<details class="d-score">
     <summary>${imp != null ? pair("重要度", imp) : ""}${heat != null ? pair("关注度", heat) : ""}<span class="ds-more">评分依据${icon("chevD", 14)}</span></summary>
     ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><span class="ds-v"><b class="num">${d.v.toFixed(1)}</b><small class="ds-u">/ 5</small></span></div>`).join("")}</div>` : ""}
+    <p class="ds-note">重要度由四项评分加权后统一校准：事件影响和市场影响只取较高的一项，非财经大事不会因为市场分低被扣分；与中国有实质关系的事件略加分。</p>
+    <p class="ds-note">这里只显示 1 位小数，排序按精确分${imp != null ? `（本条 <span class="num">${imp.toFixed(1)}</span> / 100）` : ""}。「五件大事」优先多家媒体报道的事件，同一条主线最多占 1 席，同主线分数稍低的事件会排在「全部要闻」里。</p>
   </details>`;
 }
 

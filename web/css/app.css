@@ -226,6 +226,11 @@ input { caret-color: var(--accent); }
 .sub { color: var(--ink-2); font-size: var(--fs-xs); }
 .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--fill-2); color: var(--ink-2); font: normal 600 var(--fs-xs) / 1 var(--font-ui); white-space: nowrap; }
 .tag.hi { background: var(--up-soft); color: var(--up); }
+/* 日程三态（docs/ux.md「日程三态与快轨」）：已公布只写数值方向，用中性强调色，不用红绿 */
+.tag.sp { gap: 4px; background: var(--accent-soft); color: var(--accent-ink); }
+.tag.wait { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 0.5px var(--line); }
+.tag.soon { background: var(--fill-2); color: var(--accent-ink); }
+.mt-tk .tag { height: 18px; padding: 0 5px; font-size: 11px; }
 
 .chg { display: inline-flex; align-items: center; gap: 2px; font: 600 var(--fs-sm) / 1 var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
 .chg i { font-style: normal; font-size: 0.72em; transform: translateY(-0.5px); }
@@ -624,6 +629,7 @@ input { caret-color: var(--accent); }
 .ds-more .ic { transition: transform 240ms var(--ease); }
 .d-score[open] > summary .ds-more .ic { transform: rotate(180deg); }
 .ds-dims { display: grid; gap: 8px; padding: 1px 12px 11px; }
+.ds-note { margin: 0; padding: 0 12px 10px; font-size: var(--fs-xs); line-height: 1.55; color: var(--ink-2); }
 .ds-d { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .ds-k { font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; }
 .ds-bar { height: 5px; border-radius: 3px; background: var(--fill); overflow: hidden; }
@@ -748,6 +754,8 @@ input { caret-color: var(--accent); }
 .cal-r span { display: grid; }
 .cal-r em { font-style: normal; font-size: 11px; color: var(--ink-2); }
 .cal-r b { font-size: var(--fs-sm); font-weight: 600; }
+.cal-r .act b { font-weight: 700; color: var(--ink); }
+.cal-row.is-done .cal-r span:not(.act) b { color: var(--ink-2); font-weight: 500; }
 .cal-link { display: inline-flex !important; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--fs-sm); font-weight: 600; }
 
 /* 主线进展 */

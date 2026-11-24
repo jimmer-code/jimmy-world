@@ -17,7 +17,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import config
+from . import calendar_live, config
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131 Safari/537.36"
 ARC = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services"
@@ -721,6 +721,44 @@ def _east_quote(spec: tuple, east: dict) -> dict | None:
     return None
 
 
+# 各交易所当地常规交易时段（开盘, 收盘），不在表里的按 09:30–16:00；午休不单列，算盘中。节假日不建表：
+# 行情的 trade_date 早于当地今天就当作上一交易日收盘。
+_EXCHANGE_HOURS = {
+    "America/New_York": ((9, 30), (16, 0)), "America/Toronto": ((9, 30), (16, 0)),
+    "America/Sao_Paulo": ((10, 0), (17, 0)), "America/Mexico_City": ((8, 30), (15, 0)),
+    "America/Santiago": ((9, 30), (16, 0)),
+    "Asia/Shanghai": ((9, 30), (15, 0)), "Asia/Hong_Kong": ((9, 30), (16, 0)), "Asia/Tokyo": ((9, 0), (15, 30)),
+    "Asia/Seoul": ((9, 0), (15, 30)), "Asia/Taipei": ((9, 0), (13, 30)), "Asia/Singapore": ((9, 0), (17, 0)),
+    "Asia/Kolkata": ((9, 15), (15, 30)), "Australia/Sydney": ((10, 0), (16, 0)), "Pacific/Auckland": ((10, 0), (16, 45)),
+    "Europe/London": ((8, 0), (16, 30)), "Europe/Moscow": ((9, 50), (18, 50)),
+}
+_EU_HOURS = ((9, 0), (17, 30))
+
+
+def _exchange_session(tz: str, now: datetime, trade_date: str | None) -> tuple[str, str | None]:
+    """确定性判定 (session, trade_date)：session 为 intraday（当地交易时段内且行情是当地今天的）或 close。
+    行情缺 trade_date 时补成当地最近一个已开盘的交易日（周一到周五）。"""
+    try:
+        local = now.astimezone(ZoneInfo(tz))
+    except (ValueError, KeyError):
+        return "close", trade_date
+    (oh, om), (ch, cm) = _EXCHANGE_HOURS.get(tz, _EU_HOURS if tz.startswith("Europe/") else ((9, 30), (16, 0)))
+    today = local.date()
+    hm = (local.hour, local.minute)
+    weekday = local.weekday() < 5
+    is_open = weekday and (oh, om) <= hm < (ch, cm)
+    if trade_date and trade_date < today.isoformat():
+        return "close", trade_date
+    if is_open:
+        return "intraday", today.isoformat()
+    if trade_date:
+        return "close", trade_date
+    day = today if weekday and hm >= (ch, cm) else today - timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return "close", day.isoformat()
+
+
 def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
     """新浪先铺底、东财覆盖，得到 ident → 同一份行情（indices 与 world 共用）。"""
     quotes: dict = {}
@@ -732,6 +770,9 @@ def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
         quote = _east_quote(spec, east)
         if quote:
             quotes[spec[0]] = quote
+    tz_of = {spec[0]: spec[7] for spec in INDEX_SPECS}
+    for ident, quote in quotes.items():
+        quote["session"], quote["trade_date"] = _exchange_session(tz_of[ident], now, quote.get("trade_date"))
     return quotes
 
 
@@ -748,7 +789,7 @@ def _world_from_quotes(quotes: dict) -> list[dict]:
         seen.add(iso)
         out.append({"iso": iso, "label": label, "name": name, "price": quote["price"],
                     "change_pct": quote["change_pct"], "time": quote.get("time"),
-                    "trade_date": quote.get("trade_date")})
+                    "trade_date": quote.get("trade_date"), "session": quote.get("session")})
     usa = next((x for x in out if x["iso"] == "USA"), None)
     if usa is not None:
         extras = []
@@ -758,7 +799,8 @@ def _world_from_quotes(quotes: dict) -> list[dict]:
             quote = quotes.get(spec[0])
             if quote and quote.get("change_pct") is not None:
                 extras.append({"name": spec[1], "price": quote["price"],
-                               "change_pct": quote["change_pct"], "time": quote.get("time")})
+                               "change_pct": quote["change_pct"], "time": quote.get("time"),
+                               "trade_date": quote.get("trade_date"), "session": quote.get("session")})
         if extras:
             usa["extra"] = extras
     return out
@@ -807,7 +849,7 @@ def markets(now: datetime | None = None) -> dict | None:
             continue
         indices.append({"id": ident, "name": spec[1], "price": quote["price"],
                         "change_pct": quote["change_pct"], "region": spec[2], "iso": spec[3],
-                        "trade_date": quote.get("trade_date")})
+                        "trade_date": quote.get("trade_date"), "session": quote.get("session")})
     world = _world_from_quotes(quotes)
 
     dxy_fields = sina.get("DINIW") or []
@@ -1197,58 +1239,7 @@ def _parse_fed_when(row: dict) -> datetime | None:
         return None
 
 
-# 高频大盘股/中概股中文名内置映射；未收录的走 _translate_earnings_names 补译
-EARNINGS_NAME_ZH = {
-    "NVDA": "英伟达", "AAPL": "苹果", "MSFT": "微软", "GOOGL": "谷歌", "GOOG": "谷歌",
-    "AMZN": "亚马逊", "META": "Meta", "TSLA": "特斯拉", "AMD": "超威半导体", "AVGO": "博通",
-    "TSM": "台积电", "NFLX": "奈飞", "JPM": "摩根大通", "GS": "高盛", "MS": "摩根士丹利",
-    "BAC": "美国银行", "WFC": "富国银行", "C": "花旗", "V": "维萨", "MA": "万事达",
-    "AXP": "美国运通", "BRK-B": "伯克希尔", "UNH": "联合健康", "LLY": "礼来", "PFE": "辉瑞",
-    "MRNA": "莫德纳", "JNJ": "强生", "ABBV": "艾伯维", "WMT": "沃尔玛", "COST": "好市多",
-    "HD": "家得宝", "TGT": "塔吉特", "LOW": "劳氏", "MCD": "麦当劳", "SBUX": "星巴克",
-    "NKE": "耐克", "KO": "可口可乐", "PEP": "百事", "PG": "宝洁", "DIS": "迪士尼",
-    "ORCL": "甲骨文", "CRM": "赛富时", "ADBE": "奥多比", "INTC": "英特尔", "QCOM": "高通",
-    "TXN": "德州仪器", "IBM": "IBM", "CSCO": "思科", "AMAT": "应用材料", "MU": "美光科技",
-    "NOW": "ServiceNow", "SNOW": "Snowflake", "PLTR": "Palantir", "ARM": "Arm",
-    "SMCI": "超微电脑", "DELL": "戴尔", "WDAY": "Workday", "SNOW": "Snowflake", "CRWD": "CrowdStrike", "ZS": "Zscaler", "MDB": "MongoDB", "HPQ": "惠普", "UBER": "优步", "ABNB": "爱彼迎",
-    "COIN": "Coinbase", "DASH": "DoorDash", "CRWD": "CrowdStrike", "PANW": "派拓网络",
-    "SHOP": "Shopify", "MELI": "美客多", "SE": "Sea", "GRAB": "Grab", "CPNG": "Coupang",
-    "XOM": "埃克森美孚", "CVX": "雪佛龙", "SLB": "斯伦贝谢", "CAT": "卡特彼勒",
-    "DE": "迪尔", "BA": "波音", "LMT": "洛克希德马丁", "RTX": "雷神", "GE": "通用电气",
-    "F": "福特", "GM": "通用汽车", "RIVN": "Rivian", "BABA": "阿里巴巴", "PDD": "拼多多",
-    "JD": "京东", "BIDU": "百度", "NTES": "网易", "TCOM": "携程", "BILI": "哔哩哔哩",
-    "NIO": "蔚来", "XPEV": "小鹏汽车", "LI": "理想汽车", "FUTU": "富途", "TIGR": "老虎证券",
-    "ZTO": "中通快递", "BEKE": "贝壳", "TME": "腾讯音乐", "YUMC": "百胜中国",
-    "LKNCY": "瑞幸咖啡", "HTHT": "华住", "EDU": "新东方", "TAL": "好未来", "GOTU": "高途",
-    "IQ": "爱奇艺", "WB": "微博", "GDS": "万国数据", "VNET": "世纪互联", "KC": "金山云",
-    "BZ": "BOSS直聘", "ZH": "知乎", "VIPS": "唯品会", "DIDIY": "滴滴", "JKS": "晶科能源",
-    "CSIQ": "阿特斯", "DQ": "大全新能源", "UMC": "联电", "ASML": "阿斯麦", "SAP": "SAP",
-    "BHP": "必和必拓", "RIO": "力拓", "VALE": "淡水河谷", "SHEL": "壳牌", "TTE": "道达尔",
-    "BP": "BP", "TM": "丰田", "HMC": "本田", "SONY": "索尼", "RY": "加拿大皇家银行",
-    "TD": "道明银行", "HSBC": "汇丰", "BCS": "巴克莱", "UL": "联合利华", "DEO": "帝亚吉欧",
-    "NVO": "诺和诺德", "AZN": "阿斯利康", "GSK": "葛兰素史克", "SAN": "桑坦德银行",
-    "UBS": "瑞银", "BUD": "百威英博", "PM": "菲利普莫里斯", "BTI": "英美烟草",
-    "INFY": "印孚瑟斯", "HDB": "HDFC银行", "IBN": "ICICI银行", "TTM": "塔塔汽车",
-    "FCX": "自由港", "NEM": "纽蒙特", "GOLD": "巴里克黄金", "SCCO": "南方铜业",
-}
-
-# 盘前 bmo = 美东 08:00、盘后 amc = 美东 16:05，按当日夏令时换算北京时间
-_EARNINGS_ET = ZoneInfo("America/New_York")
-_EARNINGS_ET_TIME = {"bmo": (8, 0), "amc": (16, 5)}
-
-
-def _earnings_time_bj(date: str, session: str) -> tuple[datetime | None, str | None]:
-    """美东财报日 + 时段 → (北京时刻, 'YYYY-MM-DD HH:MM')；时段不定给 (None, None)。"""
-    hm = _EARNINGS_ET_TIME.get(session)
-    if not hm:
-        return None, None
-    try:
-        day = datetime.strptime(str(date)[:10], "%Y-%m-%d").date()
-    except ValueError:
-        return None, None
-    et_dt = datetime(day.year, day.month, day.day, hm[0], hm[1], tzinfo=_EARNINGS_ET)
-    bj_dt = et_dt.astimezone(timezone(timedelta(hours=8)))
-    return bj_dt, bj_dt.strftime("%Y-%m-%d %H:%M")
+EARNINGS_NAME_ZH = calendar_live.EARNINGS_NAME_ZH
 
 
 def _translate_earnings_names(names: list[str]) -> dict:
@@ -1282,39 +1273,20 @@ def _bj_string(value):
     return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M") if dt else None
 
 
+def _calendar_fetch(url: str, headers: dict | None = None) -> bytes:
+    """calendar_live 的抓取函数：Nasdaq 走 _market_get（浏览器头），其余走 get。"""
+    if "nasdaq.com" in url:
+        return _market_get(url, headers or {})
+    return get(url, headers=headers) if headers else get(url)
+
+
 def calendar(now: datetime | None = None) -> dict | None:
+    """慢轨日程：宏观数据与财报由 calendar_live 抓（窗口 [now-12h, now+36h]，带三态与 surprise），美联储讲话在这里抓。"""
     now = now or datetime.now(timezone.utc)
-    end = now + timedelta(hours=48)
     fed_end = now + timedelta(hours=72)
     economic, fed_speakers, earnings = [], [], []
     try:
-        doc = json.loads(get("https://nfs.faireconomy.media/ff_calendar_thisweek.json").decode("utf-8-sig"))
-        rows = []
-        for row in doc if isinstance(doc, list) else []:
-            when = _parse_when(row.get("date") or row.get("timestamp") or row.get("time"))
-            country = str(row.get("country") or "").upper()
-            impact = str(row.get("impact") or row.get("importance") or "").lower()
-            if when and now <= when <= end and country in {"USD", "CNY", "EUR", "JPY"} and impact in {"high", "medium"}:
-                rows.append((when, impact, row))
-        highs = sorted([x for x in rows if x[1] == "high"], key=lambda x: x[0])
-        selected = list(highs[:8])
-        if len(selected) < 6:
-            seen_keys = {(x[0], x[2].get("title")) for x in selected}
-            for item in sorted(rows, key=lambda x: x[0]):
-                key = (item[0], item[2].get("title"))
-                if key not in seen_keys:
-                    selected.append(item)
-                    seen_keys.add(key)
-                if len(selected) >= 6:
-                    break
-        selected.sort(key=lambda x: x[0])
-        country_zh = {"USD": "美国", "CNY": "中国", "EUR": "欧元区", "JPY": "日本"}
-        for when, impact, row in selected:
-            country = str(row.get("country") or "").upper()
-            economic.append({"time_bj": _bj_string(when.isoformat()), "country": country,
-                "country_zh": country_zh.get(country, country), "title": row.get("title") or row.get("event") or "",
-                "title_en": row.get("title") or row.get("event") or "", "impact": impact,
-                "forecast": row.get("forecast") or "", "previous": row.get("previous") or ""})
+        economic, _source = calendar_live.fetch_economic(now, _calendar_fetch)
     except Exception as exc:
         _log(f"  calendar: 经济数据失败 {type(exc).__name__}")
     try:
@@ -1344,68 +1316,13 @@ def calendar(now: datetime | None = None) -> dict | None:
     except Exception as exc:
         _log(f"  calendar: 美联储失败 {type(exc).__name__}")
     try:
-        et_now = now.astimezone(ZoneInfo("America/New_York"))
-        dates = sorted({et_now.date().isoformat(), (et_now + timedelta(days=1)).date().isoformat()})
-        allow = {"NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AMD", "AVGO", "TSM",
-                 "NFLX", "JPM", "GS", "BABA", "PDD", "JD", "BIDU", "NIO", "XPEV", "LI", "BILI", "TCOM"}
-        headers = {
-            "Accept": "application/json, text/plain, */*",
-            "User-Agent": UA,
-            "Origin": "https://www.nasdaq.com",
-            "Referer": "https://www.nasdaq.com/",
-        }
-        seen_sym: set[tuple[str, str]] = set()
-        for date in dates:
-            url = f"https://api.nasdaq.com/api/calendar/earnings?date={date}"
-            doc = json.loads(_market_get(url, headers).decode("utf-8-sig"))
-            rows = ((doc.get("data") or {}).get("rows") or [])
-            for row in rows:
-                symbol = str(row.get("symbol") or row.get("ticker") or "").upper().strip()
-                if not symbol or (date, symbol) in seen_sym:
-                    continue
-                cap = _number(row.get("marketCap") or row.get("marketCapFloat") or row.get("market_cap_b"))
-                cap_b = cap / 1e9 if cap and cap > 10000 else cap
-                if symbol not in allow and (cap_b is None or cap_b < 20):
-                    continue
-                seen_sym.add((date, symbol))
-                sess_raw = str(row.get("time") or row.get("session") or "").lower()
-                if "pre" in sess_raw or "before" in sess_raw or sess_raw == "bmo":
-                    sess = "bmo"
-                elif "after" in sess_raw or "post" in sess_raw or sess_raw == "amc":
-                    sess = "amc"
-                elif "not-supplied" in sess_raw or not sess_raw:
-                    sess = ""
-                else:
-                    sess = sess_raw
-                eps = str(row.get("epsForecast") or row.get("eps_forecast") or "").strip()
-                # 剔除 session 待定且无 eps 预期的噪音（如 BHP ADR 误入）
-                if not sess and not eps:
-                    continue
-                bj_dt, time_bj = _earnings_time_bj(date, sess)
-                # 剔除发布时刻已经过去的盘前财报
-                if sess == "bmo" and bj_dt is not None and bj_dt <= now:
-                    continue
-                name_en = str(row.get("name") or row.get("companyName") or symbol).strip()
-                earnings.append({
-                    "date": date,
-                    "time_bj": time_bj,
-                    "session": sess,
-                    "session_zh": {"bmo": "盘前", "amc": "盘后"}.get(sess, "待定" if not sess else "盘中"),
-                    "symbol": symbol,
-                    "name_en": name_en,
-                    "_bj_dt": bj_dt,
-                    "market_cap_b": round(cap_b, 2) if cap_b is not None else None,
-                    "eps_forecast": eps,
-                })
-        earnings.sort(key=lambda x: (x["time_bj"] is None, x["time_bj"] or "", -(x.get("market_cap_b") or 0)))
-        earnings = earnings[:12]
+        earnings = calendar_live.fetch_earnings(now, _calendar_fetch) or []
         # 公司名一律简体中文：内置映射 + LLM 批量补译一次，失败退回 symbol
         pending = [x["name_en"] for x in earnings if x["symbol"] not in EARNINGS_NAME_ZH]
-        translated = _translate_earnings_names(pending)
+        translated = _translate_earnings_names(pending) if pending else {}
         for row in earnings:
             row["name"] = (EARNINGS_NAME_ZH.get(row["symbol"])
                            or translated.get(row["name_en"]) or row["symbol"])
-            row.pop("_bj_dt", None)
     except Exception as exc:
         _log(f"  calendar: 财报失败 {type(exc).__name__}")
     if not economic and not fed_speakers and not earnings:
@@ -1564,6 +1481,58 @@ def _fact_commodities(markets: dict | None) -> list[dict]:
     return out
 
 
+_SESSION_ZH = {"intraday": "盘中", "close": "收盘"}
+
+
+def _fact_indices(markets: dict | None) -> list[dict]:
+    """主要股指行情 + 交易日 + 盘中/收盘口径。写稿引用涨跌必须带上括号里的口径，不得把不同交易日混称同日。"""
+    out = []
+    for row in ((markets or {}).get("indices") or []):
+        if not isinstance(row, dict) or row.get("price") is None:
+            continue
+        day = str(row.get("trade_date") or "")
+        session = row.get("session")
+        tag = ""
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+            md = f"{int(day[5:7])}月{int(day[8:10])}日"
+            tag = f"（当地 {md}{_SESSION_ZH.get(session, '')}）" if session in _SESSION_ZH else f"（当地 {md}）"
+        name = str(row.get("name") or row.get("id") or "")
+        out.append({"id": row.get("id"), "name": name, "price": row.get("price"), "change_pct": row.get("change_pct"),
+                    "trade_date": day or None, "session": session,
+                    "text": _fact_move_text(name, row.get("change_pct"), row.get("price"), "点") + tag})
+    return out
+
+
+def _fact_macro_releases(cal: dict | None, limit: int = 6) -> list[dict]:
+    """前 12h 内已公布的高影响宏观数据 → 可直接写进正文的中文陈述（数值原样引用，不做判断）。"""
+    if not isinstance(cal, dict):
+        return []
+    asof = calendar_live.parse_iso(cal.get("asof"))
+    out = []
+    for row in cal.get("economic") or []:
+        if not isinstance(row, dict) or row.get("status") != "released" or row.get("impact") != "high":
+            continue
+        when = calendar_live.parse_iso(row.get("release_at"))
+        actual = str(row.get("actual") or "").strip()
+        if when is None or not actual or (asof and not (asof - timedelta(hours=12) <= when <= asof)):
+            continue
+        country = str(row.get("country_zh") or "").strip()
+        title = str(row.get("title") or "").strip()
+        name = title if not country or title.startswith(country) else country + title
+        forecast = str(row.get("forecast") or "").strip()
+        previous = str(row.get("previous") or "").strip()
+        text = f"{name}公布 {actual}"
+        if row.get("surprise_zh") and forecast:
+            text += f"，{row['surprise_zh']} {forecast}"
+        if previous:
+            text += f"（前值 {previous}）"
+        out.append({"id": row.get("id"), "release_at": row.get("release_at"), "country_zh": country, "title": title,
+                    "actual": actual, "forecast": forecast or None, "previous": previous or None,
+                    "surprise": row.get("surprise"), "text": text})
+    out.sort(key=lambda x: x["release_at"], reverse=True)
+    return out[:limit]
+
+
 def compute_derived_facts(data: dict | None) -> dict:
     """从一整份数据层 dict 算出 derived_facts（data 即 fetch_layers 的返回）。"""
     data = data or {}
@@ -1573,6 +1542,8 @@ def compute_derived_facts(data: dict | None) -> dict:
         "us_yield_curve": _fact_yield_curve(data.get("yields")),
         "fx_facts": _fact_fx(data.get("fx")),
         "commodity_facts": _fact_commodities(data.get("markets")),
+        "index_facts": _fact_indices(data.get("markets")),
+        "macro_releases": _fact_macro_releases(data.get("calendar")),
     }
 
 

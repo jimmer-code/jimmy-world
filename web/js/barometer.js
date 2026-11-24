@@ -5,6 +5,7 @@ import {
   esc, fmtNum, chg, sparkPath, usdRates, lagDays, dateMD, cnyRows, pairRows, bjDateStr,
   cpName, cpPct, CP_CORE, quakePlace, disasterZh, fmtClock, fmtDay, num, fmtYi, editionKind, icon,
 } from "./util.js";
+import { viewStatus, countdown, pendingLabel, releaseMs } from "./livecal.js";
 
 // 航运警示色（不用红涨绿跌）：通行量较常态下降 ≥15% 警示橙、≥35% 危险红，其余中性
 const shipTier = (p) => (p == null || !Number.isFinite(p) ? "ok" : p <= -35 ? "danger" : p <= -15 ? "warn" : "ok");
@@ -115,6 +116,15 @@ const stockRow = (name, price, pct, sub = "") => `<li class="stock">
   <span class="sk-n">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>
   <span class="sk-p num">${price}</span>${chg(num(pct) ?? NaN)}</li>`;
 
+// 行情口径：session=intraday →「M/D 盘中」、close →「M/D 收盘」；旧数据没有 session 时只写日期（且只在不是本版当天时写），不武断写「收盘」
+export function mkSub(x, today) {
+  const md = x?.trade_date ? dateMD(x.trade_date) : "";
+  if (!md) return "";
+  if (x.session === "intraday") return `${md} 盘中`;
+  if (x.session === "close") return `${md} 收盘`;
+  return today && x.trade_date !== today ? md : "";
+}
+
 // dropUpLead：领跌行业只展示真实领跌股——lead_stock 为 null 只写行业名与跌幅，lead_pct > 0 的个股一律不出
 function industryList(list, title, cls, { dropUpLead = false } = {}) {
   const rows = (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5);
@@ -186,11 +196,27 @@ function relDay(dateStr, today, hh) {
 }
 function calRight(pairs) {
   const xs = pairs.filter(([, val]) => val != null && String(val).trim() !== "");
-  return xs.length ? `<span class="cal-r">${xs.map(([k, val]) => `<span><em>${k}</em><b class="num">${esc(val)}</b></span>`).join("")}</span>` : "";
+  return xs.length ? `<span class="cal-r">${xs.map(([k, val, cls]) => `<span${cls ? ` class="${cls}"` : ""}><em>${k}</em><b class="num">${esc(val)}</b></span>`).join("")}</span>` : "";
 }
-const calRow = (inner, url) => (url
+// 三态徽章（契约见 docs/ux.md「日程三态与快轨」）：已公布写数值方向（中性强调色，不分红绿）、待公布、1 小时内倒计时
+function calBadge(x, kind, live) {
+  const st = viewStatus(x, live);
+  if (st === "released") {
+    if (!x.surprise_zh) return "";
+    const pct = kind === "earnings" ? num(x.surprise_pct) : null;
+    return `<i class="tag sp">${esc(x.surprise_zh)}${pct != null ? ` <span class="num">${pct > 0 ? "+" : ""}${pct.toFixed(1)}%</span>` : ""}</i>`;
+  }
+  if (st === "pending") return `<i class="tag wait">${pendingLabel(x, kind, live.nowMs)}</i>`;
+  if (st === "upcoming" && live.latest) {
+    const cd = countdown(x, live.nowMs);
+    return cd ? `<i class="tag soon num">${cd}</i>` : "";
+  }
+  return "";
+}
+const LIVE_OFF = { latest: false, nowMs: 0 };
+const calRow = (inner, url, done = false) => (url
   ? `<li><a class="cal-row is-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${inner}</a></li>`
-  : `<li><div class="cal-row">${inner}</div></li>`);
+  : `<li><div class="cal-row${done ? " is-done" : ""}">${inner}</div></li>`);
 const calGroup = (title, rows) => (rows.length
   ? `<section class="cal-g"><h4>${title}<span class="cal-n num">${rows.length}</span></h4><ul>${rows.join("")}</ul></section>` : "");
 
@@ -212,14 +238,18 @@ function calItems(ed) {
   return { c, eco, fed, earn };
 }
 
-function calendarCard(ed) {
+export function calendarCard(ed, live = LIVE_OFF) {
   const it = calItems(ed);
   if (!it) return "";
   const today = edDate(ed);
-  const eco = it.eco.map((x) => calRow(`${calTime(x.time_bj, today)}
-      <span class="cal-m"><span class="cal-h">${x.country ? `<em>${esc(x.country)}</em>` : ""}<b>${esc(x.t)}</b></span>${x.hi || x.en
-        ? `<span class="cal-s">${x.hi ? `<i class="tag hi">高影响</i>` : ""}${x.en ? `<span>${esc(x.en)}</span>` : ""}</span>` : ""}</span>
-      ${calRight([["预期", x.forecast], ["前值", x.previous]])}`));
+  const eco = it.eco.map((x) => {
+    const rel = viewStatus(x, live) === "released";
+    const badge = calBadge(x, "economic", live);
+    return calRow(`${calTime(x.time_bj, today)}
+      <span class="cal-m"><span class="cal-h">${x.country ? `<em>${esc(x.country)}</em>` : ""}<b>${esc(x.t)}</b></span>${x.hi || x.en || badge
+        ? `<span class="cal-s">${badge}${x.hi ? `<i class="tag hi">高影响</i>` : ""}${x.en ? `<span>${esc(x.en)}</span>` : ""}</span>` : ""}</span>
+      ${calRight([...(rel ? [["实际", x.actual, "act"]] : []), ["预期", x.forecast], ["前值", x.previous]])}`, null, rel);
+  });
   const fed = it.fed.map((x) => calRow(`${calTime(x.time_bj, today)}
       <span class="cal-m"><span class="cal-h"><b>${esc(x.speaker || "美联储")}</b></span>${x.topic
         ? `<span class="cal-s"><span>${esc(x.topic)}</span></span>` : ""}</span>
@@ -231,28 +261,30 @@ function calendarCard(ed) {
       ? `<span class="cal-t"><b class="num">${t.hm}</b><small>${relDay(t.d, today, t.hh)}</small></span>`
       : `<span class="cal-t">${x.date ? `<b class="num">${dateMD(x.date)}</b><small>美东</small>` : ""}</span>`;
     const nm = x.name || x.symbol;
+    const rel = viewStatus(x, live) === "released";
+    const badge = calBadge(x, "earnings", live);
     return calRow(`${timeCell}
-      <span class="cal-m"><span class="cal-h"><b class="${x.name ? "" : "num"}">${esc(nm)}</b>${x.name && x.symbol ? `<span class="cal-co num">${esc(x.symbol)}</span>` : ""}</span>${x.session_zh
-        ? `<span class="cal-s"><i class="tag">${esc(x.session_zh)}</i></span>` : ""}</span>
-      ${calRight([["市值", x.capT], ["预期 EPS", x.eps_forecast]])}`);
+      <span class="cal-m"><span class="cal-h"><b class="${x.name ? "" : "num"}">${esc(nm)}</b>${x.name && x.symbol ? `<span class="cal-co num">${esc(x.symbol)}</span>` : ""}</span>${x.session_zh || badge
+        ? `<span class="cal-s">${badge}${x.session_zh ? `<i class="tag">${esc(x.session_zh)}</i>` : ""}</span>` : ""}</span>
+      ${calRight(rel ? [["实际 EPS", x.eps_actual, "act"], ["预期 EPS", x.eps_forecast]] : [["市值", x.capT], ["预期 EPS", x.eps_forecast]])}`, null, rel);
   });
   const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + calGroup("重点美股财报", earn);
   if (!body) return "";
   const pm = editionKind(ed) === "pm";
   const note = ed.data_notes?.calendar;
   return `<article class="tile brief" id="baro-calendar">
-    <header class="tile-h"><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">北京时间</span></header>
+    <header class="tile-h"><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header>
     ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
     <div class="cal">${body}</div>
   </article>`;
 }
 
-export function renderBriefing(ed) {
-  return ashareCard(ed) + calendarCard(ed);
+export function renderBriefing(ed, live = LIVE_OFF) {
+  return ashareCard(ed) + calendarCard(ed, live);
 }
 
 /* ---------- 右栏「市场」页签：首屏直达 ---------- */
-export function marketTab(ed, { hasBriefing = false } = {}) {
+export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) {
   const a = ashOf(ed);
   const m = ed?.data?.markets && typeof ed.data.markets === "object" ? ed.data.markets : null;
   const parts = [];
@@ -274,18 +306,43 @@ export function marketTab(ed, { hasBriefing = false } = {}) {
   if (it) {
     const today = edDate(ed);
     const rank = (x) => (x.hi ? 0 : String(x.impact || "").toLowerCase() === "medium" ? 1 : 2);
-    const eco = [...it.eco].sort((x, y) => String(x.time_bj).localeCompare(String(y.time_bj)) || rank(x) - rank(y)).slice(0, 4);
+    const byTime = (x, y) => String(x.time_bj).localeCompare(String(y.time_bj)) || rank(x) - rank(y);
+    // 先取未公布 / 待公布里最近的，不够再补最近已公布的（高影响优先），最后按时间排
+    const open = it.eco.filter((x) => viewStatus(x, live) !== "released").sort(byTime);
+    const done = it.eco.filter((x) => viewStatus(x, live) === "released")
+      .sort((x, y) => rank(x) - rank(y) || String(y.time_bj).localeCompare(String(x.time_bj)));
+    const eco = [...open.slice(0, 4), ...done.slice(0, Math.max(0, 4 - open.length))].sort(byTime);
+    const ecoSub = (x) => {
+      if (viewStatus(x, live) === "released" && x.actual) {
+        return `<small>实际 <b class="num">${esc(x.actual)}</b>${x.forecast ? ` · 预期 <span class="num">${esc(x.forecast)}</span>` : ""}</small>`;
+      }
+      return x.forecast ? `<small>预期 <span class="num">${esc(x.forecast)}</span></small>` : "";
+    };
     const rows = [
-      ...eco.map((x) => `<li class="mt-ev">${calTime(x.time_bj, today)}<span class="mt-evt"><b>${esc(x.t)}</b>${x.forecast ? `<small>预期 <span class="num">${esc(x.forecast)}</span></small>` : ""}</span>${x.hi ? `<i class="tag hi">高影响</i>` : ""}</li>`),
+      ...eco.map((x) => `<li class="mt-ev">${calTime(x.time_bj, today)}<span class="mt-evt"><b>${esc(x.t)}</b>${ecoSub(x)}</span>${calBadge(x, "economic", live) || (x.hi ? `<i class="tag hi">高影响</i>` : "")}</li>`),
       ...it.fed.slice(0, 2).map((x) => `<li class="mt-ev">${calTime(x.time_bj, today)}<span class="mt-evt"><b>${esc(x.speaker || "美联储")}</b>${x.topic ? `<small>${esc(x.topic)}</small>` : ""}</span></li>`),
     ];
-    const earn = it.earn.slice(0, 4);
+    // 3 小时内刚公布、未到、发布窗口内待公布的按时间排前；其次更早公布的；最后是过了窗口还没同步实际 EPS 的
+    const earnRank = (x) => {
+      const st = viewStatus(x, live);
+      const t = releaseMs(x);
+      if (st === "released") return t != null && live.nowMs - t <= 3 * 3600e3 ? 0 : 1;
+      return st === "pending" && pendingLabel(x, "earnings", live.nowMs) === "待同步" ? 2 : 0;
+    };
+    const earn = it.earn.map((x, i) => [x, i]).sort(([x, i], [y, j]) => earnRank(x) - earnRank(y) || i - j)
+      .map(([x]) => x).slice(0, 4);
     if (rows.length || earn.length) {
       const pm = editionKind(ed) === "pm";
       parts.push(`<section class="mt-sec">
         <header class="mt-h"><h3>${pm ? "今晚美股" : "今日日程"}</h3><span class="sub">北京时间</span></header>
         ${rows.length ? `<ul class="mt-evs">${rows.join("")}</ul>` : ""}
-        ${earn.length ? `<div class="mt-earn"><span class="mt-k">财报</span>${earn.map((x) => `<span class="mt-tk"><b${x.name ? "" : ` class="num"`}>${esc(x.name || x.symbol)}</b>${x.session_zh ? `<small>${esc(x.session_zh)}</small>` : ""}</span>`).join("")}</div>` : ""}
+        ${earn.length ? `<div class="mt-earn"><span class="mt-k">财报</span>${earn.map((x) => {
+          const st = viewStatus(x, live);
+          const sub = st === "released" && x.eps_actual ? `<small class="num">EPS ${esc(x.eps_actual)}</small>${x.surprise_zh ? `<i class="tag sp">${esc(x.surprise_zh)}</i>` : ""}`
+            : st === "pending" ? `<small>${pendingLabel(x, "earnings", live.nowMs)}</small>`
+            : x.session_zh ? `<small>${esc(x.session_zh)}</small>` : "";
+          return `<span class="mt-tk"><b${x.name ? "" : ` class="num"`}>${esc(x.name || x.symbol)}</b>${sub}</span>`;
+        }).join("")}</div>` : ""}
       </section>`);
     }
   }
@@ -324,7 +381,7 @@ export function marketTab(ed, { hasBriefing = false } = {}) {
 
 /* ---------- 脉搏条 ---------- */
 // pm 档先上证、两市成交额；am 档先隔夜美股；然后汇率、美债10年期、霍尔木兹海峡、最大地震。
-// 海外行情不是当日北京时间交易日的标「M/D 收盘」（取 trade_date），免得把昨夜收盘当成实时。
+// 股指按 session 标「M/D 盘中 / 收盘」（盘中实时不能写成收盘）；没有 session 的商品和旧版次只在不是本版当天时标日期。
 export function renderPulse(ed, geo) {
   const d = ed?.data || {};
   const m = d.markets && typeof d.markets === "object" ? d.markets : null;
@@ -348,7 +405,7 @@ export function renderPulse(ed, geo) {
 
   const us = [];
   if (m) {
-    const tsub = (x) => (x?.trade_date && today && x.trade_date !== today ? `${dateMD(x.trade_date)} 收盘` : "");
+    const tsub = (x) => mkSub(x, today);
     const spx = findMk(m.indices, ["spx", "sp500", "gspc"], /标普/);
     const ndx = findMk(m.indices, ["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/);
     const hsi = findMk(m.indices, ["hsi"], /恒生/);
@@ -390,11 +447,11 @@ function tile(id, title, chip, body, { cls = "", note = "", sub = "", tools = ""
 const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"];
 const idxRank = (x) => { const i = IDX_RANK.indexOf(String(x?.id || "").toLowerCase()); return i < 0 ? IDX_RANK.length : i; };
 
-function marketsTile(m, note) {
+function marketsTile(m, note, today = "") {
   if (!m || typeof m !== "object") return "";
   const q = (x, unit) => stockRow(x.name || x.id, fmtNum(x.price), x.change_pct, unit || "");
   const groups = [];
-  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x))]);
+  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x, mkSub(x, today)))]);
   if (m.commodities?.length) groups.push(["能源与金属", m.commodities.map((x) => q(x, x.unit))]);
   const usd = [];
   if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(q({ name: m.dxy.name || "美元指数", ...m.dxy }));
@@ -507,7 +564,7 @@ export function renderBarometer(ed, geo) {
   const n = ed?.data_notes || {};
   const d = ed?.data || {};
   return [
-    marketsTile(d.markets, n.markets),
+    marketsTile(d.markets, n.markets, bjDateStr(ed?.generated)),
     fxTile(d.fx, d.markets, n.fx),
     shipsTile(ed, n.chokepoints),
     yieldsTile(ed, n.yields),
