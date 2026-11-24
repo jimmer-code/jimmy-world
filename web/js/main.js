@@ -28,7 +28,6 @@ const map = createMap({
   el: $("map"),
   on: {
     story: (id) => openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
-    cluster: (ids, title, ll) => openList({ title, ids: sortIds(ids), zoom: ll }),
     country: (ids, zh, iso) => openList({ title: zh, ids: sortIds(ids), country: iso }),
   },
 });
@@ -280,8 +279,8 @@ function renderLegend() {
   const m = state.mode;
   let html = "";
   if (m === "news") {
-    const hasWar = (state.ed.stories || []).some((s) => s.cat === "conflict");
-    html = hasWar ? `<span><i class="sw war"></i>冲突国家</span>` : "";
+    const steps = [1, 2, 3, 4, 5].map((i) => `<b style="background:var(--g-heat-${i})"></b>`).join("");
+    html = `<span class="grad"><em>新闻少</em><i>${steps}</i><em>多</em></span><span><i class="sw card"></i>今日五件大事</span>`;
   } else if (m === "ships") html = `<span><i class="sw dia up"></i>通行增加</span><span><i class="sw dia down"></i>通行减少</span>`;
   else if (m === "stocks") {
     const steps = ["down-4", "down-3", "down-2", "down-1", "up-1", "up-2", "up-3", "up-4"].map((k) => `<b style="background:var(--fx-${k})"></b>`).join("");

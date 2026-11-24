@@ -83,7 +83,8 @@
   --g-shadow: rgba(25, 40, 70, 0.22); --g-rim: rgba(255, 255, 255, 0.9); --g-shade: rgba(40, 65, 105, 0.17);
   --g-spec: rgba(255, 255, 255, 0.5); --g-spec-0: rgba(255, 255, 255, 0);
   --g-night: #1c2c48; --g-night-a: 0.085; --g-stars: 0; --g-star: #ffffff;
-  --g-war: rgba(255, 59, 48, 0.17); --g-war-line: rgba(215, 0, 21, 0.38);
+  --g-heat-1: #e3ecfb; --g-heat-2: #c6d8f7; --g-heat-3: #9dbcf1; --g-heat-4: #6b9be8; --g-heat-5: #3a75d8;
+  --g-count: #0066cc; --g-label-sub: #6e6e73;
   --g-sel: rgba(0, 113, 227, 0.17); --g-sel-line: rgba(0, 102, 204, 0.55); --g-hover: rgba(0, 113, 227, 0.09); --g-thread: rgba(88, 86, 214, 0.11);
   --g-label-bg: rgba(255, 255, 255, 0.95); --g-label-ink: #1d1d1f; --g-label-line: rgba(0, 0, 0, 0.08); --g-label-shadow: rgba(15, 25, 45, 0.14);
   --g-ring: #ffffff; --g-pin-shadow: rgba(15, 25, 45, 0.3); --g-bubble: #ffffff; --g-bubble-ink: #1d1d1f;
@@ -145,7 +146,8 @@
   --g-shadow: initial; --g-rim: rgba(125, 175, 255, 0.6); --g-shade: rgba(0, 0, 0, 0.42);
   --g-spec: rgba(150, 190, 255, 0.11); --g-spec-0: rgba(150, 190, 255, 0);
   --g-night: #000000; --g-night-a: 0.3; --g-stars: 1; --g-star: #dfe8ff;
-  --g-war: rgba(255, 69, 58, 0.24); --g-war-line: rgba(255, 105, 97, 0.5);
+  --g-heat-1: rgba(10, 132, 255, 0.14); --g-heat-2: rgba(10, 132, 255, 0.24); --g-heat-3: rgba(10, 132, 255, 0.36); --g-heat-4: rgba(10, 132, 255, 0.5); --g-heat-5: rgba(10, 132, 255, 0.66);
+  --g-count: #409cff; --g-label-sub: #a1a1a6;
   --g-sel: rgba(10, 132, 255, 0.3); --g-sel-line: rgba(64, 156, 255, 0.75); --g-hover: rgba(10, 132, 255, 0.15); --g-thread: rgba(125, 122, 255, 0.17);
   --g-label-bg: rgba(26, 31, 42, 0.93); --g-label-ink: #f5f5f7; --g-label-line: rgba(255, 255, 255, 0.12); --g-label-shadow: rgba(0, 0, 0, 0.55);
   --g-ring: #f5f5f7; --g-pin-shadow: rgba(0, 0, 0, 0.65); --g-bubble: #1b2130; --g-bubble-ink: #f5f5f7;
@@ -369,7 +371,7 @@ input { caret-color: var(--accent); }
 .map-legend { display: inline-flex; align-items: center; gap: 12px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; }
 .map-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { display: inline-block; width: 12px; height: 12px; border-radius: 4px; }
-.sw.war { background: var(--g-war); box-shadow: inset 0 0 0 1px var(--g-war-line); }
+.sw.card { width: 14px; height: 10px; border-radius: 3px; background: var(--g-label-bg); box-shadow: inset 3px 0 0 var(--accent, #0071e3), 0 0 0 0.5px var(--g-label-line), 0 1px 3px var(--g-label-shadow); }
 .sw.dia { width: 9px; height: 9px; border-radius: 2px; transform: rotate(45deg); }
 .sw.dia.up { background: var(--up-mk); }
 .sw.dia.down { background: var(--down-mk); }
@@ -398,7 +400,6 @@ input { caret-color: var(--accent); }
 .gt-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cat, var(--ink-3)); flex: none; }
 .gt-meta:not([class*="cc-"]) .gt-dot { display: none; }
 .gt-t { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-md); font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
-.gt-rank { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--cat-pin); color: var(--cat-on); font: 700 12px/1 var(--font-ui); transform: translateY(2px); }
 .gt-n { margin-left: auto; padding-left: 10px; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
 .gt-b { margin-top: 4px; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
 .gt-sub { margin-top: 6px; font-size: var(--fs-xs); color: var(--ink-2); }

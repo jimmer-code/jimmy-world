@@ -20,7 +20,8 @@ const AUTO_SPEED = 0.0011;   // 自转：度 / 毫秒，约 5.5 分钟一圈
 const AUTO_IDLE = 2600;      // 交互结束多久后恢复自转
 const INERTIA_TAU = 380;     // 惯性衰减时间常数（毫秒）
 const MORPH_MS = 900;
-const HOME = { lng: 105, lat: 24 }; // 首屏朝向亚洲中心：rotate([-105, -24])
+const HOME = { lng: 105, lat: 24 }; // 地球首屏朝向亚洲中心：rotate([-105, -24])
+const FLAT_LNG = 150;               // 平面图中心经度：接缝落在大西洋，美洲不被切开
 const VIEW_KEY = "jworld.view";
 const AUTO_KEY = "jworld.autorotate";
 
@@ -36,7 +37,6 @@ const REGION_VIEW = {
 };
 
 const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
-const city = (place) => String(place || "").split(/[，,]/)[0].trim();
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, val) { try { localStorage.setItem(k, val); } catch { /* 无痕模式不记 */ } },
@@ -120,13 +120,11 @@ export function createMap({ el, on }) {
 
   let ed = null;
   let stories = [];
-  let sortedStories = [];
   let byId = new Map();
   let topRank = new Map();
   let feats = [];
   let LAND = null;
   let bboxes = [];
-  let warIso = new Set();
   let storyIso = new Map();
   let threadIso = new Set();
   let quakes = [];
@@ -148,7 +146,7 @@ export function createMap({ el, on }) {
       shadow: g("--g-shadow", ""), rim: g("--g-rim", "rgba(255,255,255,0.6)"), shade: g("--g-shade", "rgba(0,0,0,0.1)"),
       spec: g("--g-spec", "rgba(255,255,255,0.3)"), spec0: g("--g-spec-0", "rgba(255,255,255,0)"),
       night: g("--g-night", "#000"), nightA: Number(g("--g-night-a", "0.1")) || 0, stars: g("--g-stars") === "1", star: g("--g-star", "#fff"),
-      war: g("--g-war"), warLine: g("--g-war-line"), sel: g("--g-sel"), selLine: g("--g-sel-line"), hover: g("--g-hover"), thread: g("--g-thread"),
+      heat: [1, 2, 3, 4, 5].map((i) => g(`--g-heat-${i}`)), count: g("--g-count", "#0066cc"), labelSub: g("--g-label-sub", "#6e6e73"), sel: g("--g-sel"), selLine: g("--g-sel-line"), hover: g("--g-hover"), thread: g("--g-thread"),
       labelBg: g("--g-label-bg"), labelInk: g("--g-label-ink"), labelLine: g("--g-label-line"), labelShadow: g("--g-label-shadow"),
       ring: g("--g-ring", "#fff"), pinShadow: g("--g-pin-shadow", "rgba(0,0,0,0.25)"), bubble: g("--g-bubble"), bubbleInk: g("--g-bubble-ink"),
       up: g("--up-mk"), down: g("--down-mk"), flatMk: g("--flat-mk"), upT: g("--up"), downT: g("--down"),
@@ -325,9 +323,10 @@ export function createMap({ el, on }) {
     for (const f of feats) {
       const iso = f.properties.iso;
       if (st.mode === "news") {
+        const n = storyIso.get(iso)?.length || 0;
+        if (n) add(`h${heatStep(n)}`, pal.heat[heatStep(n)], null, f);
         if (st.region !== "global" && f.properties.region !== st.region) add("dim", pal.landDim, null, f);
-        if (threadIso.has(iso) && !warIso.has(iso)) add("thread", pal.thread, null, f);
-        if (warIso.has(iso)) add("war", pal.war, pal.warLine, f);
+        if (threadIso.has(iso)) add("thread", pal.thread, pal.selLine, f);
         if (iso === selIso || iso === st.country) add("sel", pal.sel, pal.selLine, f);
       } else if (st.mode === "stocks") {
         const val = stocks.get(iso)?.change_pct;
@@ -338,7 +337,7 @@ export function createMap({ el, on }) {
         }
       }
     }
-    const order = ["dim", "thread", "war", "d1", "d2", "d3", "d4", "u1", "u2", "u3", "u4", "sel"];
+    const order = ["h0", "h1", "h2", "h3", "h4", "dim", "thread", "d1", "d2", "d3", "d4", "u1", "u2", "u3", "u4", "sel"];
     groupsCache = order.filter((k) => m.has(k)).map((k) => {
       const g = m.get(k);
       return { fill: g.fill, line: g.line, fc: { type: "FeatureCollection", features: g.list } };
@@ -495,165 +494,231 @@ export function createMap({ el, on }) {
     else if (st.mode === "disaster") drawDisaster(now, obstacles, modeItems);
     const news = st.mode === "news";
     if (news && settled) drawArcs(now);
-    const cl = drawNews(news ? 1 : 0.16, obstacles, news && settled);
+    if (news && settled) drawNews(obstacles, true);
     let items = modeItems;
     if (news) {
       const marks = drawMarks(now);
-      items = labelItems(cl, marks);
+      items = labelItems(marks);
     }
     if (settled) drawLabels(placeLabels(items.sort((a, b) => (b.forced ? 1 : 0) - (a.forced ? 1 : 0) || (b.prio || 0) - (a.prio || 0)), obstacles));
     ctx.globalAlpha = 1;
     placeTip();
   }
 
-  /* ---------- 新闻点 ---------- */
+  /* ---------- 要闻：国家热度 + 国家件数标签 + 五件大事标题卡 ---------- */
+  // 地图上只有一种数字（「美国 14 件」）；五件大事不再编号，直接把标题卡钉在发生地。
   const prio = (s) => (topRank.has(s.id) ? 100 - topRank.get(s.id) : 0) + (Number(s.imp) || 0);
   const dimmed = (s) => (st.region !== "global" && s.region !== st.region) || (st.thread && !st.thread.has(s.id));
-  const pinR = () => (isDesktop() ? 12 : 13);
   const box = (x, y, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
+  const heatStep = (n) => (n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0);
+  let countryMarks = [];  // [{iso, zh, n, lng, lat, region}]
+  let cardIds = new Set(); // 本帧画了标题卡的事件
 
-  function clusters() {
-    const R = isDesktop() ? 24 : 30;
-    const out = [];
-    for (const s of sortedStories) {
-      const p = P(s.lng, s.lat);
-      if (!p) continue;
-      let hit = null;
-      for (const c of out) if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < R * R) { hit = c; break; }
-      if (hit) hit.members.push(s);
-      else out.push({ x: p.x, y: p.y, a: p.a, members: [s], leader: s });
-    }
-    for (const c of out) {
-      c.tops = c.members.filter((s) => topRank.has(s.id)).sort((a, b) => topRank.get(a.id) - topRank.get(b.id));
-      c.dim = c.members.every(dimmed);
-    }
-    return out;
+  function buildCountryMarks() {
+    const featBy = new Map(feats.map((f) => [f.properties.iso, f]));
+    countryMarks = [...storyIso].map(([iso, ids]) => {
+      const list = ids.map((id) => byId.get(id)).filter((s) => s && Number.isFinite(s.lng) && Number.isFinite(s.lat));
+      const f = featBy.get(iso);
+      if (!list.length && !f) return null;
+      // 件数少的国家标在国土中心；件数多的标在新闻发生地的平均位置（美国、俄罗斯的几何中心离新闻太远）
+      let ll = list.length >= 3 || !f ? [d3.mean(list, (s) => s.lng), d3.mean(list, (s) => s.lat)] : d3.geoCentroid(f);
+      if (!ll.every(Number.isFinite)) ll = [list[0]?.lng, list[0]?.lat];
+      const ss = ids.map((id) => byId.get(id)).filter(Boolean);
+      return { iso, zh: f?.properties.zh || ss[0]?.country || iso, n: ids.length, lng: ll[0], lat: ll[1], region: f?.properties.region, ids: new Set(ids) };
+    }).filter((c) => c && Number.isFinite(c.lng) && Number.isFinite(c.lat)).sort((a, b) => b.n - a.n);
   }
+  const countryDim = (c) => (st.region !== "global" && c.region !== st.region) || (st.thread && ![...c.ids].some((id) => st.thread.has(id)));
 
-  function drawPin(x, y, r, s) {
-    const c = pal.cat[catOf(s.cat)];
+  const overlapR = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const CHIP_H = 24;
+  function chipBox(c, p) {
+    const fn = fontOf(13, 600);
+    const fc = fontOf(13, 600);
+    const tw = measure(c.zh, fn) + 5 + measure(`${c.n} 件`, fc);
+    const ww = tw + 20;
+    return { x: p.x - ww / 2, y: p.y - CHIP_H / 2, w: ww, h: CHIP_H };
+  }
+  function drawChip(c, b, a) {
+    const on = st.country === c.iso || st.hoverIso === c.iso;
+    ctx.globalAlpha = a;
     ctx.save();
-    ctx.shadowColor = pal.pinShadow;
+    ctx.shadowColor = pal.labelShadow;
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 2;
+    rr(b.x, b.y, b.w, b.h, b.h / 2);
+    ctx.fillStyle = on ? pal.labelInk : pal.labelBg;
+    ctx.fill();
+    ctx.restore();
+    if (!on) { ctx.lineWidth = 0.5; ctx.strokeStyle = pal.labelLine; rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, b.h / 2); ctx.stroke(); }
+    const font = fontOf(13, 600);
+    ctx.font = font;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = on ? pal.labelBg : pal.labelInk;
+    ctx.fillText(c.zh, b.x + 10, b.y + b.h / 2 + 0.5);
+    ctx.fillStyle = on ? pal.labelBg : pal.count;
+    ctx.fillText(`${c.n} 件`, b.x + 10 + measure(c.zh, font) + 5, b.y + b.h / 2 + 0.5);
+  }
+
+  const CARD_H = 44;
+  function cardSize(s) {
+    const title = clipText(s.title, 16);
+    const sub = `${CAT[catOf(s.cat)]} · ${clipText(s.place || s.country || "", 12)}`;
+    const ww = Math.max(measure(title, fontOf(14, 600)), measure(sub, fontOf(12, 400))) + 30;
+    return { title, sub, ww };
+  }
+  function drawCard(s, b, anchor, a, info) {
+    const c = pal.cat[catOf(s.cat)];
+    const hl = st.hover === s.id || st.sel === s.id;
+    ctx.globalAlpha = a * 0.7;
     ctx.beginPath();
-    ctx.arc(x, y, r + 2, 0, TAU);
+    ctx.moveTo(anchor.x, anchor.y);
+    const ex = clamp(anchor.x, b.x + 10, b.x + b.w - 10);
+    const ey = anchor.y < b.y ? b.y : anchor.y > b.y + b.h ? b.y + b.h : b.y + b.h / 2;
+    ctx.lineTo(ex, ey);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = pal.labelInk;
+    ctx.stroke();
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.shadowColor = pal.labelShadow;
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 3;
+    rr(b.x, b.y, b.w, b.h, 11);
+    ctx.fillStyle = pal.labelBg;
+    ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = hl ? 1.5 : 0.5;
+    ctx.strokeStyle = hl ? c.c : pal.labelLine;
+    rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, 11);
+    ctx.stroke();
+    rr(b.x + 7, b.y + 9, 4, b.h - 18, 2);
+    ctx.fillStyle = c.c;
+    ctx.fill();
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = fontOf(14, 600);
+    ctx.fillStyle = pal.labelInk;
+    ctx.fillText(info.title, b.x + 18, b.y + 16);
+    ctx.font = fontOf(12, 400);
+    ctx.fillStyle = pal.labelSub;
+    ctx.fillText(info.sub, b.x + 18, b.y + 32);
+  }
+  function drawAnchor(x, y, cat) {
+    const c = pal.cat[catOf(cat)];
+    ctx.save();
+    ctx.shadowColor = pal.pinShadow;
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.arc(x, y, 6.5, 0, TAU);
     ctx.fillStyle = pal.ring;
     ctx.fill();
     ctx.restore();
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fillStyle = c.pin;
-    ctx.fill();
-    ctx.fillStyle = c.on;
-    ctx.font = fontOf(r >= 13 ? 14 : 13, 700);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(topRank.get(s.id) + 1), x, y + 0.5);
-  }
-  function drawDot(x, y, r, cat) {
-    const c = pal.cat[catOf(cat)];
-    const a = ctx.globalAlpha;
-    ctx.globalAlpha = a * 0.22;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 4.5, 0, TAU);
+    ctx.arc(x, y, 4.5, 0, TAU);
     ctx.fillStyle = c.c;
     ctx.fill();
-    ctx.globalAlpha = a;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fill();
-    ctx.lineWidth = 1.25;
-    ctx.strokeStyle = pal.ring;
-    ctx.stroke();
-  }
-  function drawBubble(x, y, r, n, cat) {
-    const c = pal.cat[catOf(cat)];
-    const a = ctx.globalAlpha;
-    ctx.globalAlpha = a * 0.16;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 5, 0, TAU);
-    ctx.fillStyle = c.c;
-    ctx.fill();
-    ctx.globalAlpha = a;
-    ctx.save();
-    ctx.shadowColor = pal.pinShadow;
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 1;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fillStyle = pal.bubble;
-    ctx.fill();
-    ctx.restore();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = c.c;
-    ctx.stroke();
-    ctx.fillStyle = pal.bubbleInk;
-    ctx.font = fontOf(13, 600);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(n), x, y + 0.5);
-  }
-  function drawBadge(x, y, text) {
-    const font = fontOf(12, 600);
-    const bw = Math.max(22, measure(text, font) + 12);
-    ctx.save();
-    ctx.shadowColor = pal.pinShadow;
-    ctx.shadowBlur = 5;
-    ctx.shadowOffsetY = 1;
-    rr(x - bw / 2, y - 9, bw, 18, 9);
-    ctx.fillStyle = pal.bubble;
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = pal.bubbleInk;
-    ctx.font = font;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, x, y + 0.5);
-    return bw;
   }
 
-  function drawNews(layerA, obstacles, interactive) {
-    const cl = clusters();
-    cl.sort((a, b) => (a.tops.length ? 1 : 0) - (b.tops.length ? 1 : 0) || (a.dim ? 0 : 1) - (b.dim ? 0 : 1));
-    const pr = pinR();
-    const desk = isDesktop();
-    for (const c of cl) {
-      ctx.globalAlpha = layerA * c.a * (c.dim ? 0.3 : 1);
-      const live = interactive && c.a > 0.35;
-      const n = c.members.length;
-      if (c.tops.length) {
-        const step = pr * 2 + 5;
-        c.tops.forEach((s, i) => {
-          const x = c.x + (i - (c.tops.length - 1) / 2) * step;
-          drawPin(x, c.y, pr, s);
-          pinPos.set(s.id, [x, c.y]);
-          obstacles.push(box(x, c.y, pr + 3));
-          if (live) hits.push({ x, y: c.y, r: pr + 6, type: "story", id: s.id });
-        });
-        const rest = n - c.tops.length;
-        if (rest > 0) {
-          const bx = c.x + ((c.tops.length - 1) / 2) * step + pr * 0.95;
-          const by = c.y - pr * 0.95;
-          const bw = drawBadge(bx, by, `+${rest}`);
-          obstacles.push({ x: bx - bw / 2, y: by - 9, w: bw, h: 18 });
-          if (live) hits.push({ x: bx, y: by, r: 12, type: "cluster", c });
-        }
-      } else if (n > 1) {
-        const r = Math.min(10 + n * 1.1, 17);
-        drawBubble(c.x, c.y, r, n, c.leader.cat);
-        obstacles.push(box(c.x, c.y, r + 3));
-        if (live) hits.push({ x: c.x, y: c.y, r: r + 5, type: "cluster", c });
-      } else {
-        const s = c.leader;
-        const r = 4 + clamp((Number(s.imp) || 5) - 5, 0, 5) * 0.45;
-        drawDot(c.x, c.y, r, s.cat);
-        obstacles.push(box(c.x, c.y, r + 2));
-        if (live) hits.push({ x: c.x, y: c.y, r: Math.max(r + 7, desk ? 11 : 17), type: "story", id: s.id });
+  function drawNews(obstacles, interactive) {
+    cardIds = new Set();
+    const B = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
+    const free = (b) => b.x >= B.x0 && b.y >= B.y0 && b.x + b.w <= B.x1 && b.y + b.h <= B.y1 && !blocks.some((q) => overlapR(q, b));
+    const live = (p) => p && p.a > 0.35 && p.x > B.x0 && p.x < B.x1;
+    // 五件大事的发生地（类别色点）先定下来，国家标签和卡片都要让开它们
+    const tops = [...topRank.keys()].map((id) => byId.get(id)).filter(Boolean);
+    const anchors = [];
+    for (const s of tops) {
+      const p = P(s.lng, s.lat, 0);
+      if (!live(p)) continue;
+      anchors.push({ s, p });
+      pinPos.set(s.id, [p.x, p.y]);
+    }
+    const countryDots = [];
+    for (const id of st.country ? storyIso.get(st.country) || [] : []) {
+      const s = byId.get(id);
+      const p = s && !topRank.has(id) ? P(s.lng, s.lat, 0) : null;
+      if (live(p)) countryDots.push({ s, p });
+    }
+    const dots = [...anchors, ...countryDots].map((o) => box(o.p.x, o.p.y, 7));
+    const taken = [];
+    // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
+    const placeChip = (ch) => {
+      for (const dy of [0, 18, -18, 30, -30, 44]) {
+        const b = { ...ch.b, y: ch.b.y + dy };
+        const pad = { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 };
+        if (free(b) && !taken.some((q) => overlapR(q, pad)) && !dots.some((q) => overlapR(q, b))) { ch.b = b; taken.push(b); ch.ok = true; return; }
       }
+    };
+    // 1) 2 件以上的国家标签先占位：新闻多的国家一定看得见
+    const chips = [];
+    for (const c of countryMarks) {
+      const p = P(c.lng, c.lat, 0);
+      if (!live(p)) continue;
+      const ch = { c, p, b: chipBox(c, p), must: c.n >= 2 || c.iso === st.country, ok: false };
+      chips.push(ch);
+      if (ch.must) placeChip(ch);
+    }
+    // 2) 五件大事：标题卡在发生地周围找空位，绕开国家标签和其它卡片
+    const cards = [];
+    const desk = isDesktop();
+    for (const { s, p } of anchors) {
+      if (!desk) break; // 手机屏太小：只留发生地的点，标题看右栏
+      const info = cardSize(s);
+      const ww = info.ww;
+      let pick = null;
+      for (const d of [56, 86, 120, 160, 210]) {
+        for (const ang of [-60, -120, -30, -150, 30, 150, 60, 120, -90, 90]) {
+          const r = ang * RAD;
+          const cx = p.x + Math.cos(r) * d * 1.1;
+          const cy = p.y + Math.sin(r) * d * 0.62;
+          const b = { x: cx - ww / 2, y: cy - CARD_H / 2, w: ww, h: CARD_H };
+          const pad = { x: b.x - 4, y: b.y - 4, w: b.w + 8, h: b.h + 8 };
+          if (!free(b) || taken.some((q) => overlapR(q, pad)) || anchors.some((o) => overlapR(box(o.p.x, o.p.y, 8), pad))) continue;
+          pick = b;
+          break;
+        }
+        if (pick) break;
+      }
+      if (!pick) continue;
+      taken.push(pick);
+      cards.push({ s, p, b: pick, info });
+    }
+    // 3) 剩下 1 件的国家：有空位才标
+    for (const ch of chips) if (!ch.ok && !ch.must) placeChip(ch);
+    // 绘制顺序：国家标签 → 连线与卡片 → 发生地的点
+    for (const ch of chips) {
+      if (!ch.ok) continue;
+      drawChip(ch.c, ch.b, ch.p.a * (countryDim(ch.c) ? 0.35 : 1));
+      obstacles.push(ch.b);
+      if (interactive) hits.push({ rect: ch.b, type: "country", iso: ch.c.iso, ll: [ch.c.lng, ch.c.lat] });
+    }
+    for (const cd of cards) {
+      const a = cd.p.a * (dimmed(cd.s) ? 0.35 : 1);
+      drawCard(cd.s, cd.b, cd.p, a, cd.info);
+      obstacles.push(cd.b);
+      cardIds.add(cd.s.id);
+      if (interactive) hits.push({ rect: cd.b, type: "story", id: cd.s.id });
+    }
+    // 点开某个国家时，把它的每件事都标出来（类别色小点，悬停看标题）
+    for (const { s, p } of countryDots) {
+      ctx.globalAlpha = p.a;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.5, 0, TAU);
+      ctx.fillStyle = pal.cat[catOf(s.cat)].c;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pal.ring;
+      ctx.stroke();
+      if (interactive) hits.push({ x: p.x, y: p.y, r: 10, type: "story", id: s.id });
+    }
+    for (const { s, p } of anchors) {
+      ctx.globalAlpha = p.a * (dimmed(s) ? 0.35 : 1);
+      drawAnchor(p.x, p.y, s.cat);
+      obstacles.push(box(p.x, p.y, 8));
+      if (interactive) hits.push({ x: p.x, y: p.y, r: 12, type: "story", id: s.id });
     }
     ctx.globalAlpha = 1;
-    return cl;
   }
 
   // 选中 / 悬停：在真实位置叠醒目标记，选中的带呼吸光环
@@ -667,7 +732,7 @@ export function createMap({ el, on }) {
       if (!p) continue;
       const pos = pinPos.get(s.id) || [p.x, p.y];
       const top = topRank.has(s.id);
-      const r = top ? pinR() + 2 : 7;
+      const r = top ? 6 : 7;
       const c = pal.cat[catOf(s.cat)];
       ctx.globalAlpha = p.a;
       if (s.id === st.sel && !reducedMotion()) {
@@ -687,8 +752,7 @@ export function createMap({ el, on }) {
       ctx.globalAlpha = p.a * 0.6;
       ctx.stroke();
       ctx.globalAlpha = p.a;
-      if (top) drawPin(pos[0], pos[1], r, s);
-      else {
+      {
         ctx.save();
         ctx.shadowColor = pal.pinShadow;
         ctx.shadowBlur = 6;
@@ -900,27 +964,12 @@ export function createMap({ el, on }) {
   }
 
   /* ---------- 标签：防碰撞 ---------- */
-  function labelItems(cl, marks) {
-    const pr = pinR();
-    const forced = marks.map(({ s, x, y, r, a }) => ({
+  function labelItems(marks) {
+    // 选中 / 悬停事件的标题；已经有标题卡的大事不再重复
+    return marks.filter((m) => !cardIds.has(m.s.id)).map(({ s, x, y, r, a }) => ({
       key: `s-${s.id}`, id: s.id, x, y, r, a, fs: 15, wt: 600, cat: s.cat, forced: true,
       parts: [{ t: clipText(s.title, 18) }], prio: 1000,
     }));
-    if (!isDesktop()) return forced;
-    const markIds = new Set(marks.map((m) => m.s.id));
-    const limit = Math.round(clamp(6 + Math.log2(v.zoom) * 5, 6, 16));
-    const cand = cl.filter((c) => !c.dim && c.a > 0.6 && !markIds.has((c.tops[0] || c.leader).id))
-      .sort((a, b) => prio(b.tops[0] || b.leader) - prio(a.tops[0] || a.leader))
-      .slice(0, limit)
-      .map((c) => {
-        const lead = c.tops[0] || c.leader;
-        const span = c.tops.length ? ((c.tops.length - 1) / 2) * (pr * 2 + 5) + pr + 3 : c.members.length > 1 ? 18 : 8;
-        return {
-          key: `s-${lead.id}`, id: lead.id, x: c.x, y: c.y, r: span + (c.tops.length && c.members.length > c.tops.length ? 12 : 0),
-          a: c.a, fs: 12, wt: 500, cat: lead.cat, parts: [{ t: clipText(lead.title, 15) }], prio: prio(lead),
-        };
-      });
-    return [...forced, ...cand];
   }
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   function placeLabels(items, obstacles) {
@@ -1059,18 +1108,9 @@ export function createMap({ el, on }) {
 
   const metaRow = (cat, ...bits) => `<div class="gt-meta ${ccls(cat)}"><i class="gt-dot"></i>${bits.filter(Boolean).map((b) => `<span>${esc(b)}</span>`).join("")}</div>`;
   function storyTip(s) {
-    const rank = topRank.has(s.id) ? topRank.get(s.id) + 1 : null;
-    return `${metaRow(s.cat, CAT[catOf(s.cat)], s.place)}
-      <div class="gt-t">${rank ? `<b class="gt-rank ${ccls(s.cat)}">${rank}</b>` : ""}${esc(s.title)}</div>
+    return `${metaRow(s.cat, topRank.has(s.id) ? "今日大事" : "", CAT[catOf(s.cat)], s.place)}
+      <div class="gt-t">${esc(s.title)}</div>
       ${s.brief ? `<p class="gt-b">${esc(oneSentence(s.brief, 70))}</p>` : ""}`;
-  }
-  function clusterTip(c) {
-    const places = new Set(c.members.map((s) => city(s.place)));
-    const title = places.size === 1 ? city(c.leader.place) : `${city(c.leader.place)}一带`;
-    const list = [...c.members].sort((a, b) => prio(b) - prio(a));
-    return `<div class="gt-t">${esc(title)}<span class="gt-n">${c.members.length} 件</span></div>
-      <ul class="gt-list">${list.slice(0, 4).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>
-      ${list.length > 4 ? `<p class="gt-b">另有 ${list.length - 4} 件</p>` : ""}`;
   }
   function countryTip(f) {
     const ids = storyIso.get(f.properties.iso) || [];
@@ -1140,7 +1180,7 @@ export function createMap({ el, on }) {
     let cursor = "";
     if (hit) {
       cursor = "pointer";
-      setHoverIso(null);
+      setHoverIso(hit.type === "country" ? hit.iso : null);
       if (hit.type === "story") {
         setHover(hit.id);
         const s = byId.get(hit.id);
@@ -1148,7 +1188,7 @@ export function createMap({ el, on }) {
       } else {
         setHover(null);
         if (tip?.pinned) { canvas.style.cursor = cursor; return; }
-        if (hit.type === "cluster") showTip(clusterTip(hit.c), [hit.c.leader.lng, hit.c.leader.lat], { key: `c${hit.c.members.map((m) => m.id).join(",")}` });
+        if (hit.type === "country") { const f = feats.find((x) => x.properties.iso === hit.iso); if (f) showTip(countryTip(f), hit.ll, { key: `k${hit.iso}` }); }
         else if (hit.type === "cp") showTip(cpTip(hit.cp), [hit.cp.lng, hit.cp.lat], { key: `p${hit.cp.name}` });
         else if (hit.type === "qk") showTip(quakeTip(hit.q), [hit.q.lng, hit.q.lat], { key: `q${hit.q.time}${hit.q.lng}` });
         else if (hit.type === "dz") showTip(disasterTip(hit.d), [hit.d.lng, hit.d.lat], { key: `d${hit.d.lng}${hit.d.lat}` });
@@ -1177,11 +1217,10 @@ export function createMap({ el, on }) {
     const hit = hitAt(x, y);
     if (hit) {
       if (hit.type === "story") { hideTip(true); on.story?.(hit.id); return; }
-      if (hit.type === "cluster") {
-        const c = hit.c;
-        const places = new Set(c.members.map((s) => city(s.place)));
+      if (hit.type === "country") {
+        const f = feats.find((x) => x.properties.iso === hit.iso);
         hideTip(true);
-        on.cluster?.(c.members.map((s) => s.id), places.size === 1 ? city(c.leader.place) : `${city(c.leader.place)}一带`, [c.leader.lng, c.leader.lat]);
+        on.country?.(storyIso.get(hit.iso) || [], f?.properties.zh || "", hit.iso);
         return;
       }
       if (hit.type === "cp") { showTip(cpTip(hit.cp), [hit.cp.lng, hit.cp.lat], { pinned: true }); return; }
@@ -1364,7 +1403,7 @@ export function createMap({ el, on }) {
     return { lng: c, lat: (lo + hi) / 2, zoom: clamp(Math.min(zx, zy), 1, maxZ + 1) };
   }
   function regionTarget(id) {
-    if (id === "global" || !REGION_BOX[id]) return viewMode === "globe" ? { ...REGION_VIEW.global } : { lng: HOME.lng, lat: 10, zoom: 1 };
+    if (id === "global" || !REGION_BOX[id]) return viewMode === "globe" ? { ...REGION_VIEW.global } : { lng: FLAT_LNG, lat: 10, zoom: 1 };
     if (viewMode === "globe") return { ...REGION_VIEW[id] };
     const [W0, S0, E0, N0] = REGION_BOX[id];
     const zx = ((w - inset) * 0.86) / ((E0 - W0) * RAD * 0.8707 * baseF);
@@ -1418,8 +1457,6 @@ export function createMap({ el, on }) {
       byId = new Map(all.map((s) => [s.id, s]));
       topRank = new Map((ed.top || []).filter((id) => byId.has(id)).slice(0, 5).map((id, i) => [id, i]));
       stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng));
-      sortedStories = [...stories].sort((a, b) => prio(b) - prio(a));
-      warIso = new Set(all.filter((s) => s.cat === "conflict" && s.iso3).map((s) => s.iso3));
       storyIso = new Map();
       for (const s of all) if (s.iso3) { if (!storyIso.has(s.iso3)) storyIso.set(s.iso3, []); storyIso.get(s.iso3).push(s.id); }
       quakes = [...(ed.data?.quakes || [])].filter((q) => Number.isFinite(q?.mag)).sort((a, b) => a.mag - b.mag);
@@ -1430,13 +1467,14 @@ export function createMap({ el, on }) {
         geo = makeGeo(countries);
         mountedCountries = countries;
       }
+      buildCountryMarks();
       Object.assign(st, { mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null });
       threadIso = new Set();
       groupsCache = null;
       flight = null;
       inertia = null;
       hideTip(true);
-      Object.assign(v, { lng: HOME.lng, lat: viewMode === "globe" ? HOME.lat : 10, zoom: 1 });
+      Object.assign(v, viewMode === "globe" ? { lng: HOME.lng, lat: HOME.lat, zoom: 1 } : { lng: FLAT_LNG, lat: 10, zoom: 1 });
       zoomTarget = 1;
       lastInteract = performance.now() - AUTO_IDLE + 1400;
       scheduleAuto(1460);
@@ -1519,6 +1557,8 @@ export function createMap({ el, on }) {
       v.zoom = zoomTarget = clamp(v.zoom, z0, z1);
       const to = next === "flat" ? 1 : 0;
       if (reducedMotion()) { morph = to; morphAnim = null; } else morphAnim = { from: morph, to, start: performance.now(), dur: MORPH_MS };
+      // 全球视野下切换：平面图转到东经 150°，地球转回亚洲
+      if (st.region === "global" && st.sel == null && !st.country && !st.thread) flyTo(regionTarget("global"));
       groupsCache = null;
       interacted();
       kick();
