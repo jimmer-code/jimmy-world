@@ -30,6 +30,13 @@ export function marketPlan(doc, nowMs) {
   return { show: has, live, wait: !doc ? FAST_MS : live ? FAST_MS : SLOW_MS };
 }
 
+// 实时大盘卡已经覆盖了某个 A 股交易日的哪些内容：A 股复盘卡据此去掉重复的指数 / 成交额 / 国家队
+export function cnCover(doc, nowMs, tradeDate) {
+  const cn = doc?.cn;
+  if (!tradeDate || !marketPlan(doc, nowMs).show || !(cn?.indices || []).length || cn.trade_date !== tradeDate) return null;
+  return { idx: true, turn: num(cn.turnover_bn) != null, nt: !!(doc.nt && doc.nt.date === tradeDate) };
+}
+
 // ---------- 概要：全部由行情确定性生成，不经 LLM ----------
 const move = (pct) => {
   const v = num(pct);

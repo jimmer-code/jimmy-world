@@ -150,15 +150,16 @@ function ntBadge(a) {
   return `<div class="ash-nt"><span class="nt-badge nt-${lv}">国家队：${esc(nt.title)}</span><span class="nt-src">来源 ${esc(nt.source || "panel.kangupiao.cn")}</span></div>`;
 }
 
-function ashareCard(ed) {
+// cover：实时大盘卡已展示同一交易日的 { idx, turn, nt }，这里就不再重复，卡名改「A 股复盘」，只留盘面结构与要点
+export function ashareCard(ed, cover = null) {
   const a = ashOf(ed);
   if (!a) return "";
   const pm = editionKind(ed) === "pm";
-  const idx = ASH_IDX.map(([id, zh]) => [zh, ashIndex(a.indices, id)]).filter(([, x]) => x);
-  const turn = fmtYi(a.turnover_bn);
+  const idx = cover?.idx ? [] : ASH_IDX.map(([id, zh]) => [zh, ashIndex(a.indices, id)]).filter(([, x]) => x);
+  const turn = cover?.turn ? "" : fmtYi(a.turnover_bn);
   const delta = turnDelta(a.turnover_delta_bn);
   const breadth = breadthBlock(a.breadth);
-  const nt = ntBadge(a);
+  const nt = cover?.nt ? "" : ntBadge(a);
   const pad = indRows(a.leaders).some((x) => showLead(x, false)) || indRows(a.laggards).some((x) => showLead(x, true));
   const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true, pad });
   const pol = (Array.isArray(a.policy_highlights) ? a.policy_highlights : []).filter((x) => x && x.title).slice(0, 4);
@@ -166,9 +167,9 @@ function ashareCard(ed) {
   const note = ed.data_notes?.ashare;
   const pill = ashPill(a, ed);
   return `<article class="tile brief" id="baro-ashare">
-    <header class="tile-h"><h3>${ashTitle(a, ed)}</h3>${pill ? `<span class="pill num">${esc(pill)}</span>` : ""}</header>
+    <header class="tile-h"><h3>${cover ? "A 股复盘" : ashTitle(a, ed)}</h3>${pill ? `<span class="pill num">${esc(pill)}</span>` : ""}</header>
     ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
-    <div class="ash-top">
+    <div class="ash-top${idx.length ? "" : " is-solo"}">
       ${idx.length ? `<ul class="stocks">${idx.map(([zh, x]) => stockRow(zh, fmtNum(num(x.price), 2), x.change_pct)).join("")}</ul>` : ""}
       ${turn || breadth || nt ? `<div class="ash-stats">
         ${turn ? `<div class="ash-turn"><span class="ash-k">两市成交额</span><b class="ash-v"><span class="num">${turn.split(" ")[0]}</span><small>${turn.split(" ")[1] || ""}</small></b>${delta}</div>` : ""}
@@ -296,8 +297,8 @@ export function calendarCard(ed, live = LIVE_OFF) {
   </article>`;
 }
 
-export function renderBriefing(ed, live = LIVE_OFF) {
-  return ashareCard(ed) + calendarCard(ed, live);
+export function renderBriefing(ed, live = LIVE_OFF, cover = null) {
+  return ashareCard(ed, cover) + calendarCard(ed, live);
 }
 
 /* ---------- 右栏「市场」页签：首屏直达 ---------- */

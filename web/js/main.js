@@ -7,9 +7,9 @@ import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { renderDetail, renderList } from "./detail.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, renderBriefing, calendarCard, marketTab, FX_KEY } from "./barometer.js";
+import { renderPulse, renderBarometer, renderBriefing, ashareCard, calendarCard, marketTab, FX_KEY } from "./barometer.js";
 import { LIVE_URL, TICK_MS, REFRESH_MS, mergeCalendar, pollPlan } from "./livecal.js";
-import { MARKET_LIVE_URL, marketPlan, marketLiveCard } from "./marketlive.js";
+import { MARKET_LIVE_URL, marketPlan, marketLiveCard, cnCover } from "./marketlive.js";
 
 const $ = (id) => document.getElementById(id);
 const railEl = $("rail");
@@ -640,7 +640,8 @@ function renderAll() {
   // 市场焦点：首屏正下方的双栏大卡（早报晚报都放这里，标题随早晚报变化）；日程在最新版次叠加快轨
   const opt = liveOpt();
   const calView = liveEd();
-  const briefing = renderBriefing(calView, opt);
+  mkt.coverKey = JSON.stringify(mktCover());
+  const briefing = renderBriefing(calView, opt, mktCover());
   $("briefing").innerHTML = (isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "") + briefing;
   $("sec-briefing").hidden = !$("briefing").children.length;
   $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
@@ -715,13 +716,19 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /* ---------- 实时大盘（data/market-live.json，只叠加到最新版次） ---------- */
-const mkt = { doc: null, timer: 0, busy: false };
+const mkt = { doc: null, timer: 0, busy: false, coverKey: "null" };
+// 实时卡与版次 A 股数据是同一交易日时，A 股复盘卡去掉重复的指数 / 成交额 / 国家队
+const mktCover = () => (isLatest() ? cnCover(mkt.doc, Date.now(), state.ed?.data?.ashare?.trade_date) : null);
 // 局部重渲染：只换 #mkt-live，不动其它卡；卡出现 / 消失时连带「今日市场」整段显隐
 function renderMarketLive() {
   const html = isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "";
   const card = $("mkt-live");
   if (card) { if (html) card.outerHTML = html; else card.remove(); }
   else if (html) $("briefing").insertAdjacentHTML("afterbegin", html);
+  const cover = mktCover();
+  const key = JSON.stringify(cover);
+  const ash = $("baro-ashare");
+  if (key !== mkt.coverKey && ash) { mkt.coverKey = key; ash.outerHTML = ashareCard(state.ed, cover); }
   $("sec-briefing").hidden = !$("briefing").children.length;
 }
 async function mktFetch() {
