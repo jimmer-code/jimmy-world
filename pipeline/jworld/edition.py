@@ -114,6 +114,7 @@ def build_edition(
     stats: dict,
     model: str,
     version: int = 1,
+    edition_type: str | None = None,
 ) -> dict:
     clean_threads = [
         {
@@ -128,6 +129,7 @@ def build_edition(
     return {
         "version": version,
         "id": edition,
+        "edition_type": edition_type or ("pm" if edition.endswith("-pm") else "am"),
         "generated": generated,
         "stats": stats,
         "model": model,
@@ -141,7 +143,7 @@ def build_edition(
     }
 
 
-def update_index(out_dir: str | Path, edition: dict, max_items: int = config.INDEX_MAX) -> list[dict]:
+def update_index(out_dir: str | Path, edition: dict, max_items: int = 30) -> list[dict]:
     path = Path(out_dir) / INDEX
     entries: list[dict] = []
     if path.exists():
@@ -162,6 +164,24 @@ def update_index(out_dir: str | Path, edition: dict, max_items: int = config.IND
     entries.insert(0, entry)
     entries = entries[:max_items]
     atomic_write_json(path, entries)
+    return entries
+
+
+def rebuild_index(out_dir: str | Path, max_items: int = config.INDEX_MAX) -> list[dict]:
+    """扫描 editions 全量重建索引，避免旧 index 损坏时丢历史。"""
+    directory = Path(out_dir) / EDITIONS
+    entries = []
+    for path in directory.glob("*.json") if directory.is_dir() else []:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or not doc.get("id"):
+            continue
+        entries.append({"id": doc["id"], "generated": doc.get("generated", ""), "headline": doc.get("headline", ""), "stories": len(doc.get("stories", [])) if isinstance(doc.get("stories"), list) else doc.get("stories", 0)})
+    entries.sort(key=lambda row: row["id"], reverse=True)
+    entries = entries[:max_items]
+    atomic_write_json(Path(out_dir) / INDEX, entries)
     return entries
 
 
@@ -192,5 +212,5 @@ def save(out_dir: str | Path, edition: dict) -> dict:
     edition_path = out_dir / EDITIONS / f"{edition['id']}.json"
     atomic_write_json(edition_path, edition)
     atomic_write_json(out_dir / LATEST, edition)
-    update_index(out_dir, edition)
+    rebuild_index(out_dir)
     return {"edition": str(edition_path), "latest": str(out_dir / LATEST)}

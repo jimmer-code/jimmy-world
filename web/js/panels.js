@@ -1,11 +1,11 @@
-// 右侧栏两个页签（五件大事 / 主线）、下方「主线进展」和「全部要闻」。
-// 全部要闻只在页面下方出现一次；它的地区跟随地图上的地区选择，不再单设地区筛选。
+// 右侧栏三个页签（要闻 / 市场 / 主线）、下方「主线进展」和「全部要闻」。
+// 全部要闻只在页面下方出现一次；它的地区跟随地球上的地区选择，不再单设地区筛选。
 // 故事和主线的点击（data-story / data-thread）由 main.js 统一处理；这里只管筛选控件。
-import { CAT, CAT_KEYS, REGION_ZH, esc, ccls, catOf, editionLabel, oneSentence } from "./util.js";
+import { CAT, CAT_KEYS, REGION_ZH, esc, ccls, catOf, editionLabel, oneSentence, icon } from "./util.js";
 import { topCard, metaBits } from "./detail.js";
 
-const TABS = [["top", "五件大事"], ["threads", "主线"]];
-const CATALOG_FIRST = 16;
+export const TABS = [["news", "要闻"], ["market", "市场"], ["threads", "主线"]];
+const CATALOG_FIRST = 12;
 
 function filterStories(stories, f) {
   const q = f.q.trim().toLowerCase();
@@ -25,31 +25,39 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
   const hasChina = () => sorted.some((s) => s.is_china);
 
   /* ---------- 右侧栏页签 ---------- */
-  function railTabs(tab) {
-    const body = tab === "threads" ? threadTab() : topTab();
-    const n = { top: ctx.top.length, threads: ctx.threads.length };
+  function railTabs(tab, marketHtml) {
+    const ids = TABS.filter(([id]) => id !== "market" || marketHtml).map(([id]) => id);
+    const cur = ids.includes(tab) ? tab : "news";
+    const body = cur === "threads" ? threadTab() : cur === "market" ? marketHtml : topTab();
+    const n = { threads: ctx.threads.length };
+    const i = ids.indexOf(cur);
     return `
-    <div class="tabs"><div class="tabs-seg" role="tablist" aria-label="今日要闻">${TABS.map(([id, zh]) =>
-      `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === tab}">${zh}${id === "threads" && n.threads ? `<span class="tab-n">${n.threads}</span>` : ""}</button>`).join("")}</div></div>
-    <h2 class="rail-mtitle">五件大事</h2>
-    <div class="v-body tab-body">${body}</div>`;
+    <div class="rail-tabs"><div class="seg seg-fill" role="tablist" aria-label="今日要闻" style="--n:${ids.length};--i:${i}">
+      <i class="seg-thumb" aria-hidden="true"></i>
+      ${TABS.filter(([id]) => ids.includes(id)).map(([id, zh]) =>
+        `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === cur}">${zh}${id === "threads" && n.threads ? `<span class="tab-n num">${n.threads}</span>` : ""}</button>`).join("")}
+    </div></div>
+    <div class="v-body tab-body" data-tab-body="${cur}">${body}</div>`;
   }
 
   function topTab() {
     const tops = ctx.top.map((id) => ctx.byId.get(id)).filter(Boolean);
     if (!tops.length) return `<p class="empty">本期暂无五件大事。</p>`;
-    return `<ol class="tcards">${tops.map((s, i) => topCard(s, i, ctx)).join("")}</ol>`;
+    const rest = ctx.stories.length - tops.length;
+    return `<h2 class="rail-h">今日五件大事</h2>
+      <ol class="tcards">${tops.map((s, i) => topCard(s, i, ctx)).join("")}</ol>
+      ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
   }
 
   function threadTab() {
     const ts = ctx.threads;
     if (!ts.length) return `<p class="empty">本期暂无主线。</p>`;
-    return `<ul class="tlist">${ts.map((t) => {
+    return `<h2 class="rail-h">今日主线</h2><ul class="tlist">${ts.map((t) => {
       const ids = (t.story_ids || []).filter((id) => ctx.byId.has(id));
       const lead = ctx.byId.get(ids[0]);
       return `<li><button type="button" class="titem ${ccls(lead ? lead.cat : null)}" data-thread="${esc(t.id)}">
-        <span class="ti-h"><b><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</b><span class="ti-n mono">${ids.length} 件</span></span>
-        <span class="ti-note">${esc(t.note || "")}</span>
+        <span class="ti-h"><b><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</b><span class="ti-n num">${ids.length} 件</span>${icon("chevR", 16)}</span>
+        ${t.note ? `<span class="ti-note">${esc(t.note)}</span>` : ""}
       </button></li>`;
     }).join("")}</ul>`;
   }
@@ -58,7 +66,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
   function renderThreads() {
     const ts = ctx.threads;
     threadsEl.closest(".sec").hidden = !ts.length;
-    threadsEl.innerHTML = ts.map((t) => {
+    threadsEl.innerHTML = ts.map((t, k) => {
       const ids = (t.story_ids || []).filter((id) => ctx.byId.has(id));
       const items = ids.map((id) => ctx.byId.get(id)).sort((a, b) => (b.imp || 0) - (a.imp || 0));
       const lead = items[0];
@@ -69,14 +77,19 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
         seen.add(n);
         return true;
       });
-      return `<article class="thread ${ccls(lead ? lead.cat : null)}">
-        <button type="button" class="th-h" data-thread="${esc(t.id)}" aria-label="在地图上查看主线：${esc(t.name)}"><b><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</b><span class="mono">${ids.length} 件</span></button>
-        <p class="th-note">${esc(t.note || "")}</p>
+      const wide = k === 0 && ts.length > 2 ? " is-wide" : "";
+      return `<article class="tile thread ${ccls(lead ? lead.cat : null)}${wide}">
+        <header class="th-h">
+          <h3><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</h3>
+          <span class="num th-n">${ids.length} 件</span>
+          <button type="button" class="btn-tint" data-thread="${esc(t.id)}" aria-label="在地球上查看主线：${esc(t.name)}">${icon("globe", 14)}在地球上看</button>
+        </header>
+        ${t.note ? `<p class="th-note">${esc(t.note)}</p>` : ""}
         <ul class="th-chips">${items.slice(0, 8).map((s) =>
           `<li><button type="button" class="schip ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i>${esc(s.title)}</button></li>`).join("")}
           ${items.length > 8 ? `<li><button type="button" class="schip more" data-thread="${esc(t.id)}">+${items.length - 8}</button></li>` : ""}</ul>
         ${hist.length ? `<ol class="th-hist">${hist.map((h) =>
-          `<li><span class="mono">${esc(editionLabel(h.edition))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol>` : ""}
+          `<li><span class="num">${esc(editionLabel(h.edition))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol>` : ""}
       </article>`;
     }).join("");
   }
@@ -84,11 +97,11 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
   /* ---------- 全部要闻 ---------- */
   function catalogTools() {
     const seg = (v, label, on) => `<button type="button" data-cf="china" data-v="${v}" aria-pressed="${on}">${label}</button>`;
-    const chip = (k, v, label, on) => `<button type="button" class="chip" data-cf="${k}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
+    const chip = (k, v, label, on, cat) => `<button type="button" class="chip${cat ? ` ${ccls(cat)}` : ""}" data-cf="${k}" data-v="${v}" aria-pressed="${on}">${cat ? `<i class="dotc" aria-hidden="true"></i>` : ""}${label}</button>`;
     return `<div class="ctools">
-      ${hasChina() ? `<div class="seg" role="group" aria-label="范围">${seg("0", "全部", !catF.china)}${seg("1", "涉华", catF.china)}</div>` : ""}
-      <div class="chips">${chip("cat", "all", "全部类别", catF.cat === "all")}${cats().map((c) => chip("cat", c, CAT[c], catF.cat === c)).join("")}</div>
-      <input type="search" data-cf="q" placeholder="搜索标题或地点" value="${esc(catF.q)}" aria-label="搜索要闻">
+      ${hasChina() ? `<div class="seg seg-sm" role="group" aria-label="范围">${seg("0", "全部", !catF.china)}${seg("1", "涉华", catF.china)}</div>` : ""}
+      <div class="chips">${chip("cat", "all", "全部类别", catF.cat === "all")}${cats().map((c) => chip("cat", c, CAT[c], catF.cat === c, c)).join("")}</div>
+      <label class="search">${icon("search", 16)}<input type="search" data-cf="q" placeholder="搜索标题或地点" value="${esc(catF.q)}" aria-label="搜索要闻"></label>
     </div>`;
   }
   function catalogList() {
@@ -103,7 +116,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
         <span class="cc-b">${esc(oneSentence(s.brief, 80))}</span>
       </button></li>`;
     }).join("") || `<li class="empty">没有符合条件的要闻。</li>`}</ul>
-    ${list.length > CATALOG_FIRST ? `<button type="button" class="btn more-btn" data-cf="all">${catF.all ? "收起" : `展开全部 ${list.length} 件`}</button>` : ""}`;
+    ${list.length > CATALOG_FIRST ? `<button type="button" class="btn-tint more-btn" data-cf="all">${catF.all ? "收起" : `展开全部 ${list.length} 件`}</button>` : ""}`;
   }
   function renderCatalog() {
     catalogEl.closest(".sec").hidden = !sorted.length;
@@ -145,7 +158,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
       renderCatalog();
     },
     railTabs,
-    // 地图上选了地区，全部要闻跟着只列该地区
+    // 地球上选了地区，全部要闻跟着只列该地区
     setRegion(id) {
       catF.region = id && id !== "global" ? id : "all";
       catF.all = false;

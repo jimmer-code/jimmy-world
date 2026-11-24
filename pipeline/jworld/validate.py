@@ -55,6 +55,11 @@ def validate_edition(
     edition = doc.get("id")
     if not isinstance(edition, str) or not ID_RE.match(edition):
         err("id 必须是 YYYY-MM-DD-am / YYYY-MM-DD-pm")
+    edition_type = doc.get("edition_type")
+    if edition_type is not None and edition_type not in ("am", "pm"):
+        err("edition_type 必须是 am 或 pm")
+    if edition_type is not None and isinstance(edition, str) and not edition.endswith(f"-{edition_type}"):
+        err("edition_type 与 id 后缀不一致")
     if not _iso(doc.get("generated")):
         err("generated 必须是 ISO 时间")
     stats = doc.get("stats")
@@ -64,14 +69,17 @@ def validate_edition(
         for key in ("headlines", "feeds", "stories", "links"):
             if not _is_int(stats.get(key)):
                 err(f"stats.{key} 必须是整数")
+        for key in ("clusters", "jev_calls", "deep_stories"):
+            if key in stats and (not _is_int(stats[key]) or stats[key] < 0):
+                err(f"stats.{key} 必须是非负整数")
     if not isinstance(doc.get("model"), str) or not doc["model"]:
         err("model 必须是非空字符串")
 
     headline = doc.get("headline")
     if not isinstance(headline, str) or not headline.strip():
         err("headline 必须是非空字符串")
-    elif not 40 <= len(headline.strip()) <= 70:
-        warn(f"headline 长度 {len(headline)}，约定 40-70 字")
+    elif not 40 <= len(headline.strip()) <= 80:
+        warn(f"headline 长度 {len(headline)}，约定 40-80 字")
 
     # stories
     stories = doc.get("stories")
@@ -132,6 +140,11 @@ def validate_edition(
             err(f"{where}.status 不在 new/developing/ongoing")
         if not isinstance(story.get("is_china"), bool):
             err(f"{where}.is_china 必须是布尔值")
+        if story.get("tier") is not None and story.get("tier") not in ("deep", "brief"):
+            err(f"{where}.tier 必须是 deep 或 brief")
+        for key in ("market_reaction", "watch_next"):
+            if story.get(key) is not None and not isinstance(story.get(key), str):
+                err(f"{where}.{key} 必须是字符串")
         if not _is_int(story.get("n")) or story["n"] < 1:
             err(f"{where}.n 必须是正整数")
         sources = story.get("sources")
@@ -282,6 +295,29 @@ def validate_edition(
         err("data.fx 必须是对象或 null")
     if data.get("markets") is not None and not isinstance(data["markets"], dict):
         err("data.markets 必须是对象或 null")
+    if data.get("ashare") is not None and not isinstance(data["ashare"], dict):
+        err("data.ashare 必须是对象或 null")
+    if data.get("calendar") is not None and not isinstance(data["calendar"], dict):
+        err("data.calendar 必须是对象或 null")
+    ashare = data.get("ashare")
+    if isinstance(ashare, dict):
+        if ashare.get("session") is not None and ashare.get("session") not in ("closed", "intraday", "prev_close"):
+            err("data.ashare.session 不在 closed/intraday/prev_close")
+        for key in ("turnover_bn", "turnover_delta_bn"):
+            if ashare.get(key) is not None and not _is_num(ashare[key]):
+                err(f"data.ashare.{key} 必须是数字或 null")
+        if ashare.get("indices") is not None and not isinstance(ashare["indices"], list):
+            err("data.ashare.indices 必须是数组")
+        if ashare.get("breadth") is not None and not isinstance(ashare["breadth"], dict):
+            err("data.ashare.breadth 必须是对象或 null")
+        for key in ("leaders", "laggards", "policy_highlights"):
+            if ashare.get(key) is not None and not isinstance(ashare[key], list):
+                err(f"data.ashare.{key} 必须是数组")
+    calendar = data.get("calendar")
+    if isinstance(calendar, dict):
+        for key in ("economic", "fed_speakers", "earnings"):
+            if calendar.get(key) is not None and not isinstance(calendar[key], list):
+                err(f"data.calendar.{key} 必须是数组")
     markets = data.get("markets")
     if isinstance(markets, dict):
         for key in ("commodities", "indices", "crypto"):
@@ -293,6 +329,9 @@ def validate_edition(
         err("data_notes 必须是对象")
     else:
         for key in ("markets", "chokepoints", "yields", "fx", "quakes"):
+            if key in notes and not isinstance(notes[key], str):
+                err(f"data_notes.{key} 必须是字符串")
+        for key in ("ashare", "calendar"):
             if key in notes and not isinstance(notes[key], str):
                 err(f"data_notes.{key} 必须是字符串")
         for key, value in notes.items():

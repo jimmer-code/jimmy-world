@@ -1,6 +1,7 @@
 // 浅色 / 深色主题：默认浅色，记在 localStorage。index.html 头部有一段同样逻辑的内联脚本，避免首屏闪烁。
+// 地球 canvas 监听 <html data-theme> 的变化自己重读调色板，这里不用通知它。
 const KEY = "jworld.theme";
-const META = { light: "#f9f9f8", dark: "#111113" };  // sand-2 / slateDark-1
+const META = { light: "#f5f5f7", dark: "#07090e" };
 
 export const getTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 

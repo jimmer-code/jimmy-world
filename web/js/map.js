@@ -1,690 +1,1541 @@
-// 世界地图：米勒投影（以 105°E 为中心，可左右无缝循环拖动）、屏幕空间聚合、标签防碰撞、按需连线、专题模式。
+// 交互式地球：HiDPI canvas + 本地 d3 v7。
+// 两种视角共用一套视野状态 {lng, lat, zoom}：
+//   3D 地球 = d3.geoOrthographic，平面图 = d3.geoNaturalEarth1；切换时用 geoProjectionMutator 把两种投影逐帧插值，地球平滑摊开成平面。
+// 画面：星空 / 球底投影 / 大气光晕 / 径向渐变海洋 / 经纬网 / 陆地与国界 / 晨昏线 / 球体明暗与边缘光，颜色全部读 CSS 变量（--g-*）。
+// 交互：拖拽旋转带惯性、滚轮与双指缩放（有阻尼和上下限）、闲置极缓自转、沿球面大圆飞行、悬停毛玻璃浮卡、点国家开该国事件列表。
+// 标记：只画正面可见的点并在球缘渐隐；五件大事编号图钉、同城聚合气泡、防碰撞标签、拱起的大圆关联弧线与光流、专题图层。
 import {
-  color, solid, onSolid, esc, clamp, isDesktop, reducedMotion, REGION_BOX, ISO_CUR, CUR_ZH,
-  cpShort, cpName, cpPct, CP_CORE, chg, chgCls, quakePlace, disasterZh, makeGeo, fmtNum, dateMD,
+  esc, clamp, isDesktop, reducedMotion, ISO_CUR, CUR_ZH, CAT, CAT_KEYS, catOf, ccls,
+  cpShort, cpName, cpPct, CP_CORE, chg, quakePlace, disasterZh, makeGeo, fmtNum, dateMD,
+  oneSentence, clipText, icon, REGION_BOX,
 } from "./util.js";
 
-const CENTER = 105;
-const W = 1000;
-const LAT_N = 85;
-const LAT_S = -60;
-const NS = "http://www.w3.org/2000/svg";
+const TAU = Math.PI * 2;
+const RAD = Math.PI / 180;
+const DEG = 180 / Math.PI;
+const NE_X = d3.geoNaturalEarth1Raw(Math.PI, 0)[0];     // 平面图半宽（单位投影坐标）
+const NE_Y = d3.geoNaturalEarth1Raw(0, Math.PI / 2)[1]; // 平面图半高
+const ZOOM = { globe: [1, 7], flat: [1, 8] };
+const AUTO_SPEED = 0.0011;   // 自转：度 / 毫秒，约 5.5 分钟一圈
+const AUTO_IDLE = 2600;      // 交互结束多久后恢复自转
+const INERTIA_TAU = 380;     // 惯性衰减时间常数（毫秒）
+const MORPH_MS = 900;
+const HOME = { lng: 105, lat: 24 }; // 首屏朝向亚洲中心：rotate([-105, -24])
+const VIEW_KEY = "jworld.view";
+const AUTO_KEY = "jworld.autorotate";
 
-const miller = (l, p) => [l, 1.25 * Math.log(Math.tan(Math.PI / 4 + 0.4 * p))];
-miller.invert = (x, y) => [x, 2.5 * Math.atan(Math.exp(0.8 * y)) - 0.625 * Math.PI];
+// 地球视角下每个地区的中心与缩放；平面图按 REGION_BOX 现算
+const REGION_VIEW = {
+  global: { lng: HOME.lng, lat: HOME.lat, zoom: 1 },
+  asia: { lng: 102, lat: 28, zoom: 1.6 },
+  mideast: { lng: 46, lat: 28, zoom: 2.7 },
+  europe: { lng: 14, lat: 50, zoom: 2.4 },
+  africa: { lng: 18, lat: 3, zoom: 1.65 },
+  americas: { lng: -84, lat: 12, zoom: 1.3 },
+  oceania: { lng: 150, lat: -24, zoom: 2 },
+};
 
-const wrapDeg = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
-const textW = (t, fs) => [...String(t)].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? fs : fs * 0.6), 0);
+const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 const city = (place) => String(place || "").split(/[，,]/)[0].trim();
-const clip = (t, n) => ([...String(t)].length > n ? [...String(t)].slice(0, n - 1).join("") + "…" : String(t));
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, val) { try { localStorage.setItem(k, val); } catch { /* 无痕模式不记 */ } },
+};
+
+// 太阳直射点的对跖点（夜半球中心），用于晨昏线
+function antisolar(d = new Date()) {
+  const doy = (d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
+  const decl = -23.44 * Math.cos((TAU / 365) * (doy + 10));
+  const hours = d.getUTCHours() + d.getUTCMinutes() / 60;
+  const g = (TAU / 365) * (doy - 1 + (hours - 12) / 24);
+  const eot = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const sunLng = -15 * (hours - 12 + eot / 60);
+  return [wrap(sunLng + 180), -decl];
+}
+
+function makeStars(n) {
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  return Array.from({ length: n }, () => ({ x: rnd(), y: rnd(), r: rnd() < 0.86 ? 0.5 + rnd() * 0.4 : 0.9 + rnd() * 0.5, a: 0.12 + rnd() * rnd() * 0.55 }));
+}
 
 export function createMap({ el, on }) {
-  const proj = d3.geoProjection(miller).rotate([-CENTER, 0]).scale(W / (2 * Math.PI)).translate([W / 2, 0]).precision(0.3);
-  const path = d3.geoPath(proj);
-  const yTop = proj([CENTER, LAT_N])[1];
-  const yBot = proj([CENTER, LAT_S])[1];
-  const H = yBot - yTop;
-
-  const svg = d3.select(el).insert("svg", ":first-child").attr("class", "mapsvg").attr("role", "img").attr("aria-label", "世界地图");
-  svg.append("rect").attr("class", "ocean").attr("width", "100%").attr("height", "100%");
-  const gWorld = svg.append("g").attr("class", "world");
-  const gBase = gWorld.append("g").attr("id", "jwBase");
-  gWorld.append("use").attr("href", "#jwBase").attr("x", -W);
-  gWorld.append("use").attr("href", "#jwBase").attr("x", W);
-  const gArcs = svg.append("g").attr("class", "ov-arcs");
-  const gMode = svg.append("g").attr("class", "ov-mode");
-  const gNews = svg.append("g").attr("class", "ov-news");
-  const gSel = svg.append("g").attr("class", "ov-sel");
-  const gLabels = svg.append("g").attr("class", "ov-labels");
-  const gEdge = svg.append("g").attr("class", "ov-edge");
+  const canvas = document.createElement("canvas");
+  canvas.className = "globe-cv";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "交互式地球：拖动旋转，滚轮或双指缩放，点标记查看事件");
+  el.prepend(canvas);
+  const ctx = canvas.getContext("2d");
   const tipEl = el.querySelector("#maptip");
 
-  let vw = 1;
-  let vh = 1;
-  let T = d3.zoomIdentity;
-  let home = d3.zoomIdentity;
-  let kMin = 0.1;
+  // 投影：t=0 正射（地球），t=1 自然地球（平面），中间逐帧插值
+  const mutate = d3.geoProjectionMutator((t) => (t <= 0 ? d3.geoOrthographicRaw : t >= 1 ? d3.geoNaturalEarth1Raw
+    : (x, y) => {
+      const a = d3.geoOrthographicRaw(x, y);
+      const b = d3.geoNaturalEarth1Raw(x, y);
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }));
+  const proj = mutate(0).precision(0.45).clipAngle(90);
+  let projT = 0;
+  const path = d3.geoPath(proj, ctx);
+  const SPHERE = { type: "Sphere" };
+  const GRAT = d3.geoGraticule().step([20, 20])();
+
+  let w = 1;
+  let h = 1;
+  let inset = 0; // 右侧悬浮栏压住的宽度：球心、缩放、标签都只用左边这块
+  let dpr = 1;
+  let baseR = 1;
+  let baseF = 1;
+  const v = { lng: HOME.lng, lat: HOME.lat, zoom: 1 };
+  let zoomTarget = 1;
+  let viewMode = store.get(VIEW_KEY) === "flat" ? "flat" : "globe";
+  let morph = viewMode === "flat" ? 1 : 0;
+  let morphAnim = null;
+  let flight = null;
+  let inertia = null;
+  let drag = null;
+  let pinch = null;
+  const pointers = new Map();
+  let hovering = false;
+  let lastInteract = 0;
+  let autoOn = store.get(AUTO_KEY) ? store.get(AUTO_KEY) === "on" : !reducedMotion();
+  let autoSpeed = 0;
+  let autoTimer = 0;
+  let raf = 0;
+  let last = 0;
+  let lastDraw = 0;
+  let inView = true;
+  let pal = null;
+  const stars = makeStars(240);
+  let anti = antisolar();
+  let nightRings = null;
+  let blocks = [];
+  let blocksAt = 0;
+  let hits = [];
+  const pinPos = new Map();
+  let tip = null;
+  let lastScroll = 0;
+  const textCache = new Map();
+
   let ed = null;
   let stories = [];
+  let sortedStories = [];
   let byId = new Map();
   let topRank = new Map();
+  let feats = [];
+  let LAND = null;
+  let bboxes = [];
   let warIso = new Set();
   let storyIso = new Map();
+  let threadIso = new Set();
+  let quakes = [];
   let geo = null;
-  let countryPaths = null;
   let mountedCountries = null;
-  const st = { mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [] };
+  let groupsCache = null;
+  const st = { mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null };
 
-  /* ---------- 坐标 ---------- */
-  const normX = () => { const wk = W * T.k; return T.x - wk * Math.ceil(T.x / wk); };
-  function screen(lng, lat) {
+  /* ---------- 调色板（CSS 变量） ---------- */
+  function readPalette() {
+    const cs = getComputedStyle(document.documentElement);
+    const g = (k, fb = "") => cs.getPropertyValue(k).trim() || fb;
+    pal = {
+      font: g("--font-ui", "sans-serif"),
+      oceanHi: g("--g-ocean-hi", "#dfe8f2"), oceanMid: g("--g-ocean-mid", "#c9d6e4"), oceanLo: g("--g-ocean-lo", "#b3c3d6"),
+      land: g("--g-land", "#fbfaf7"), landDim: g("--g-land-dim", "rgba(0,0,0,0.04)"), border: g("--g-border", "rgba(0,0,0,0.2)"),
+      grat: g("--g-grat", "rgba(0,0,0,0.06)"), outline: g("--g-outline", "rgba(0,0,0,0.12)"),
+      atmo: g("--g-atmo", "rgba(120,160,230,0.3)"), atmoMid: g("--g-atmo-mid", "rgba(120,160,230,0.12)"), atmo0: g("--g-atmo-0", "rgba(120,160,230,0)"),
+      shadow: g("--g-shadow", ""), rim: g("--g-rim", "rgba(255,255,255,0.6)"), shade: g("--g-shade", "rgba(0,0,0,0.1)"),
+      spec: g("--g-spec", "rgba(255,255,255,0.3)"), spec0: g("--g-spec-0", "rgba(255,255,255,0)"),
+      night: g("--g-night", "#000"), nightA: Number(g("--g-night-a", "0.1")) || 0, stars: g("--g-stars") === "1", star: g("--g-star", "#fff"),
+      war: g("--g-war"), warLine: g("--g-war-line"), sel: g("--g-sel"), selLine: g("--g-sel-line"), hover: g("--g-hover"), thread: g("--g-thread"),
+      labelBg: g("--g-label-bg"), labelInk: g("--g-label-ink"), labelLine: g("--g-label-line"), labelShadow: g("--g-label-shadow"),
+      ring: g("--g-ring", "#fff"), pinShadow: g("--g-pin-shadow", "rgba(0,0,0,0.25)"), bubble: g("--g-bubble"), bubbleInk: g("--g-bubble-ink"),
+      up: g("--up-mk"), down: g("--down-mk"), flatMk: g("--flat-mk"), upT: g("--up"), downT: g("--down"),
+      fx: { up: [1, 2, 3, 4].map((i) => g(`--fx-up-${i}`)), down: [1, 2, 3, 4].map((i) => g(`--fx-down-${i}`)) },
+      lv: { red: g("--lv-red"), orange: g("--lv-orange"), green: g("--lv-green") }, qk: g("--qk"),
+      cat: Object.fromEntries(CAT_KEYS.map((k) => [k, { c: g(`--c-${k}`), pin: g(`--c-${k}-pin`), on: g(`--c-${k}-on`, "#fff") }])),
+    };
+    textCache.clear();
+    groupsCache = null;
+  }
+  readPalette();
+  new MutationObserver(() => { readPalette(); invalidate(); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  /* ---------- 视野与投影 ---------- */
+  function flatTy(lat, s) {
+    const ext = NE_Y * s;
+    if (2 * ext <= h) return h / 2;
+    const y = d3.geoNaturalEarth1Raw(0, clamp(lat, -85, 85) * RAD)[1];
+    return clamp(h / 2 + y * s, h - ext, ext);
+  }
+  const flatLocked = () => 2 * NE_Y * baseF * v.zoom <= h;
+  const viewCenter = () => [v.lng, v.lat * (1 - morph)];
+
+  function setup() {
+    const t = morph;
+    if (t !== projT) { mutate(t); projT = t; }
+    const sG = baseR * v.zoom;
+    const sF = baseF * v.zoom;
+    const s = sG + (sF - sG) * t;
+    const ty = h / 2 + (flatTy(v.lat, sF) - h / 2) * t;
+    proj.scale(s).translate([(w - inset) / 2, ty]).rotate([-v.lng, -v.lat * (1 - t), 0])
+      .clipAngle(t <= 0 ? 90 : t >= 1 ? null : 90 + 89 * t);
+  }
+
+  function clampView() {
+    const [z0, z1] = ZOOM[viewMode];
+    zoomTarget = clamp(zoomTarget, z0, z1);
+    v.zoom = clamp(v.zoom, flight ? z0 * 0.7 : z0, z1);
+    v.lng = wrap(v.lng);
+    v.lat = clamp(v.lat, -78, 78);
+    if (viewMode === "flat" && !morphAnim && !flatLocked()) {
+      const s = baseF * v.zoom;
+      v.lat = d3.geoNaturalEarth1Raw.invert(0, (flatTy(v.lat, s) - h / 2) / s)[1] * DEG;
+    }
+  }
+
+  const degPerPx = () => (morph < 0.5 ? DEG / (baseR * v.zoom) : DEG / (baseF * v.zoom * 0.8707));
+
+  // 经纬度 → 屏幕坐标 + 可见度（背面不画，球缘渐隐）
+  function P(lng, lat, margin = 40) {
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    let a = 1;
+    if (morph < 1) {
+      const clip = (morph <= 0 ? 90 : 90 + 89 * morph) * RAD;
+      const d = d3.geoDistance([lng, lat], viewCenter());
+      if (d >= clip) return null;
+      if (morph <= 0) a = clamp((Math.cos(d) - 0.03) / 0.22, 0, 1);
+      if (a <= 0) return null;
+    }
     const p = proj([lng, lat]);
-    if (!p) return null;
-    const wk = W * T.k;
-    let x = p[0] * T.k + T.x;
-    x -= wk * Math.floor((x - (vw / 2 - wk / 2)) / wk);
-    return [x, p[1] * T.k + T.y];
-  }
-  const near = (x, ref) => { const wk = W * T.k; return x + wk * Math.round((ref - x) / wk); };
-  function lngLatAt(sx, sy) {
-    const bx = ((((sx - normX()) / T.k) % W) + W) % W;
-    return proj.invert([bx, (sy - T.y) / T.k]);
+    if (!p || p[0] < -margin || p[0] > w + margin || p[1] < -margin || p[1] > h + margin) return null;
+    return { x: p[0], y: p[1], a };
   }
 
-  function constrain(t) {
-    const hk = H * t.k;
-    let y = t.y;
-    if (hk <= vh) y = (vh - hk) / 2 - yTop * t.k;
-    else y = clamp(y, vh - yBot * t.k, -yTop * t.k);
-    return d3.zoomIdentity.translate(t.x, y).scale(t.k);
+  /* ---------- 动画循环 ---------- */
+  function invalidate() { kick(); }
+  function kick() {
+    if (raf) return;
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+  function interacted() {
+    lastInteract = performance.now();
+    scheduleAuto();
+  }
+  function scheduleAuto(ms = AUTO_IDLE + 60) {
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(kick, ms);
+  }
+  function autoWanted(now) {
+    return autoOn && inView && !document.hidden && viewMode === "globe" && morph === 0 && !reducedMotion()
+      && !drag && !pinch && !flight && !inertia && !hovering && st.hover == null
+      && st.sel == null && !st.thread && !st.country && st.region === "global" && !(tip && tip.pinned)
+      && now - lastInteract > AUTO_IDLE;
+  }
+  function hasAmbient() {
+    if (reducedMotion() || !inView || document.hidden || !ed) return false;
+    if (st.mode === "news" && (st.sel != null || (st.arcs.length && (morph === 0 || morph === 1)))) return true;
+    return st.mode === "disaster" && quakes.some((q) => q.mag >= 5.5);
   }
 
-  const zoom = d3.zoom()
-    .scaleExtent([0.05, 50])
-    .constrain((t) => constrain(t))
-    .on("start", () => hideTip())
-    .on("zoom", (e) => { T = e.transform; render(); });
-  svg.call(zoom).on("dblclick.zoom", null);
-
-  function setView(t, dur = 750) {
-    const target = constrain(t);
-    if (!dur || reducedMotion()) svg.interrupt().call(zoom.transform, target);
-    else svg.interrupt().transition().duration(dur).ease(d3.easeCubicOut).call(zoom.transform, target);
-  }
-  // 让视野中心移到 base 坐标 (bx, by)，选离当前最近的那份循环副本
-  function centerOn(bx, by, k, dur) {
-    const cx = (vw / 2 - T.x) / T.k;
-    const x = bx + W * Math.round((cx - bx) / W);
-    setView(d3.zoomIdentity.translate(vw / 2 - x * k, vh / 2 - by * k).scale(k), dur);
-  }
-
-  // 一组经纬度：找最紧凑的经度覆盖（考虑循环），返回中心经度和跨度
-  function lonSpan(lngs, pref = CENTER, prefW = 0.3, range = [pref - 90, pref + 90]) {
-    if (!lngs.length) return { c: pref, span: 0 };
-    let best = { c: pref, span: 360, cost: Infinity };
-    for (let c = range[0]; c <= range[1]; c += 2.5) {
-      const span = 2 * Math.max(...lngs.map((l) => Math.abs(wrapDeg(l - c))));
-      const cost = span + prefW * Math.abs(c - pref);
-      if (cost < best.cost) best = { c, span, cost };
+  function frame(now) {
+    raf = 0;
+    const dt = clamp(now - last, 0, 50);
+    last = now;
+    let busy = false;
+    if (morphAnim) {
+      const e = clamp((now - morphAnim.start) / morphAnim.dur, 0, 1);
+      morph = morphAnim.from + (morphAnim.to - morphAnim.from) * d3.easeCubicInOut(e);
+      if (e >= 1) { morph = morphAnim.to; morphAnim = null; groupsCache = null; }
+      busy = true;
     }
-    return best;
-  }
-  function fitPts(pts, { pad = 60, maxK = Infinity, minK = kMin, pref = CENTER, prefW = 0.3, range } = {}) {
-    const { c, span } = lonSpan(pts.map((p) => p[0]), pref, prefW, range);
-    const ys = pts.map((p) => proj([p[0], p[1]])[1]);
-    const dx = Math.max(span, 1) * (W / 360);
-    const dy = Math.max(Math.max(...ys) - Math.min(...ys), 1);
-    const k = clamp(Math.min((vw - pad * 2) / dx, (vh - pad * 2) / dy), minK, maxK);
-    return { bx: proj([c, 0])[0], by: (Math.max(...ys) + Math.min(...ys)) / 2, k };
-  }
-
-  function computeHome() {
-    const kFillW = vw / W;
-    const kFillH = vh / H;
-    kMin = Math.max(kFillW, kFillH * (isDesktop() ? 0.62 : 0.5));
-    zoom.scaleExtent([kMin, kMin * 16]);
-    // 桌面：装下五件大事和较重要的事；手机：至少完整装下五个编号图钉
-    const pts = stories.filter((s) => topRank.has(s.id) || (isDesktop() && Number(s.imp) >= 7))
-      .filter((s) => Number.isFinite(s.lng) && Number.isFinite(s.lat)).map((s) => [s.lng, s.lat]);
-    if (!pts.length) {
-      home = constrain(d3.zoomIdentity.translate(vw / 2 - (W / 2) * kFillH, 0).scale(Math.max(kMin, kFillH)));
-      return;
+    if (flight) {
+      const e = clamp((now - flight.start) / flight.dur, 0, 1);
+      flight.step(d3.easeCubicInOut(e));
+      if (e >= 1) { const f = flight; flight = null; Object.assign(v, f.to); f.done?.(); }
+      busy = true;
+    } else if (inertia) {
+      const k = Math.exp(-dt / INERTIA_TAU);
+      inertia.vx *= k;
+      inertia.vy *= k;
+      v.lng -= inertia.vx * dt;
+      if (!(viewMode === "flat" && flatLocked())) v.lat += inertia.vy * dt;
+      if (Math.hypot(inertia.vx, inertia.vy) < 0.0003) inertia = null;
+      busy = true;
     }
-    const pad = isDesktop() ? 36 : 46;
-    const f = fitPts(pts, { pad, maxK: kFillH * 1.25, minK: kMin, prefW: 0.05, range: [100, 150] });
-    // 纵向：在铺满高度的前提下，把视野放在北纬 20° 附近
-    const by = proj([CENTER, 22])[1];
-    home = constrain(d3.zoomIdentity.translate(vw / 2 - f.bx * f.k, vh / 2 - by * f.k).scale(f.k));
+    if (!flight) {
+      if (Math.abs(zoomTarget - v.zoom) > 0.0004) { v.zoom += (zoomTarget - v.zoom) * (1 - Math.exp(-dt / 85)); busy = true; } else v.zoom = zoomTarget;
+    }
+    const want = autoWanted(now) ? AUTO_SPEED : 0;
+    autoSpeed += (want - autoSpeed) * (1 - Math.exp(-dt / 650));
+    if (autoSpeed > 0.00002) { v.lng -= autoSpeed * dt; busy = true; } else if (!want) autoSpeed = 0;
+    clampView();
+    const ambient = hasAmbient();
+    if (busy || !ambient || now - lastDraw > 30) { draw(now); lastDraw = now; }
+    if (busy || ambient) raf = requestAnimationFrame(frame);
   }
 
-  /* ---------- 底图 ---------- */
-  function drawBase(countries) {
-    gBase.selectAll("*").remove();
-    const feats = (countries?.features || []).filter((f) => f.properties?.iso !== "ATA");
-    gBase.append("path").attr("class", "grat").attr("d", path(d3.geoGraticule().step([20, 20]).extentMajor([[-180, LAT_S], [180, LAT_N]])()))
-      .attr("vector-effect", "non-scaling-stroke").style("fill", "none").style("stroke", "var(--grat)");
-    gBase.append("path").attr("class", "shore").attr("d", path({ type: "FeatureCollection", features: feats }))
-      .attr("vector-effect", "non-scaling-stroke")
-      .style("fill", "var(--shore)").style("stroke", "var(--shore)").style("stroke-width", "5px").style("stroke-linejoin", "round");
-    countryPaths = gBase.append("g").attr("class", "countries").selectAll("path").data(feats).join("path")
-      .attr("d", path).attr("vector-effect", "non-scaling-stroke")
-      .style("stroke-width", "0.5px").style("stroke-linejoin", "round");
+  /* ---------- 绘制 ---------- */
+  function rr(x, y, ww, hh, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, ww, hh, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + ww, y, x + ww, y + hh, r);
+    ctx.arcTo(x + ww, y + hh, x, y + hh, r);
+    ctx.arcTo(x, y + hh, x, y, r);
+    ctx.arcTo(x, y, x + ww, y, r);
+    ctx.closePath();
+  }
+  function measure(t, font) {
+    const k = `${font}|${t}`;
+    let m = textCache.get(k);
+    if (m == null) { ctx.font = font; m = ctx.measureText(t).width; textCache.set(k, m); }
+    return m;
+  }
+  const fontOf = (fs, wt) => `${wt} ${fs}px ${pal.font}`;
+
+  function updateBlocks(now) {
+    if (now - blocksAt < 400) return;
+    blocksAt = now;
+    const r = el.getBoundingClientRect();
+    blocks = [...el.querySelectorAll(".float")].filter((n) => !n.hidden && n.offsetParent !== null).map((n) => {
+      const b = n.getBoundingClientRect();
+      return { x: b.left - r.left - 6, y: b.top - r.top - 6, w: b.width + 12, h: b.height + 12 };
+    }).filter((b) => b.w > 14 && b.h > 14);
   }
 
-  function restyle() {
-    if (!countryPaths) return;
+  function nightPaths() {
+    if (!nightRings) nightRings = [90, 87, 84, 80].map((r) => d3.geoCircle().center(anti).radius(r).precision(3)());
+    return nightRings;
+  }
+
+  function groups() {
+    if (groupsCache) return groupsCache;
+    const m = new Map();
+    const add = (key, fill, line, f) => {
+      if (!fill) return;
+      if (!m.has(key)) m.set(key, { fill, line, list: [] });
+      m.get(key).list.push(f);
+    };
     const selIso = st.sel != null ? byId.get(st.sel)?.iso3 : null;
     const fx = ed?.data?.fx?.change || {};
-    countryPaths.each(function (f) {
+    for (const f of feats) {
       const iso = f.properties.iso;
-      let fill = "var(--land)";
-      let stroke = "var(--coast)";
       if (st.mode === "news") {
-        if (warIso.has(iso)) { fill = "var(--war-fill)"; stroke = "var(--war-line)"; }
-        if (iso === selIso) fill = warIso.has(iso) ? "var(--war-sel)" : "var(--sel-fill)";
-        if (st.region !== "global" && f.properties.region !== st.region) fill = "var(--land-dim)";
+        if (st.region !== "global" && f.properties.region !== st.region) add("dim", pal.landDim, null, f);
+        if (threadIso.has(iso) && !warIso.has(iso)) add("thread", pal.thread, null, f);
+        if (warIso.has(iso)) add("war", pal.war, pal.warLine, f);
+        if (iso === selIso || iso === st.country) add("sel", pal.sel, pal.selLine, f);
       } else if (st.mode === "fx") {
         const cur = ISO_CUR[iso];
-        const v = cur && fx[cur];
-        if (Number.isFinite(v) && Math.abs(v) >= 0.05) {
-          // 按幅度分 4 档，直接取 Radix 第 4/6/8/9 阶（不做混色）
-          const a = Math.abs(v);
+        const val = cur ? fx[cur] : null;
+        if (Number.isFinite(val) && Math.abs(val) >= 0.05) {
+          const a = Math.abs(val);
           const step = a >= 2 ? 4 : a >= 1 ? 3 : a >= 0.4 ? 2 : 1;
-          fill = `var(--${v > 0 ? "up" : "down"}-${step})`;
+          add(`${val > 0 ? "u" : "d"}${step}`, pal.fx[val > 0 ? "up" : "down"][step - 1], null, f);
         }
       }
-      this.style.fill = fill;
-      this.style.stroke = stroke;
+    }
+    const order = ["dim", "thread", "war", "d1", "d2", "d3", "d4", "u1", "u2", "u3", "u4", "sel"];
+    groupsCache = order.filter((k) => m.has(k)).map((k) => {
+      const g = m.get(k);
+      return { fill: g.fill, line: g.line, fc: { type: "FeatureCollection", features: g.list } };
     });
+    return groupsCache;
   }
 
-  /* ---------- 新闻点：聚合 ---------- */
-  const dimmed = (s) =>
-    (st.region !== "global" && s.region !== st.region) || (st.thread && !st.thread.has(s.id));
+  function draw(now) {
+    if (!ed || !LAND || !pal) return;
+    updateBlocks(now);
+    setup();
+    const t = morph;
+    const gl = 1 - t;
+    const R = proj.scale();
+    const [cx, cy] = proj.translate();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // 星空（深色主题）
+    if (pal.stars) {
+      ctx.fillStyle = pal.star;
+      for (const s of stars) {
+        ctx.globalAlpha = s.a;
+        ctx.beginPath();
+        ctx.arc(s.x * w, s.y * h, s.r, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    // 球底投影 + 大气光晕（只在地球视角）
+    if (gl > 0.01) {
+      ctx.globalAlpha = gl;
+      if (pal.shadow) {
+        ctx.save();
+        const rx = R * 0.8;
+        ctx.translate(cx, cy + R * 0.97);
+        ctx.scale(1, 0.13);
+        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+        gr.addColorStop(0, pal.shadow);
+        gr.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = gr;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      const ga = ctx.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.17);
+      ga.addColorStop(0, pal.atmo);
+      ga.addColorStop(0.32, pal.atmoMid);
+      ga.addColorStop(1, pal.atmo0);
+      ctx.fillStyle = ga;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.17, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // 海洋
+    ctx.beginPath();
+    path(SPHERE);
+    if (t < 0.5) {
+      const go = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.04, cx, cy, R * 1.02);
+      go.addColorStop(0, pal.oceanHi);
+      go.addColorStop(0.58, pal.oceanMid);
+      go.addColorStop(1, pal.oceanLo);
+      ctx.fillStyle = go;
+    } else {
+      const ext = NE_Y * R;
+      const go = ctx.createLinearGradient(0, cy - ext, 0, cy + ext);
+      go.addColorStop(0, pal.oceanMid);
+      go.addColorStop(0.5, pal.oceanHi);
+      go.addColorStop(1, pal.oceanMid);
+      ctx.fillStyle = go;
+    }
+    ctx.fill();
+    // 经纬网（只露在海面上）
+    ctx.beginPath();
+    path(GRAT);
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = pal.grat;
+    ctx.stroke();
+    // 陆地 + 国界：一次几何
+    ctx.beginPath();
+    path(LAND);
+    ctx.fillStyle = pal.land;
+    ctx.fill();
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = pal.border;
+    ctx.stroke();
+    // 冲突国家 / 主线国家 / 选中国家 / 汇率色阶
+    for (const g of groups()) {
+      ctx.beginPath();
+      path(g.fc);
+      ctx.fillStyle = g.fill;
+      ctx.fill();
+      if (g.line) { ctx.lineWidth = 0.8; ctx.strokeStyle = g.line; ctx.stroke(); }
+    }
+    if (st.hoverIso) {
+      const f = feats.find((x) => x.properties.iso === st.hoverIso);
+      if (f) { ctx.beginPath(); path(f); ctx.fillStyle = pal.hover; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = pal.selLine; ctx.stroke(); }
+    }
+    // 晨昏线：夜半球由外向内叠几层，边缘柔和
+    if (pal.nightA > 0) {
+      ctx.fillStyle = pal.night;
+      ctx.globalAlpha = pal.nightA / 4;
+      for (const ring of nightPaths()) { ctx.beginPath(); path(ring); ctx.fill(); }
+      ctx.globalAlpha = 1;
+    }
+    // 球体明暗：边缘暗角 + 左上高光 + 边缘光
+    if (gl > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      path(SPHERE);
+      ctx.clip();
+      ctx.globalAlpha = gl * gl;
+      let gr = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R);
+      gr.addColorStop(0, "rgba(0,0,0,0)");
+      gr.addColorStop(1, pal.shade);
+      ctx.fillStyle = gr;
+      ctx.fillRect(Math.max(0, cx - R), Math.max(0, cy - R), Math.min(w, 2 * R), Math.min(h, 2 * R));
+      const sx = cx - R * 0.42;
+      const sy = cy - R * 0.5;
+      gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.95);
+      gr.addColorStop(0, pal.spec);
+      gr.addColorStop(1, pal.spec0);
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+      ctx.globalAlpha = gl;
+      ctx.beginPath();
+      path(SPHERE);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = pal.rim;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (t > 0.5) {
+      ctx.beginPath();
+      path(SPHERE);
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = pal.outline;
+      ctx.stroke();
+    }
+
+    // 标记层
+    hits = [];
+    pinPos.clear();
+    const obstacles = [];
+    const modeItems = [];
+    const settled = t === 0 || t === 1;
+    if (st.mode === "ships") drawShips(obstacles, modeItems);
+    else if (st.mode === "disaster") drawDisaster(now, obstacles, modeItems);
+    const news = st.mode === "news";
+    if (news && settled) drawArcs(now);
+    const cl = drawNews(news ? 1 : 0.16, obstacles, news && settled);
+    let items = modeItems;
+    if (news) {
+      const marks = drawMarks(now);
+      items = labelItems(cl, marks);
+    }
+    if (settled) drawLabels(placeLabels(items.sort((a, b) => (b.forced ? 1 : 0) - (a.forced ? 1 : 0) || (b.prio || 0) - (a.prio || 0)), obstacles));
+    ctx.globalAlpha = 1;
+    placeTip();
+  }
+
+  /* ---------- 新闻点 ---------- */
   const prio = (s) => (topRank.has(s.id) ? 100 - topRank.get(s.id) : 0) + (Number(s.imp) || 0);
+  const dimmed = (s) => (st.region !== "global" && s.region !== st.region) || (st.thread && !st.thread.has(s.id));
+  const pinR = () => (isDesktop() ? 12 : 13);
+  const box = (x, y, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
 
   function clusters() {
-    const R = isDesktop() ? 22 : 30;
+    const R = isDesktop() ? 24 : 30;
     const out = [];
-    const sorted = stories.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)).sort((a, b) => prio(b) - prio(a));
-    for (const s of sorted) {
-      const p = screen(s.lng, s.lat);
+    for (const s of sortedStories) {
+      const p = P(s.lng, s.lat);
       if (!p) continue;
       let hit = null;
-      for (const c of out) {
-        if (Math.hypot(near(p[0], c.x) - c.x, p[1] - c.y) < R) { hit = c; break; }
-      }
+      for (const c of out) if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < R * R) { hit = c; break; }
       if (hit) hit.members.push(s);
-      else out.push({ x: p[0], y: p[1], members: [s], leader: s });
+      else out.push({ x: p.x, y: p.y, a: p.a, members: [s], leader: s });
     }
     for (const c of out) {
       c.tops = c.members.filter((s) => topRank.has(s.id)).sort((a, b) => topRank.get(a.id) - topRank.get(b.id));
       c.dim = c.members.every(dimmed);
-      c.key = c.leader.id;
     }
     return out;
   }
 
-  const pinR = () => (isDesktop() ? 13 : 15);
+  function drawPin(x, y, r, s) {
+    const c = pal.cat[catOf(s.cat)];
+    ctx.save();
+    ctx.shadowColor = pal.pinShadow;
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 2, 0, TAU);
+    ctx.fillStyle = pal.ring;
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = c.pin;
+    ctx.fill();
+    ctx.fillStyle = c.on;
+    ctx.font = fontOf(r >= 13 ? 14 : 13, 700);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(topRank.get(s.id) + 1), x, y + 0.5);
+  }
+  function drawDot(x, y, r, cat) {
+    const c = pal.cat[catOf(cat)];
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * 0.22;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 4.5, 0, TAU);
+    ctx.fillStyle = c.c;
+    ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = pal.ring;
+    ctx.stroke();
+  }
+  function drawBubble(x, y, r, n, cat) {
+    const c = pal.cat[catOf(cat)];
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * 0.16;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 5, 0, TAU);
+    ctx.fillStyle = c.c;
+    ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.shadowColor = pal.pinShadow;
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = pal.bubble;
+    ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = c.c;
+    ctx.stroke();
+    ctx.fillStyle = pal.bubbleInk;
+    ctx.font = fontOf(13, 600);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(n), x, y + 0.5);
+  }
+  function drawBadge(x, y, text) {
+    const font = fontOf(12, 600);
+    const bw = Math.max(22, measure(text, font) + 12);
+    ctx.save();
+    ctx.shadowColor = pal.pinShadow;
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1;
+    rr(x - bw / 2, y - 9, bw, 18, 9);
+    ctx.fillStyle = pal.bubble;
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = pal.bubbleInk;
+    ctx.font = font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y + 0.5);
+    return bw;
+  }
 
-  const pinPos = new Map();
-  function drawNews(cl) {
-    const desk = isDesktop();
+  function drawNews(layerA, obstacles, interactive) {
+    const cl = clusters();
+    cl.sort((a, b) => (a.tops.length ? 1 : 0) - (b.tops.length ? 1 : 0) || (a.dim ? 0 : 1) - (b.dim ? 0 : 1));
     const pr = pinR();
-    const obstacles = [];
-    pinPos.clear();
-    const g = gNews.selectAll("g.cl").data(cl, (c) => c.key).join((enter) => enter.append("g").attr("class", "cl"));
-    g.attr("transform", (c) => `translate(${c.x.toFixed(1)},${c.y.toFixed(1)})`)
-      .classed("dim", (c) => c.dim);
-    // 编号图钉永远画在最上层，不被聚合圆泡盖住
-    g.sort((a, b) => (a.tops.length ? 1 : 0) - (b.tops.length ? 1 : 0) || (a.dim ? 0 : 1) - (b.dim ? 0 : 1));
-    g.each(function (c) {
-      const node = d3.select(this);
-      node.selectAll("*").remove();
+    const desk = isDesktop();
+    for (const c of cl) {
+      ctx.globalAlpha = layerA * c.a * (c.dim ? 0.3 : 1);
+      const live = interactive && c.a > 0.35;
       const n = c.members.length;
       if (c.tops.length) {
-        const step = pr * 2 + 4;
+        const step = pr * 2 + 5;
         c.tops.forEach((s, i) => {
-          const dx = (i - (c.tops.length - 1) / 2) * step;
-          const pin = node.append("g").attr("class", "pin").attr("data-id", s.id).attr("transform", `translate(${dx},0)`)
-            .classed("hot", Number(s.imp) >= 9 && !c.dim);
-          pin.append("circle").attr("class", "hit").attr("r", pr + 5);
-          pin.append("circle").attr("class", "pin-c").attr("r", pr).style("fill", solid(s.cat));
-          pin.append("text").attr("class", "pin-n").attr("dy", "0.36em").style("fill", onSolid(s.cat)).text(topRank.get(s.id) + 1);
-          obstacles.push({ x: c.x + dx - pr, y: c.y - pr, w: pr * 2, h: pr * 2 });
-          pinPos.set(s.id, [c.x + dx, c.y]);
+          const x = c.x + (i - (c.tops.length - 1) / 2) * step;
+          drawPin(x, c.y, pr, s);
+          pinPos.set(s.id, [x, c.y]);
+          obstacles.push(box(x, c.y, pr + 3));
+          if (live) hits.push({ x, y: c.y, r: pr + 6, type: "story", id: s.id });
         });
         const rest = n - c.tops.length;
         if (rest > 0) {
-          const bx = ((c.tops.length - 1) / 2) * (pr * 2 + 4) + pr * 0.8;
-          const b = node.append("g").attr("class", "more").attr("data-cluster", "1").attr("transform", `translate(${bx},${-pr * 0.8})`);
-          b.append("circle").attr("class", "hit").attr("r", 13);
-          const t = `+${rest}`;
-          const w = Math.max(20, textW(t, 12) + 10);
-          b.append("rect").attr("x", -w / 2).attr("y", -9).attr("width", w).attr("height", 18).attr("rx", 9);
-          b.append("text").attr("dy", "0.35em").text(t);
+          const bx = c.x + ((c.tops.length - 1) / 2) * step + pr * 0.95;
+          const by = c.y - pr * 0.95;
+          const bw = drawBadge(bx, by, `+${rest}`);
+          obstacles.push({ x: bx - bw / 2, y: by - 9, w: bw, h: 18 });
+          if (live) hits.push({ x: bx, y: by, r: 12, type: "cluster", c });
         }
       } else if (n > 1) {
-        const r = Math.min(10 + n * 1.2, 18) + (desk ? 0 : 2);
-        const b = node.append("g").attr("class", "bub").attr("data-cluster", "1");
-        b.append("circle").attr("class", "hit").attr("r", Math.max(r + 4, 18));
-        b.append("circle").attr("class", "bub-o").attr("r", r + 4).style("stroke", color(c.leader.cat));
-        b.append("circle").attr("class", "bub-c").attr("r", r).style("stroke", color(c.leader.cat));
-        b.append("text").attr("dy", "0.36em").text(n);
-        obstacles.push({ x: c.x - r, y: c.y - r, w: r * 2, h: r * 2 });
+        const r = Math.min(10 + n * 1.1, 17);
+        drawBubble(c.x, c.y, r, n, c.leader.cat);
+        obstacles.push(box(c.x, c.y, r + 3));
+        if (live) hits.push({ x: c.x, y: c.y, r: r + 5, type: "cluster", c });
       } else {
         const s = c.leader;
-        const r = 3.5 + clamp((Number(s.imp) || 5) - 5, 0, 5) * 0.6;
-        const d = node.append("g").attr("class", "dot").attr("data-id", s.id);
-        d.append("circle").attr("class", "hit").attr("r", desk ? 11 : 18);
-        d.append("circle").attr("class", "dot-c").attr("r", r).style("fill", color(s.cat));
-        obstacles.push({ x: c.x - r, y: c.y - r, w: r * 2, h: r * 2 });
-      }
-    });
-    return obstacles;
-  }
-
-  /* ---------- 标签 ---------- */
-  function bounds() {
-    return { x0: 8, y0: 54, x1: vw - 8, y1: vh - 8 };
-  }
-  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-  function placeLabels(items, obstacles, extraBlock = []) {
-    const B = bounds();
-    const placed = [];
-    const blocks = [...extraBlock];
-    for (const it of items) {
-      const fs = it.fs;
-      const w = textW(it.text, fs) + 14;
-      const h = fs + 10;
-      const r = it.r;
-      const opts = [
-        [it.x + r + 6, it.y - h / 2], [it.x - r - 6 - w, it.y - h / 2],
-        [it.x - w / 2, it.y - r - 6 - h], [it.x - w / 2, it.y + r + 6],
-      ];
-      let ok = null;
-      for (const [x, y] of opts) {
-        const box = { x, y, w, h };
-        if (x < B.x0 || y < B.y0 || x + w > B.x1 || y + h > B.y1) continue;
-        if (placed.some((p) => overlap(p, box)) || blocks.some((p) => overlap(p, box))) continue;
-        if (obstacles.some((o) => o.own !== it.key && overlap(o, box))) continue;
-        ok = box;
-        break;
-      }
-      if (!ok && it.forced) {
-        const [x, y] = opts[0];
-        ok = { x: clamp(x, B.x0, B.x1 - w), y: clamp(y, B.y0, B.y1 - h), w, h };
-      }
-      if (ok) placed.push({ ...it, ...ok, w, h });
-    }
-    return placed;
-  }
-
-  function drawLabels(items) {
-    gLabels.selectAll("g.lb").data(items, (d) => d.key).join((enter) => {
-      const g = enter.append("g").attr("class", "lb");
-      g.append("rect");
-      g.append("text");
-      return g;
-    })
-      .attr("class", (d) => `lb ${d.cls || ""}`)
-      .attr("transform", (d) => `translate(${d.x.toFixed(1)},${d.y.toFixed(1)})`)
-      .attr("data-id", (d) => d.id ?? null)
-      .each(function (d) {
-        const g = d3.select(this);
-        g.select("rect").attr("width", d.w).attr("height", d.h).attr("rx", 6);
-        g.select("text").attr("x", 7).attr("y", d.h / 2).attr("dy", "0.35em").html(d.html || esc(d.text));
-      });
-  }
-
-  /* ---------- 连线 ---------- */
-  function drawArcs() {
-    const desk = isDesktop();
-    const arcs = [];
-    const edges = [];
-    const B = { x0: 16, y0: 60, x1: vw - 16, y1: vh - 16 };
-    for (const [a, b] of st.arcs) {
-      const sa = byId.get(a);
-      const sb = byId.get(b);
-      if (!sa || !sb) continue;
-      const pa = screen(sa.lng, sa.lat);
-      const pb0 = screen(sb.lng, sb.lat);
-      if (!pa || !pb0) continue;
-      const pb = [near(pb0[0], pa[0]), pb0[1]];
-      const dx = pb[0] - pa[0];
-      const dy = pb[1] - pa[1];
-      const d = Math.hypot(dx, dy);
-      if (d < 6) continue;
-      const bend = Math.min(0.32, 60 / d + 0.12);
-      const cx = (pa[0] + pb[0]) / 2 + (dy * bend) * (dx > 0 ? 1 : -1) * 0.6;
-      const cy = (pa[1] + pb[1]) / 2 - Math.abs(dx) * bend - 6;
-      arcs.push({ key: `${a}-${b}`, d: `M${pa[0]},${pa[1]}Q${cx},${cy} ${pb[0]},${pb[1]}`, cat: sa.cat, end: pb, start: pa });
-      const inView = (p) => p[0] >= B.x0 && p[0] <= B.x1 && p[1] >= B.y0 && p[1] <= B.y1;
-      if (!inView(pb) && inView(pa)) {
-        // 沿着从 a 指向 b 的方向，在视野边缘放一个指向标
-        let t = 1;
-        if (pb[0] > B.x1) t = Math.min(t, (B.x1 - pa[0]) / dx);
-        if (pb[0] < B.x0) t = Math.min(t, (B.x0 - pa[0]) / dx);
-        if (pb[1] > B.y1) t = Math.min(t, (B.y1 - pa[1]) / dy);
-        if (pb[1] < B.y0) t = Math.min(t, (B.y0 - pa[1]) / dy);
-        edges.push({ key: `${a}-${b}`, id: b, x: pa[0] + dx * t, y: pa[1] + dy * t, ang: Math.atan2(dy, dx), text: city(sb.place) });
+        const r = 4 + clamp((Number(s.imp) || 5) - 5, 0, 5) * 0.45;
+        drawDot(c.x, c.y, r, s.cat);
+        obstacles.push(box(c.x, c.y, r + 2));
+        if (live) hits.push({ x: c.x, y: c.y, r: Math.max(r + 7, desk ? 11 : 17), type: "story", id: s.id });
       }
     }
-    gArcs.selectAll("path").data(arcs, (d) => d.key).join(
-      (enter) => enter.append("path").attr("class", "arc"),
-    ).attr("d", (d) => d.d).style("stroke", (d) => color(d.cat)).style("stroke-width", desk ? 2 : 1.8);
-    gArcs.selectAll("circle").data(arcs, (d) => d.key).join("circle").attr("class", "arc-end")
-      .attr("cx", (d) => d.end[0]).attr("cy", (d) => d.end[1]).attr("r", 4).style("stroke", (d) => color(d.cat));
-    const ge = gEdge.selectAll("g.edge").data(edges, (d) => d.key).join((enter) => {
-      const g = enter.append("g").attr("class", "edge");
-      g.append("path").attr("d", "M-6,-6L6,0L-6,6Z");
-      g.append("text");
-      return g;
-    });
-    ge.attr("transform", (d) => `translate(${d.x},${d.y})`).attr("data-id", (d) => d.id);
-    ge.select("path").attr("transform", (d) => `rotate(${(d.ang * 180) / Math.PI})`);
-    ge.select("text").text((d) => d.text).attr("text-anchor", (d) => (Math.cos(d.ang) > 0 ? "end" : "start"))
-      .attr("x", (d) => (Math.cos(d.ang) > 0 ? -10 : 10)).attr("dy", "0.35em");
+    ctx.globalAlpha = 1;
+    return cl;
+  }
+
+  // 选中 / 悬停：在真实位置叠醒目标记，选中的带呼吸光环
+  function drawMarks(now) {
+    const ids = [st.sel, st.hover].filter((id, i, a) => id != null && a.indexOf(id) === i);
+    const marks = [];
+    for (const id of ids) {
+      const s = byId.get(id);
+      if (!s) continue;
+      const p = P(s.lng, s.lat);
+      if (!p) continue;
+      const pos = pinPos.get(s.id) || [p.x, p.y];
+      const top = topRank.has(s.id);
+      const r = top ? pinR() + 2 : 7;
+      const c = pal.cat[catOf(s.cat)];
+      ctx.globalAlpha = p.a;
+      if (s.id === st.sel && !reducedMotion()) {
+        const ph = (now % 2000) / 2000;
+        ctx.globalAlpha = p.a * (1 - ph) * 0.55;
+        ctx.beginPath();
+        ctx.arc(pos[0], pos[1], r + 5 + ph * 16, 0, TAU);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = c.c;
+        ctx.stroke();
+        ctx.globalAlpha = p.a;
+      }
+      ctx.beginPath();
+      ctx.arc(pos[0], pos[1], r + 5.5, 0, TAU);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = c.c;
+      ctx.globalAlpha = p.a * 0.6;
+      ctx.stroke();
+      ctx.globalAlpha = p.a;
+      if (top) drawPin(pos[0], pos[1], r, s);
+      else {
+        ctx.save();
+        ctx.shadowColor = pal.pinShadow;
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 1;
+        ctx.beginPath();
+        ctx.arc(pos[0], pos[1], r + 2, 0, TAU);
+        ctx.fillStyle = pal.ring;
+        ctx.fill();
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(pos[0], pos[1], r, 0, TAU);
+        ctx.fillStyle = c.pin;
+        ctx.fill();
+      }
+      hits.push({ x: pos[0], y: pos[1], r: r + 7, type: "story", id: s.id });
+      marks.push({ s, x: pos[0], y: pos[1], r: r + 6, a: p.a });
+    }
+    ctx.globalAlpha = 1;
+    return marks;
+  }
+
+  /* ---------- 关联弧线：沿大圆拱起，带光流 ---------- */
+  function arcPoints(a, b) {
+    const A = [a.lng, a.lat];
+    const B = [b.lng, b.lat];
+    if (![...A, ...B].every(Number.isFinite)) return null;
+    const dist = d3.geoDistance(A, B);
+    if (dist < 0.003) return null;
+    const ip = d3.geoInterpolate(A, B);
+    const n = clamp(Math.ceil((dist * DEG) / 2.5), 14, 72);
+    const pts = [];
+    if (morph === 0) {
+      const R = proj.scale();
+      const [cx, cy] = proj.translate();
+      const C = viewCenter();
+      const H = Math.min(0.3, 0.05 + dist * 0.2);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const ll = ip(t);
+        const p = proj(ll);
+        const alt = 1 + H * Math.sin(Math.PI * t);
+        const dx = (p[0] - cx) * alt;
+        const dy = (p[1] - cy) * alt;
+        const back = d3.geoDistance(ll, C) > Math.PI / 2;
+        pts.push({ x: cx + dx, y: cy + dy, t, hidden: back && dx * dx + dy * dy < R * R });
+      }
+    } else {
+      const s = proj.scale();
+      const lift = Math.min(90, dist * s * 0.3);
+      let prev = null;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const p = proj(ip(t));
+        const pt = { x: p[0], y: p[1] - lift * Math.sin(Math.PI * t), t, hidden: false, brk: !!prev && Math.abs(p[0] - prev) > w * 0.45 };
+        prev = p[0];
+        pts.push(pt);
+      }
+    }
+    return pts;
+  }
+  function strokeRun(pts, t0, t1, col, lw, alpha) {
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    let pen = false;
+    for (const p of pts) {
+      const inside = p.t >= t0 && p.t <= t1 && !p.hidden;
+      if (!inside || p.brk) pen = false;
+      if (!inside) continue;
+      if (!pen) { ctx.moveTo(p.x, p.y); pen = true; } else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+  }
+  function drawArcs(now) {
+    const C = viewCenter();
+    for (const [ia, ib] of st.arcs) {
+      const a = byId.get(ia);
+      const b = byId.get(ib);
+      if (!a || !b) continue;
+      const pts = arcPoints(a, b);
+      if (!pts) continue;
+      const col = pal.cat[catOf(a.cat)].c;
+      if (morph === 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.4;
+        ctx.setLineDash([1.5, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = col;
+        ctx.beginPath();
+        path({ type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] });
+        ctx.stroke();
+        ctx.restore();
+      }
+      strokeRun(pts, 0, 1, col, 1.8, 0.62);
+      if (!reducedMotion()) {
+        const ph = ((now / 2400) + ((ia * 0.137 + ib * 0.071) % 1)) % 1;
+        for (let k = 0; k < 4; k++) strokeRun(pts, ph - 0.2 + k * 0.05, ph - 0.15 + k * 0.05 + 0.01, col, 2.6, 0.22 + k * 0.24);
+      }
+      // 起点空心环、终点实心点
+      const ends = [[pts[0], false], [pts[pts.length - 1], true]];
+      for (const [p, solid] of ends) {
+        if (p.hidden) continue;
+        const ll = solid ? [b.lng, b.lat] : [a.lng, a.lat];
+        const vis = morph === 0 ? clamp((Math.cos(d3.geoDistance(ll, C)) - 0.03) / 0.22, 0, 1) : 1;
+        if (vis <= 0) continue;
+        ctx.globalAlpha = vis;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, solid ? 3.5 : 5, 0, TAU);
+        if (solid) { ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1.25; ctx.strokeStyle = pal.ring; ctx.stroke(); } else { ctx.lineWidth = 1.75; ctx.strokeStyle = col; ctx.stroke(); }
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /* ---------- 专题图层 ---------- */
-  function drawMode() {
-    gMode.selectAll("*").remove();
-    const data = ed?.data || {};
-    const items = [];
-    const obstacles = [];
-    if (st.mode === "ships") {
-      for (const cp of data.chokepoints || []) {
-        const p = screen(cp.lng, cp.lat);
-        if (!p) continue;
-        const pct = cpPct(cp);
-        const big = Math.abs(pct ?? 0) >= 15;
-        const g = gMode.append("g").attr("class", `cp ${chgCls(pct ?? 0)}${big ? " big" : ""}`).attr("data-cp", cp.name)
-          .attr("transform", `translate(${p[0]},${p[1]})`);
-        g.append("circle").attr("class", "hit").attr("r", 16);
-        const s = big ? 8 : 6;
-        g.append("rect").attr("x", -s).attr("y", -s).attr("width", s * 2).attr("height", s * 2).attr("rx", 2).attr("transform", "rotate(45)");
-        obstacles.push({ x: p[0] - s - 2, y: p[1] - s - 2, w: s * 2 + 4, h: s * 2 + 4 });
-        if (CP_CORE.has(cp.name) || big) {
-          const ar = pct == null ? "" : pct > 0.5 ? "▲" : pct < -0.5 ? "▼" : "";
-          const t = `${cpShort(cp)} ${ar}${pct == null ? "" : Math.abs(pct).toFixed(0) + "%"}`;
-          items.push({ key: `cp-${cp.name}`, x: p[0], y: p[1], r: s + 2, fs: 12, text: t, cls: `cplb ${chgCls(pct ?? 0)}`,
-            html: `${esc(cpShort(cp))} <tspan class="${chgCls(pct ?? 0)}">${ar}${pct == null ? "" : Math.abs(pct).toFixed(0) + "%"}</tspan>`,
-            prio: (big ? 50 : 0) + Math.abs(pct ?? 0) });
-        }
+  function drawShips(obstacles, items) {
+    for (const cp of ed.data?.chokepoints || []) {
+      const p = P(cp.lng, cp.lat);
+      if (!p) continue;
+      const pct = cpPct(cp);
+      const big = Math.abs(pct ?? 0) >= 15;
+      const s = big ? 7.5 : 5.5;
+      const col = pct == null || Math.abs(pct) < 0.5 ? pal.flatMk : pct > 0 ? pal.up : pal.down;
+      ctx.globalAlpha = p.a;
+      if (big) {
+        ctx.globalAlpha = p.a * 0.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, s + 7, 0, TAU);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.globalAlpha = p.a;
       }
-    } else if (st.mode === "disaster") {
-      const qs = [...(data.quakes || [])].sort((a, b) => a.mag - b.mag);
-      for (const q of qs) {
-        const p = screen(q.lng, q.lat);
-        if (!p) continue;
-        const r = 4 + Math.pow(Math.max(q.mag - 4, 0), 1.5) * 5;
-        const strong = q.mag >= 5.5;
-        const g = gMode.append("g").attr("class", `qk${strong ? " strong" : ""}`).attr("data-qk", qs.indexOf(q)).attr("transform", `translate(${p[0]},${p[1]})`);
-        g.append("circle").attr("class", "hit").attr("r", Math.max(r, 14));
-        g.append("circle").attr("class", "qk-c").attr("r", r);
-        g.append("circle").attr("class", "qk-core").attr("r", 2.2);
-        if (strong) items.push({ key: `q-${q.time}-${q.lng}`, x: p[0], y: p[1], r, fs: 12, text: `${q.mag.toFixed(1)}级 ${clip(quakePlace(q, geo), 8)}`, cls: "qklb", prio: q.mag * 10 });
-      }
-      (data.disasters || []).forEach((d, i) => {
-        const p = screen(d.lng, d.lat);
-        if (!p) return;
-        const z = disasterZh(d, geo);
-        const lv = (d.level || "Green").toLowerCase();
-        const g = gMode.append("g").attr("class", `dz lv-${lv}`).attr("data-dz", i).attr("transform", `translate(${p[0]},${p[1]})`);
-        g.append("circle").attr("class", "hit").attr("r", 16);
-        g.append("path").attr("d", "M0,-10L9,6H-9Z");
-        obstacles.push({ x: p[0] - 10, y: p[1] - 11, w: 20, h: 18 });
-        if (z.rank >= 2) items.push({ key: `d-${i}`, x: p[0], y: p[1], r: 10, fs: 12, text: z.name, cls: `dzlb lv-${lv}`, prio: 60 + z.rank });
-      });
-    }
-    items.sort((a, b) => b.prio - a.prio);
-    return { items, obstacles };
-  }
-
-  /* ---------- 总渲染 ---------- */
-  function render() {
-    if (!ed) return;
-    const nx = normX();
-    gWorld.attr("transform", `translate(${nx},${T.y}) scale(${T.k})`);
-    const desk = isDesktop();
-    const news = st.mode === "news";
-    gNews.classed("faded", !news);
-
-    const cl = clusters();
-    const obstacles = drawNews(cl);
-
-    // 选中 / 悬停：在真实位置叠一个醒目标记
-    const marks = [st.sel, st.hover].filter((id, i, a) => id != null && a.indexOf(id) === i).map((id) => byId.get(id)).filter(Boolean);
-    const partners = new Set(st.arcs.flat());
-    const posOf = (s) => pinPos.get(s.id) || screen(s.lng, s.lat);
-    gSel.selectAll("g.mk").data(news ? marks : [], (s) => s.id).join((enter) => {
-      const g = enter.append("g").attr("class", "mk");
-      g.append("circle").attr("class", "mk-ring");
-      g.append("circle").attr("class", "mk-c");
-      g.append("text").attr("class", "mk-n").attr("dy", "0.36em");
-      return g;
-    }).each(function (s) {
-      const p = posOf(s);
-      const g = d3.select(this).attr("transform", `translate(${p[0]},${p[1]})`).attr("data-id", s.id)
-        .classed("is-sel", s.id === st.sel);
-      const top = topRank.has(s.id);
-      const r = top ? pinR() + 2 : 8;
-      g.select(".mk-ring").attr("r", r + 7).style("stroke", color(s.cat));
-      g.select(".mk-c").attr("r", r).style("fill", top ? solid(s.cat) : color(s.cat));
-      g.select(".mk-n").style("fill", onSolid(s.cat)).text(top ? topRank.get(s.id) + 1 : "");
-    });
-    gNews.selectAll("g.cl").classed("partner", (c) => c.members.some((s) => partners.has(s.id) && s.id !== st.sel));
-
-    if (news) drawArcs(); else { gArcs.selectAll("*").remove(); gEdge.selectAll("*").remove(); }
-
-    const { items: modeItems, obstacles: modeObs } = drawMode();
-
-    // 标签：选中/悬停必显示；全局只放最重要的 6–8 条（手机端只显示选中的）
-    // 字号与 CSS 一致：普通标签 --fs-sm 12px，选中/悬停 --fs-md 15px
-    const fs = 12;
-    const forced = marks.map((s) => ({
-      key: `s-${s.id}`, id: s.id, x: posOf(s)[0], y: posOf(s)[1], r: (topRank.has(s.id) ? pinR() + 2 : 8) + 4,
-      fs: 15, text: clip(s.title, 18), cls: s.id === st.sel ? "sel" : "hov", forced: true,
-    }));
-    let items = [];
-    if (news) {
-      const limit = desk ? Math.round(clamp(7 + Math.log2(T.k / home.k || 1) * 4, 6, 16)) : 0;
-      const markIds = new Set(marks.map((s) => s.id));
-      const cand = cl.filter((c) => !c.dim && !markIds.has(c.leader.id))
-        .sort((a, b) => prio(b.leader) - prio(a.leader))
-        .slice(0, limit)
-        .map((c) => {
-          const lead = c.tops[0] || c.leader;
-          const span = c.tops.length ? ((c.tops.length - 1) / 2) * (pinR() * 2 + 4) + pinR() : c.members.length > 1 ? 16 : 6;
-          return { key: `s-${lead.id}`, id: lead.id, x: c.x, y: c.y, r: span + (c.members.length > c.tops.length && c.tops.length ? 10 : 0), fs, text: clip(lead.title, 16), cls: topRank.has(lead.id) ? "top" : "" };
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - s);
+      ctx.lineTo(p.x + s, p.y);
+      ctx.lineTo(p.x, p.y + s);
+      ctx.lineTo(p.x - s, p.y);
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pal.ring;
+      ctx.stroke();
+      hits.push({ x: p.x, y: p.y, r: 14, type: "cp", cp });
+      obstacles.push(box(p.x, p.y, s + 2));
+      if (CP_CORE.has(cp.name) || big) {
+        const ar = pct == null ? "" : pct > 0.5 ? "▲" : pct < -0.5 ? "▼" : "";
+        items.push({
+          key: `cp-${cp.name}`, x: p.x, y: p.y, r: s + 3, a: p.a, fs: 12, wt: 500,
+          parts: [{ t: cpShort(cp) }, ...(pct == null ? [] : [{ t: ` ${ar}${Math.abs(pct).toFixed(0)}%`, c: pct > 0.5 ? pal.upT : pct < -0.5 ? pal.downT : null }])],
+          prio: (big ? 50 : 0) + Math.abs(pct ?? 0),
         });
-      items = [...forced, ...cand];
-    } else {
-      items = modeItems;
+      }
     }
-    const block = [];
-    block.push({ x: vw - 60, y: vh - 140, w: 60, h: 140 });
-    const placed = placeLabels(items, [...obstacles, ...modeObs].map((o) => ({ ...o, own: null })), block);
-    drawLabels(placed);
+    ctx.globalAlpha = 1;
   }
 
-  /* ---------- 交互 ---------- */
-  svg.on("click", (e) => {
-    const t = e.target;
-    const pin = t.closest?.(".pin, .dot, .mk, .lb[data-id], .edge");
-    const clu = t.closest?.("[data-cluster]");
-    if (clu) {
-      const c = d3.select(clu.closest("g.cl")).datum();
-      const ids = c.members.map((s) => s.id);
-      const places = new Set(c.members.map((s) => city(s.place)));
-      const lead = c.leader;
-      on.cluster?.(ids, places.size === 1 ? city(lead.place) : `${city(lead.place)}一带`, [lead.lng, lead.lat]);
-      return;
+  function drawDisaster(now, obstacles, items) {
+    for (const q of quakes) {
+      const p = P(q.lng, q.lat);
+      if (!p) continue;
+      const r = 4 + Math.max(q.mag - 4, 0) ** 1.5 * 5;
+      const strong = q.mag >= 5.5;
+      ctx.globalAlpha = p.a * 0.16;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, TAU);
+      ctx.fillStyle = pal.qk;
+      ctx.fill();
+      ctx.globalAlpha = p.a;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pal.qk;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.2, 0, TAU);
+      ctx.fill();
+      if (strong && !reducedMotion()) {
+        const ph = (now % 2600) / 2600;
+        ctx.globalAlpha = p.a * (1 - ph) * 0.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + ph * 18, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = p.a;
+      }
+      hits.push({ x: p.x, y: p.y, r: Math.max(r, 13), type: "qk", q });
+      if (strong) items.push({ key: `q-${q.time}-${q.lng}`, x: p.x, y: p.y, r: r + 2, a: p.a, fs: 12, wt: 500, parts: [{ t: `${q.mag.toFixed(1)}级 ${clipText(quakePlace(q, geo), 8)}` }], prio: q.mag * 10 });
     }
-    if (pin && pin.dataset.id != null) { on.story?.(Number(pin.dataset.id)); return; }
-    const cp = t.closest?.("[data-cp]");
-    if (cp) { const c = (ed.data.chokepoints || []).find((x) => x.name === cp.dataset.cp); if (c) showCpTip(c); return; }
-    const qk = t.closest?.("[data-qk]");
-    if (qk) { const qs = [...(ed.data.quakes || [])].sort((a, b) => a.mag - b.mag); showQuakeTip(qs[Number(qk.dataset.qk)]); return; }
-    const dz = t.closest?.("[data-dz]");
-    if (dz) { showDisasterTip(ed.data.disasters[Number(dz.dataset.dz)]); return; }
-    hideTip();
-    // 点在陆地上：该国今日事件 / 汇率
-    const [x, y] = d3.pointer(e, el);
+    (ed.data?.disasters || []).forEach((d) => {
+      const p = P(d.lng, d.lat);
+      if (!p) return;
+      const z = disasterZh(d, geo);
+      const lv = String(d.level || "Green").toLowerCase();
+      ctx.globalAlpha = p.a;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 10);
+      ctx.lineTo(p.x + 9, p.y + 6);
+      ctx.lineTo(p.x - 9, p.y + 6);
+      ctx.closePath();
+      ctx.fillStyle = pal.lv[lv] || pal.lv.green;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pal.ring;
+      ctx.stroke();
+      hits.push({ x: p.x, y: p.y - 1, r: 14, type: "dz", d });
+      obstacles.push({ x: p.x - 10, y: p.y - 11, w: 20, h: 18 });
+      if (z.rank >= 2) items.push({ key: `d-${d.lng}-${d.lat}`, x: p.x, y: p.y, r: 11, a: p.a, fs: 12, wt: 500, parts: [{ t: clipText(z.name, 10) }], prio: 60 + z.rank });
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- 标签：防碰撞 ---------- */
+  function labelItems(cl, marks) {
+    const pr = pinR();
+    const forced = marks.map(({ s, x, y, r, a }) => ({
+      key: `s-${s.id}`, id: s.id, x, y, r, a, fs: 15, wt: 600, cat: s.cat, forced: true,
+      parts: [{ t: clipText(s.title, 18) }], prio: 1000,
+    }));
+    if (!isDesktop()) return forced;
+    const markIds = new Set(marks.map((m) => m.s.id));
+    const limit = Math.round(clamp(6 + Math.log2(v.zoom) * 5, 6, 16));
+    const cand = cl.filter((c) => !c.dim && c.a > 0.6 && !markIds.has((c.tops[0] || c.leader).id))
+      .sort((a, b) => prio(b.tops[0] || b.leader) - prio(a.tops[0] || a.leader))
+      .slice(0, limit)
+      .map((c) => {
+        const lead = c.tops[0] || c.leader;
+        const span = c.tops.length ? ((c.tops.length - 1) / 2) * (pr * 2 + 5) + pr + 3 : c.members.length > 1 ? 18 : 8;
+        return {
+          key: `s-${lead.id}`, id: lead.id, x: c.x, y: c.y, r: span + (c.tops.length && c.members.length > c.tops.length ? 12 : 0),
+          a: c.a, fs: 12, wt: 500, cat: lead.cat, parts: [{ t: clipText(lead.title, 15) }], prio: prio(lead),
+        };
+      });
+    return [...forced, ...cand];
+  }
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  function placeLabels(items, obstacles) {
+    const B = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
+    const placed = [];
+    for (const it of items) {
+      const font = fontOf(it.fs, it.wt);
+      const tw = it.parts.reduce((s, p) => s + measure(p.t, font), 0);
+      const lw = tw + 20 + (it.cat ? 11 : 0);
+      const lh = it.fs + 13;
+      const r = it.r;
+      const opts = [
+        [it.x + r + 4, it.y - lh / 2], [it.x - r - 4 - lw, it.y - lh / 2],
+        [it.x - lw / 2, it.y - r - 4 - lh], [it.x - lw / 2, it.y + r + 4],
+      ];
+      let ok = null;
+      for (const [x, y] of opts) {
+        const bx = { x, y, w: lw, h: lh };
+        if (x < B.x0 || y < B.y0 || x + lw > B.x1 || y + lh > B.y1) continue;
+        if (placed.some((p) => overlap(p, bx)) || blocks.some((p) => overlap(p, bx))) continue;
+        if (obstacles.some((o) => overlap(o, bx))) continue;
+        ok = bx;
+        break;
+      }
+      if (!ok && it.forced) {
+        const [x, y] = opts[0][0] + lw > B.x1 ? opts[1] : opts[0];
+        ok = { x: clamp(x, B.x0, B.x1 - lw), y: clamp(y, B.y0, B.y1 - lh), w: lw, h: lh };
+      }
+      if (ok) placed.push({ ...it, ...ok, font });
+    }
+    return placed;
+  }
+  function drawLabels(list) {
+    for (const L of list) {
+      ctx.globalAlpha = L.a ?? 1;
+      ctx.save();
+      ctx.shadowColor = pal.labelShadow;
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 3;
+      rr(L.x, L.y, L.w, L.h, L.h / 2);
+      ctx.fillStyle = pal.labelBg;
+      ctx.fill();
+      ctx.restore();
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = pal.labelLine;
+      rr(L.x + 0.25, L.y + 0.25, L.w - 0.5, L.h - 0.5, L.h / 2);
+      ctx.stroke();
+      let x = L.x + 10;
+      const cy = L.y + L.h / 2;
+      if (L.cat) {
+        ctx.beginPath();
+        ctx.arc(x + 3, cy, 3.5, 0, TAU);
+        ctx.fillStyle = pal.cat[catOf(L.cat)].c;
+        ctx.fill();
+        x += 11;
+      }
+      ctx.font = L.font;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const p of L.parts) {
+        ctx.fillStyle = p.c || pal.labelInk;
+        ctx.fillText(p.t, x, cy + 0.5);
+        x += measure(p.t, L.font);
+      }
+      if (L.id != null) hits.push({ rect: L, type: "story", id: L.id });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- 命中 ---------- */
+  function hitAt(x, y) {
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const it = hits[i];
+      if (it.rect) { if (x >= it.rect.x && x <= it.rect.x + it.rect.w && y >= it.rect.y && y <= it.rect.y + it.rect.h) return it; continue; }
+      if ((x - it.x) ** 2 + (y - it.y) ** 2 <= it.r * it.r) return it;
+    }
+    return null;
+  }
+  function lngLatAt(x, y) {
+    if (morph > 0 && morph < 1) return null;
+    setup();
+    const ll = proj.invert([x, y]);
+    if (!ll || !Number.isFinite(ll[0]) || !Number.isFinite(ll[1])) return null;
+    if (morph === 0 && d3.geoDistance(ll, viewCenter()) > Math.PI / 2) return null;
+    const back = proj(ll);
+    if (!back || Math.hypot(back[0] - x, back[1] - y) > 1.5) return null;
+    return ll;
+  }
+  function countryAt(x, y) {
     const ll = lngLatAt(x, y);
-    const f = ll && countryPaths?.data().find((ff) => d3.geoContains(ff, ll));
-    if (!f) { on.background?.(); return; }
-    const iso = f.properties.iso;
-    if (st.mode === "news" && storyIso.has(iso)) on.country?.(storyIso.get(iso), f.properties.zh, ll);
-    else if (st.mode === "fx") showFxTip(iso, f.properties.zh, x, y);
-    else on.background?.();
-  });
-  svg.on("pointerover", (e) => {
-    if (!isDesktop() || st.mode !== "news") return;
-    const pin = e.target.closest?.(".pin, .dot");
-    if (pin) { st.hover = Number(pin.dataset.id); render(); }
-  });
-  svg.on("pointerout", (e) => {
-    const pin = e.target.closest?.(".pin, .dot");
-    if (pin && st.hover != null && !pin.contains(e.relatedTarget)) { st.hover = null; render(); }
-  });
-
-  /* ---------- 地图小卡 ---------- */
-  function showTip(html, x, y) {
-    tipEl.innerHTML = `<button class="tip-x" type="button" aria-label="关闭">×</button>${html}`;
-    tipEl.hidden = false;
-    const w = tipEl.offsetWidth;
-    const h = tipEl.offsetHeight;
-    let left = x + 14;
-    let top = y - h / 2;
-    if (left + w > vw - 8) left = x - 14 - w;
-    tipEl.style.left = `${clamp(left, 8, Math.max(8, vw - w - 8))}px`;
-    tipEl.style.top = `${clamp(top, 54, Math.max(54, vh - h - 8))}px`;
+    if (!ll) return null;
+    for (let i = 0; i < feats.length; i++) {
+      const [[w0, s0], [e0, n0]] = bboxes[i];
+      if (ll[1] < s0 - 0.5 || ll[1] > n0 + 0.5) continue;
+      const inLng = w0 <= e0 ? ll[0] >= w0 - 0.5 && ll[0] <= e0 + 0.5 : ll[0] >= w0 - 0.5 || ll[0] <= e0 + 0.5;
+      if (!inLng) continue;
+      if (d3.geoContains(feats[i], ll)) return { f: feats[i], ll };
+    }
+    return null;
   }
-  function hideTip() { if (tipEl) tipEl.hidden = true; }
-  tipEl?.addEventListener("click", (e) => { if (e.target.closest(".tip-x")) hideTip(); });
 
-  function showCpTip(cp) {
-    const p = screen(cp.lng, cp.lat);
+  /* ---------- 浮卡 ---------- */
+  function showTip(html, anchor, { pinned = false, key = "" } = {}) {
+    if (key && tip && tip.key === key && tip.pinned === pinned) { tip.anchor = anchor; placeTip(); return; }
+    tip = { anchor, pinned, key, tw: 0, th: 0 };
+    tipEl.innerHTML = `${pinned ? `<button class="gt-x" type="button" aria-label="关闭">${icon("x", 14)}</button>` : ""}${html}`;
+    tipEl.classList.toggle("is-pinned", pinned);
+    tipEl.hidden = false;
+    tip.tw = tipEl.offsetWidth;
+    tip.th = tipEl.offsetHeight;
+    placeTip();
+    kick();
+  }
+  function hideTip(force = false) {
+    if (!tip) return;
+    if (tip.pinned && !force) return;
+    tip = null;
+    tipEl.hidden = true;
+  }
+  function placeTip() {
+    if (!tip) return;
+    const p = P(tip.anchor[0], tip.anchor[1], 0);
+    if (!p || p.a < 0.3) { tipEl.style.opacity = "0"; return; }
+    tipEl.style.opacity = "";
+    const { tw, th } = tip;
+    let x = p.x + 16;
+    let y = p.y - th - 12;
+    const xr = w - inset;
+    if (x + tw > xr - 10) x = p.x - 16 - tw;
+    if (y < 10) y = p.y + 16;
+    x = clamp(x, 10, Math.max(10, xr - tw - 10));
+    y = clamp(y, 10, Math.max(10, h - th - 10));
+    tipEl.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
+  }
+  tipEl?.addEventListener("click", (e) => { if (e.target.closest(".gt-x")) { hideTip(true); scheduleAuto(); } });
+
+  const metaRow = (cat, ...bits) => `<div class="gt-meta ${ccls(cat)}"><i class="gt-dot"></i>${bits.filter(Boolean).map((b) => `<span>${esc(b)}</span>`).join("")}</div>`;
+  function storyTip(s) {
+    const rank = topRank.has(s.id) ? topRank.get(s.id) + 1 : null;
+    return `${metaRow(s.cat, CAT[catOf(s.cat)], s.place)}
+      <div class="gt-t">${rank ? `<b class="gt-rank ${ccls(s.cat)}">${rank}</b>` : ""}${esc(s.title)}</div>
+      ${s.brief ? `<p class="gt-b">${esc(oneSentence(s.brief, 70))}</p>` : ""}`;
+  }
+  function clusterTip(c) {
+    const places = new Set(c.members.map((s) => city(s.place)));
+    const title = places.size === 1 ? city(c.leader.place) : `${city(c.leader.place)}一带`;
+    const list = [...c.members].sort((a, b) => prio(b) - prio(a));
+    return `<div class="gt-t">${esc(title)}<span class="gt-n">${c.members.length} 件</span></div>
+      <ul class="gt-list">${list.slice(0, 4).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>
+      ${list.length > 4 ? `<p class="gt-b">另有 ${list.length - 4} 件</p>` : ""}`;
+  }
+  function countryTip(f) {
+    const ids = storyIso.get(f.properties.iso) || [];
+    const list = ids.map((id) => byId.get(id)).filter(Boolean).sort((a, b) => prio(b) - prio(a));
+    return `<div class="gt-t">${esc(f.properties.zh)}<span class="gt-n">${list.length} 件要闻</span></div>
+      <ul class="gt-list">${list.slice(0, 3).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>`;
+  }
+  function cpTip(cp) {
     const pct = cpPct(cp);
-    const sp = cp.spark || [];
     const kv = [
       ["常态", Number.isFinite(cp.base) ? `${fmtNum(cp.base, 1)} 艘/天` : null],
       ["油轮", cp.tanker != null ? `${fmtNum(cp.tanker, 1)} 艘/天` : null],
       ["集装箱船", cp.container != null ? `${fmtNum(cp.container, 1)} 艘/天` : null],
-    ].filter(([, v]) => v);
-    showTip(`<div class="tip-h">${esc(cpName(cp))}</div>
-      <div class="tip-big">${fmtNum(cp.week, 1)}<small>艘/天</small>${chg(pct, 0)}</div>
-      ${kv.length ? `<dl class="tip-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
-      ${sp.length > 1 ? `<svg class="tip-spark" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkD(sp)}"/></svg>` : ""}
-      ${cp.asof ? `<div class="tip-sub mono">截至 ${dateMD(cp.asof, "zh")}</div>` : ""}`, p[0], p[1]);
+    ].filter(([, x]) => x);
+    const sp = (cp.spark || []).filter(Number.isFinite);
+    return `<div class="gt-t">${esc(cpName(cp))}</div>
+      <div class="gt-big"><b class="num">${fmtNum(cp.week, 1)}</b><small>艘/天</small>${chg(pct, 0)}</div>
+      ${kv.length ? `<dl class="gt-kv">${kv.map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join("")}</dl>` : ""}
+      ${sp.length > 1 ? `<svg class="gt-spark" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkD(sp)}"/></svg>` : ""}
+      ${cp.asof ? `<p class="gt-sub">截至 ${dateMD(cp.asof, "zh")}</p>` : ""}`;
   }
-  function showQuakeTip(q) {
-    if (!q) return;
-    const p = screen(q.lng, q.lat);
-    showTip(`<div class="tip-h">${q.mag.toFixed(1)} 级地震</div>
-      <div class="tip-sub">${esc(quakePlace(q, geo))}</div>
-      <dl class="tip-kv">${Number.isFinite(q.depth) ? `<dt>震源深度</dt><dd>${Math.round(q.depth)} 公里</dd>` : ""}<dt>时间</dt><dd>${esc(dayClock(q.time))}</dd></dl>
-      ${q.tsunami ? `<div class="tip-sub"><span class="lvtag lv-red">海啸预警</span></div>` : ""}`, p[0], p[1]);
+  function quakeTip(q) {
+    return `<div class="gt-t">${q.mag.toFixed(1)} 级地震</div>
+      <p class="gt-b">${esc(quakePlace(q, geo))}</p>
+      <dl class="gt-kv">${Number.isFinite(q.depth) ? `<div><dt>震源深度</dt><dd class="num">${Math.round(q.depth)} 公里</dd></div>` : ""}<div><dt>时间</dt><dd>${esc(dayClock(q.time))}</dd></div></dl>`;
   }
-  function showDisasterTip(d) {
-    if (!d) return;
-    const p = screen(d.lng, d.lat);
+  function disasterTip(d) {
     const z = disasterZh(d, geo);
-    showTip(`<div class="tip-h">${esc(z.name)}</div>
-      <div class="tip-sub"><span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span>${z.country ? `<span>${esc(z.country)}</span>` : ""}</div>`, p[0], p[1]);
+    return `<div class="gt-t">${esc(z.name)}</div>
+      <div class="gt-meta"><span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span><span>${esc(z.type)}</span>${z.country ? `<span>${esc(z.country)}</span>` : ""}</div>`;
   }
-  function showFxTip(iso, zh, x, y) {
-    const cur = ISO_CUR[iso];
-    const v = cur && ed?.data?.fx?.change?.[cur];
-    if (!cur) { showTip(`<div class="tip-h">${esc(zh)}</div><div class="tip-sub">暂无该国汇率数据</div>`, x, y); return; }
-    showTip(`<div class="tip-h">${esc(zh)}</div>
-      <div class="tip-big">${chg(v)}</div><div class="tip-sub">${esc(CUR_ZH[cur] || cur)}对美元近一周</div>`, x, y);
+  function fxTip(f) {
+    const cur = ISO_CUR[f.properties.iso];
+    const val = cur ? ed?.data?.fx?.change?.[cur] : null;
+    if (!cur || !Number.isFinite(val)) return `<div class="gt-t">${esc(f.properties.zh)}</div><p class="gt-b">暂无该国汇率数据</p>`;
+    return `<div class="gt-t">${esc(f.properties.zh)}</div>
+      <div class="gt-big">${chg(val)}</div><p class="gt-sub">${esc(CUR_ZH[cur] || cur)}对美元近一周${val > 0 ? "升值" : val < 0 ? "贬值" : "持平"}</p>`;
   }
 
-  /* ---------- 对外 ---------- */
+  /* ---------- 指针交互 ---------- */
+  const local = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  function setHover(id) {
+    if (st.hover === id) return;
+    st.hover = id;
+    invalidate();
+  }
+  function setHoverIso(iso) {
+    if (st.hoverIso === iso) return;
+    st.hoverIso = iso;
+    invalidate();
+  }
+  function rotateBy(dx, dy) {
+    const dpp = degPerPx();
+    v.lng -= dx * dpp;
+    if (!(viewMode === "flat" && flatLocked())) v.lat += dy * dpp;
+    clampView();
+  }
+
+  function hoverAt(x, y) {
+    if (morph > 0 && morph < 1) return;
+    const hit = hitAt(x, y);
+    let cursor = "";
+    if (hit) {
+      cursor = "pointer";
+      setHoverIso(null);
+      if (hit.type === "story") {
+        setHover(hit.id);
+        const s = byId.get(hit.id);
+        if (!tip?.pinned) showTip(storyTip(s), [s.lng, s.lat], { key: `s${s.id}` });
+      } else {
+        setHover(null);
+        if (tip?.pinned) { canvas.style.cursor = cursor; return; }
+        if (hit.type === "cluster") showTip(clusterTip(hit.c), [hit.c.leader.lng, hit.c.leader.lat], { key: `c${hit.c.members.map((m) => m.id).join(",")}` });
+        else if (hit.type === "cp") showTip(cpTip(hit.cp), [hit.cp.lng, hit.cp.lat], { key: `p${hit.cp.name}` });
+        else if (hit.type === "qk") showTip(quakeTip(hit.q), [hit.q.lng, hit.q.lat], { key: `q${hit.q.time}${hit.q.lng}` });
+        else if (hit.type === "dz") showTip(disasterTip(hit.d), [hit.d.lng, hit.d.lat], { key: `d${hit.d.lng}${hit.d.lat}` });
+      }
+    } else {
+      setHover(null);
+      const c = st.mode === "news" || st.mode === "fx" ? countryAt(x, y) : null;
+      const iso = c?.f.properties.iso || null;
+      if (c && st.mode === "news" && storyIso.has(iso)) {
+        cursor = "pointer";
+        setHoverIso(iso);
+        if (!tip?.pinned) showTip(countryTip(c.f), tip?.key === `k${iso}` ? tip.anchor : c.ll, { key: `k${iso}` });
+      } else if (c && st.mode === "fx") {
+        setHoverIso(iso);
+        if (!tip?.pinned) showTip(fxTip(c.f), tip?.key === `f${iso}` ? tip.anchor : c.ll, { key: `f${iso}` });
+      } else {
+        setHoverIso(null);
+        hideTip();
+      }
+    }
+    canvas.style.cursor = cursor;
+  }
+
+  function clickAt(x, y) {
+    if (morph > 0 && morph < 1) return;
+    const hit = hitAt(x, y);
+    if (hit) {
+      if (hit.type === "story") { hideTip(true); on.story?.(hit.id); return; }
+      if (hit.type === "cluster") {
+        const c = hit.c;
+        const places = new Set(c.members.map((s) => city(s.place)));
+        hideTip(true);
+        on.cluster?.(c.members.map((s) => s.id), places.size === 1 ? city(c.leader.place) : `${city(c.leader.place)}一带`, [c.leader.lng, c.leader.lat]);
+        return;
+      }
+      if (hit.type === "cp") { showTip(cpTip(hit.cp), [hit.cp.lng, hit.cp.lat], { pinned: true }); return; }
+      if (hit.type === "qk") { showTip(quakeTip(hit.q), [hit.q.lng, hit.q.lat], { pinned: true }); return; }
+      if (hit.type === "dz") { showTip(disasterTip(hit.d), [hit.d.lng, hit.d.lat], { pinned: true }); return; }
+    }
+    const c = countryAt(x, y);
+    if (!c) { hideTip(true); return; }
+    const iso = c.f.properties.iso;
+    if (st.mode === "news" && storyIso.has(iso)) { hideTip(true); on.country?.(storyIso.get(iso), c.f.properties.zh, iso); }
+    else if (st.mode === "fx") showTip(fxTip(c.f), c.ll, { pinned: true });
+    else hideTip(true);
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    const p = local(e);
+    pointers.set(e.pointerId, p);
+    flight = null;
+    inertia = null;
+    interacted();
+    if (pointers.size === 1) drag = { x0: p.x, y0: p.y, x: p.x, y: p.y, t: e.timeStamp, moved: false, vx: 0, vy: 0, touch: e.pointerType !== "mouse" };
+    else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: v.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      if (drag) drag.moved = true;
+    }
+    kick();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const p = local(e);
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const [z0, z1] = ZOOM[viewMode];
+      v.zoom = zoomTarget = clamp((pinch.z0 * d) / pinch.d0, z0, z1);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      rotateBy(mx - pinch.mx, my - pinch.my);
+      pinch.mx = mx;
+      pinch.my = my;
+      interacted();
+      kick();
+      return;
+    }
+    if (drag && pointers.has(e.pointerId)) {
+      const dx = p.x - drag.x;
+      const dy = p.y - drag.y;
+      if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > (drag.touch ? 7 : 3)) {
+        drag.moved = true;
+        hideTip();
+        setHover(null);
+        canvas.classList.add("is-drag");
+      }
+      if (drag.moved) {
+        const dt = Math.max(1, e.timeStamp - drag.t);
+        const dpp = degPerPx();
+        rotateBy(dx, dy);
+        drag.vx = drag.vx * 0.55 + ((dx * dpp) / dt) * 0.45;
+        drag.vy = drag.vy * 0.55 + ((dy * dpp) / dt) * 0.45;
+        drag.t = e.timeStamp;
+        interacted();
+        kick();
+      }
+      drag.x = p.x;
+      drag.y = p.y;
+      return;
+    }
+    if (e.pointerType === "mouse") hoverAt(p.x, p.y);
+  });
+  function endPointer(e) {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pinch) {
+      if (pointers.size < 2) {
+        pinch = null;
+        const rest = [...pointers.values()][0];
+        drag = rest ? { x0: rest.x, y0: rest.y, x: rest.x, y: rest.y, t: e.timeStamp, moved: true, vx: 0, vy: 0, touch: true } : null;
+      }
+      interacted();
+      return;
+    }
+    const d = drag;
+    drag = null;
+    canvas.classList.remove("is-drag");
+    if (!d) return;
+    if (!d.moved && e.type === "pointerup") clickAt(d.x, d.y);
+    else if (d.moved && e.timeStamp - d.t < 90) {
+      const sp = Math.hypot(d.vx, d.vy);
+      if (sp > 0.006) { const k = Math.min(1, 0.7 / sp); inertia = { vx: d.vx * k, vy: d.vy * k }; }
+    }
+    interacted();
+    kick();
+  }
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { hovering = true; kick(); } });
+  canvas.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "mouse") return;
+    hovering = false;
+    if (!drag) { setHover(null); setHoverIso(null); hideTip(); canvas.style.cursor = ""; }
+    interacted();
+  });
+  addEventListener("scroll", () => { lastScroll = performance.now(); }, { passive: true });
+  canvas.addEventListener("wheel", (e) => {
+    const now = performance.now();
+    if (now - lastScroll < 320) return;  // 页面正在滚动：别抢滚动
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    const [z0, z1] = ZOOM[viewMode];
+    // 在最小缩放继续往外滚：交还给页面滚动；在最大缩放继续放大同理
+    if ((dy > 0 && zoomTarget <= z0 + 1e-3) || (dy < 0 && zoomTarget >= z1 - 1e-3)) return;
+    e.preventDefault();
+    flight = null;
+    zoomTarget = clamp(zoomTarget * Math.exp(-dy * (e.ctrlKey ? 0.012 : 0.0019)), z0, z1);
+    hideTip();
+    interacted();
+    kick();
+  }, { passive: false });
+  canvas.addEventListener("dblclick", (e) => {
+    const p = local(e);
+    if (hitAt(p.x, p.y)) return;
+    const ll = lngLatAt(p.x, p.y);
+    if (ll) flyTo({ lng: ll[0], lat: ll[1], zoom: v.zoom * 1.8 });
+  });
+
+  /* ---------- 飞行与视野拟合 ---------- */
+  function flyTo(target, { done } = {}) {
+    const [z0, z1] = ZOOM[viewMode];
+    const to = { lng: wrap(target.lng), lat: clamp(target.lat, -75, 75), zoom: clamp(target.zoom ?? v.zoom, z0, z1) };
+    inertia = null;
+    const from = { ...v };
+    const dist = d3.geoDistance([from.lng, from.lat], [to.lng, to.lat]);
+    const dz = Math.abs(Math.log(to.zoom / from.zoom));
+    zoomTarget = to.zoom;
+    if (reducedMotion() || (dist < 1e-4 && dz < 1e-3)) { Object.assign(v, to); clampView(); invalidate(); done?.(); return; }
+    const dur = clamp(640 + (dist / Math.PI) * 1000 + dz * 260, 640, 1800);
+    const ip = d3.geoInterpolate([from.lng, from.lat], [to.lng, to.lat]);
+    const dip = viewMode === "globe" ? Math.min(0.26, (dist / Math.PI) * 0.5) : 0;
+    const l0 = Math.log(from.zoom);
+    const l1 = Math.log(to.zoom);
+    const dl = wrap(to.lng - from.lng);
+    flight = {
+      start: performance.now(), dur, done, to,
+      step(e) {
+        if (viewMode === "globe") { const c = ip(e); v.lng = c[0]; v.lat = c[1]; } else { v.lng = from.lng + dl * e; v.lat = from.lat + (to.lat - from.lat) * e; }
+        v.zoom = Math.exp(l0 + (l1 - l0) * e) * (1 - dip * Math.sin(Math.PI * e));
+      },
+    };
+    kick();
+  }
+
+  function lonSpan(lngs, pref) {
+    let best = { c: pref, span: 360, cost: Infinity };
+    for (let c = -180; c < 180; c += 2.5) {
+      const span = 2 * Math.max(...lngs.map((l) => Math.abs(wrap(l - c))));
+      const cost = span + 0.02 * Math.abs(wrap(c - pref));
+      if (cost < best.cost) best = { c, span, cost };
+    }
+    return best;
+  }
+  function fitTarget(pts, { maxZ = 3, single = 2.2 } = {}) {
+    const list = pts.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (!list.length) return null;
+    if (viewMode === "globe") {
+      if (list.length === 1) return { lng: list[0][0], lat: list[0][1], zoom: clamp(Math.max(v.zoom, single), 1, maxZ) };
+      let c = d3.geoCentroid({ type: "MultiPoint", coordinates: list });
+      if (!c.every(Number.isFinite)) c = list[0];
+      const a = Math.max(...list.map((p) => d3.geoDistance(p, c)));
+      const half = (Math.min(w - inset, h) / 2) * 0.72;
+      const z = a > 1.3 ? 1 : clamp(half / (Math.sin(Math.max(a, 0.04)) * baseR), 1, maxZ);
+      return { lng: c[0], lat: clamp(c[1], -60, 66), zoom: z };
+    }
+    const { c, span } = lonSpan(list.map((p) => p[0]), v.lng);
+    const lats = list.map((p) => p[1]);
+    const lo = Math.min(...lats);
+    const hi = Math.max(...lats);
+    const zx = ((w - inset) * 0.74) / (Math.max(span, list.length === 1 ? 40 : 8) * RAD * 0.8707 * baseF);
+    const zy = (h * 0.66) / (Math.max(hi - lo, list.length === 1 ? 25 : 5) * RAD * baseF);
+    return { lng: c, lat: (lo + hi) / 2, zoom: clamp(Math.min(zx, zy), 1, maxZ + 1) };
+  }
+  function regionTarget(id) {
+    if (id === "global" || !REGION_BOX[id]) return viewMode === "globe" ? { ...REGION_VIEW.global } : { lng: HOME.lng, lat: 10, zoom: 1 };
+    if (viewMode === "globe") return { ...REGION_VIEW[id] };
+    const [W0, S0, E0, N0] = REGION_BOX[id];
+    const zx = ((w - inset) * 0.86) / ((E0 - W0) * RAD * 0.8707 * baseF);
+    const zy = (h * 0.8) / ((N0 - S0) * RAD * baseF);
+    return { lng: (W0 + E0) / 2, lat: (S0 + N0) / 2, zoom: clamp(Math.min(zx, zy), 1, 6) };
+  }
+  function countryTarget(iso) {
+    const i = feats.findIndex((f) => f.properties.iso === iso);
+    if (i < 0) return null;
+    const f = feats[i];
+    const c = d3.geoCentroid(f);
+    const [[w0, s0], [e0, n0]] = bboxes[i];
+    const span = Math.max(((e0 - w0 + 360) % 360) || 1, n0 - s0, 4);
+    if (viewMode === "globe") return { lng: c[0], lat: c[1], zoom: clamp(80 / span, 1.2, 4) };
+    return fitTarget([[w0, s0], [e0, n0], c], { maxZ: 5 });
+  }
+
+  /* ---------- 尺寸 / 可见性 ---------- */
   function resize() {
     const r = el.getBoundingClientRect();
-    const nw = Math.max(1, r.width);
-    const nh = Math.max(1, r.height);
-    const changed = Math.abs(nw - vw) > 1 || Math.abs(nh - vh) > 1;
-    // 保持当前视野中心
-    const cx = (vw / 2 - T.x) / T.k;
-    const cy = (vh / 2 - T.y) / T.k;
-    const wasHome = Math.abs(T.k - home.k) < 1e-6;
-    vw = nw; vh = nh;
-    if (!ed) return;
-    computeHome();
-    if (wasHome || !changed) svg.call(zoom.transform, home);
-    else {
-      const k = Math.max(T.k, kMin);
-      svg.call(zoom.transform, constrain(d3.zoomIdentity.translate(vw / 2 - cx * k, vh / 2 - cy * k).scale(k)));
+    const nw = Math.max(1, Math.round(r.width));
+    const nh = Math.max(1, Math.round(r.height));
+    const nd = Math.min(window.devicePixelRatio || 1, 2.5);
+    if (nw !== w || nh !== h || nd !== dpr) {
+      w = nw;
+      h = nh;
+      dpr = nd;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
     }
+    // data-inset 指向的元素若悬浮压在地球右侧（桌面端的右栏），把它压住的宽度扣掉
+    const ov = el.dataset.inset ? document.querySelector(el.dataset.inset) : null;
+    inset = ov && getComputedStyle(ov).position === "absolute" ? clamp(Math.round(r.right - ov.getBoundingClientRect().left), 0, w * 0.6) : 0;
+    baseR = Math.min(w - inset, h) * (isDesktop() ? 0.425 : 0.45);
+    baseF = ((w - inset) * 0.96) / (2 * NE_X);
+    blocksAt = 0;
+    clampView();
+    draw(performance.now());
   }
   new ResizeObserver(() => resize()).observe(el);
+  new IntersectionObserver((en) => { inView = en[0]?.isIntersecting ?? true; if (inView) kick(); }, { threshold: 0.02 }).observe(el);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+  setInterval(() => { anti = antisolar(); nightRings = null; invalidate(); }, 60e3);
 
   return {
     mount(edition, countries) {
       ed = edition;
-      stories = (ed.stories || []).filter((s) => s && s.id != null);
-      byId = new Map(stories.map((s) => [s.id, s]));
+      const all = (ed.stories || []).filter((s) => s && s.id != null);
+      byId = new Map(all.map((s) => [s.id, s]));
       topRank = new Map((ed.top || []).filter((id) => byId.has(id)).slice(0, 5).map((id, i) => [id, i]));
-      warIso = new Set(stories.filter((s) => s.cat === "conflict" && s.iso3).map((s) => s.iso3));
+      stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng));
+      sortedStories = [...stories].sort((a, b) => prio(b) - prio(a));
+      warIso = new Set(all.filter((s) => s.cat === "conflict" && s.iso3).map((s) => s.iso3));
       storyIso = new Map();
-      for (const s of stories) if (s.iso3) { if (!storyIso.has(s.iso3)) storyIso.set(s.iso3, []); storyIso.get(s.iso3).push(s.id); }
-      if (!countryPaths || countries !== mountedCountries) { drawBase(countries); geo = makeGeo(countries); mountedCountries = countries; }
-      Object.assign(st, { mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [] });
-      hideTip();
-      vw = 1; vh = 1;
+      for (const s of all) if (s.iso3) { if (!storyIso.has(s.iso3)) storyIso.set(s.iso3, []); storyIso.get(s.iso3).push(s.id); }
+      quakes = [...(ed.data?.quakes || [])].filter((q) => Number.isFinite(q?.mag)).sort((a, b) => a.mag - b.mag);
+      if (countries !== mountedCountries) {
+        feats = (countries?.features || []).filter((f) => f.properties?.iso);
+        LAND = { type: "FeatureCollection", features: feats };
+        bboxes = feats.map((f) => d3.geoBounds(f));
+        geo = makeGeo(countries);
+        mountedCountries = countries;
+      }
+      Object.assign(st, { mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null });
+      threadIso = new Set();
+      groupsCache = null;
+      flight = null;
+      inertia = null;
+      hideTip(true);
+      Object.assign(v, { lng: HOME.lng, lat: viewMode === "globe" ? HOME.lat : 10, zoom: 1 });
+      zoomTarget = 1;
+      lastInteract = performance.now() - AUTO_IDLE + 1400;
+      scheduleAuto(1460);
       resize();
-      restyle();
-      render();
     },
     geo: () => geo,
-    setMode(m) { st.mode = m; hideTip(); restyle(); render(); },
+    setMode(m) { st.mode = m; st.hoverIso = null; groupsCache = null; hideTip(true); blocksAt = 0; invalidate(); },
     setRegion(id) {
       st.region = REGION_BOX[id] ? id : "global";
-      restyle();
-      if (st.region === "global") setView(home);
-      else {
-        const [w, s, e, n] = REGION_BOX[st.region];
-        const f = fitPts([[w, s], [e, n], [(w + e) / 2, (s + n) / 2]], { pad: 24, pref: (w + e) / 2, prefW: 0.01 });
-        centerOn(f.bx, f.by, f.k);
-      }
-      render();
+      groupsCache = null;
+      flyTo(regionTarget(st.region));
+      if (st.region === "global") interacted();
     },
     setThread(ids, arcs = []) {
       st.thread = ids ? new Set(ids) : null;
       st.arcs = arcs;
-      render();
+      threadIso = new Set((ids || []).map((id) => byId.get(id)?.iso3).filter(Boolean));
+      groupsCache = null;
+      hideTip(true);
       if (ids?.length) {
-        const pts = ids.map((id) => byId.get(id)).filter(Boolean).map((s) => [s.lng, s.lat]);
-        if (pts.length) { const f = fitPts(pts, { pad: 80, maxK: home.k * 3, minK: kMin }); centerOn(f.bx, f.by, f.k); }
-      }
+        const t = fitTarget(ids.map((id) => byId.get(id)).filter(Boolean).map((s) => [s.lng, s.lat]), { maxZ: 3 });
+        if (t) flyTo(t);
+      } else interacted();
+      blocksAt = 0;
+      invalidate();
     },
     select(id, arcs = [], { fly = true } = {}) {
       st.sel = id;
       st.arcs = arcs;
-      restyle();
-      render();
+      st.country = null;
+      groupsCache = null;
+      hideTip(true);
       const s = byId.get(id);
-      if (!s || !fly) return;
-      const pts = [[s.lng, s.lat], ...arcs.flat().filter((x) => x !== id).map((x) => byId.get(x)).filter(Boolean).map((o) => [o.lng, o.lat])];
-      const f = fitPts(pts, { pad: isDesktop() ? 90 : 40, maxK: home.k * 2.4, minK: Math.max(kMin, Math.min(T.k, home.k)), pref: s.lng, prefW: 0.4 });
-      const p = proj([s.lng, s.lat]);
-      // 只有一个点时以它为中心；多个点时取覆盖中心
-      if (pts.length === 1) centerOn(p[0], p[1], Math.max(T.k, home.k * 1.5)); else centerOn(f.bx, f.by, f.k);
+      if (s && fly) {
+        const pts = [[s.lng, s.lat], ...arcs.flat().filter((x) => x !== id).map((x) => byId.get(x)).filter(Boolean).map((o) => [o.lng, o.lat])];
+        const t = fitTarget(pts, { maxZ: 3.2, single: 2.4 });
+        if (t) flyTo(t);
+      }
+      invalidate();
     },
-    clearSel() { st.sel = null; st.arcs = st.thread ? st.arcs : []; restyle(); render(); },
-    setArcs(arcs) { st.arcs = arcs; render(); },
-    hover(id) { if (st.hover === id) return; st.hover = id; render(); },
-    flyTo(lng, lat, kMul = 2) { const p = proj([lng, lat]); centerOn(p[0], p[1], Math.max(T.k, home.k * kMul)); },
-    zoomBy(f) { if (reducedMotion()) svg.call(zoom.scaleBy, f); else svg.transition().duration(250).ease(d3.easeCubicOut).call(zoom.scaleBy, f); },
-    home() { setView(home); },
+    clearSel() {
+      st.sel = null;
+      st.arcs = st.thread ? st.arcs : [];
+      groupsCache = null;
+      interacted();
+      invalidate();
+    },
+    setArcs(arcs) { st.arcs = arcs; invalidate(); },
+    setCountry(iso, { fly = true } = {}) {
+      st.country = iso || null;
+      groupsCache = null;
+      if (iso && fly) { const t = countryTarget(iso); if (t) flyTo(t); }
+      if (!iso) interacted();
+      invalidate();
+    },
+    hover(id) { setHover(id); },
+    flyTo(lng, lat, zoomMul = 2) { flyTo({ lng, lat, zoom: Math.max(v.zoom * zoomMul, 2) }); },
+    zoomBy(f) { flight = null; zoomTarget = clamp(zoomTarget * f, ...ZOOM[viewMode]); interacted(); kick(); },
+    home() { st.region = "global"; groupsCache = null; flyTo(regionTarget("global")); interacted(); },
     focusChoke(name) {
       const cp = (ed?.data?.chokepoints || []).find((c) => c.name === name);
       if (!cp) return;
-      const p = proj([cp.lng, cp.lat]);
-      centerOn(p[0], p[1], Math.max(home.k * 2.2, T.k), 700);
-      setTimeout(() => showCpTip(cp), reducedMotion() ? 0 : 760);
+      flyTo({ lng: cp.lng, lat: cp.lat, zoom: Math.max(v.zoom, viewMode === "globe" ? 2.6 : 3) }, { done: () => showTip(cpTip(cp), [cp.lng, cp.lat], { pinned: true }) });
     },
     focusQuake(q) {
       if (!q) return;
-      const p = proj([q.lng, q.lat]);
-      centerOn(p[0], p[1], Math.max(home.k * 2.2, T.k), 700);
-      setTimeout(() => (q.mag != null ? showQuakeTip(q) : showDisasterTip(q)), reducedMotion() ? 0 : 760);
+      const tipHtml = q.mag != null ? quakeTip(q) : disasterTip(q);
+      flyTo({ lng: q.lng, lat: q.lat, zoom: Math.max(v.zoom, viewMode === "globe" ? 2.6 : 3) }, { done: () => showTip(tipHtml, [q.lng, q.lat], { pinned: true }) });
     },
-    hideTip,
+    hideTip: () => hideTip(true),
+    setView(mode) {
+      const next = mode === "flat" ? "flat" : "globe";
+      if (next === viewMode && !morphAnim) return;
+      viewMode = next;
+      store.set(VIEW_KEY, next);
+      flight = null;
+      inertia = null;
+      hideTip(true);
+      const [z0, z1] = ZOOM[next];
+      v.zoom = zoomTarget = clamp(v.zoom, z0, z1);
+      const to = next === "flat" ? 1 : 0;
+      if (reducedMotion()) { morph = to; morphAnim = null; } else morphAnim = { from: morph, to, start: performance.now(), dur: MORPH_MS };
+      groupsCache = null;
+      interacted();
+      kick();
+    },
+    view: () => viewMode,
+    setAuto(onOff) {
+      autoOn = !!onOff;
+      store.set(AUTO_KEY, autoOn ? "on" : "off");
+      if (autoOn) lastInteract = 0;
+      kick();
+    },
+    autoOn: () => autoOn,
+    refresh() { blocksAt = 0; invalidate(); },
     resize,
   };
 }
 
 function sparkD(vals) {
-  const vs = vals.filter(Number.isFinite);
-  const lo = Math.min(...vs);
-  const hi = Math.max(...vs);
-  return vs.map((v, i) => `${i ? "L" : "M"}${((i / (vs.length - 1)) * 200).toFixed(1)},${(33 - ((v - lo) / (hi - lo || 1)) * 30).toFixed(1)}`).join("");
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  return vals.map((x, i) => `${i ? "L" : "M"}${((i / (vals.length - 1)) * 200).toFixed(1)},${(33 - ((x - lo) / (hi - lo || 1)) * 30).toFixed(1)}`).join("");
 }
 function dayClock(iso) {
   const d = new Date(iso);

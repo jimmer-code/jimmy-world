@@ -12,6 +12,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131 Safari/537.36"
 ARC = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services"
@@ -288,7 +290,8 @@ def fx(now: datetime | None = None) -> dict:
 
 def _number(value):
     try:
-        number = float(str(value).replace(",", "").strip())
+        cleaned = str(value).replace(",", "").replace("$", "").replace("%", "").strip()
+        number = float(cleaned)
         return number if number == number else None
     except (TypeError, ValueError):
         return None
@@ -298,6 +301,17 @@ def _pct(price, previous):
     if price is None or previous in (None, 0):
         return None
     return round((price - previous) / previous * 100, 2)
+
+
+def _normal_pct(value):
+    """Eastmoney's fltt=2 is already percentage points, with old API
+    variants occasionally returning basis-like values."""
+    value = _number(value)
+    if value is None:
+        return None
+    if abs(value) > 100 and abs(value) <= 10000:
+        value /= 100
+    return round(value, 2)
 
 
 def _sina_fields(raw: bytes | str) -> dict[str, list[str]]:
@@ -414,6 +428,354 @@ def markets(now: datetime | None = None) -> dict | None:
     return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"), "commodities": commodities, "indices": indices, "crypto": crypto, "dxy": dxy}
 
 
+def _sina_index(fields: list[str], name: str, ident: str, region: str) -> dict | None:
+    """Parse the compact s_* index format used by hq.sinajs.cn."""
+    if len(fields) < 2:
+        return None
+    price = _number(fields[1])
+    if price is None or price <= 0:
+        return None
+    change = _normal_pct(fields[3] if len(fields) > 3 else None)
+    if change is None and len(fields) > 2:
+        change = _normal_pct(fields[2])
+    # Sina's s_* feeds expose amount as the sixth field in 万元.
+    amount = _number(fields[5] if len(fields) > 5 else None)
+    if amount is not None:
+        amount = round(amount / 10000, 2)
+    return {"id": ident, "name": name, "price": round(price, 2),
+            "change_pct": change, "amount_bn": amount, "region": region}
+
+
+def _sina_sector_rows(raw: bytes | str) -> list[dict]:
+    """解析新浪行业板块：var S_Finance_bankuai_sinaindustry = {...}。"""
+    text = raw.decode("gbk", "replace") if isinstance(raw, bytes) else str(raw)
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return []
+    doc = json.loads(text[start : end + 1])
+    out = []
+    for val in doc.values():
+        parts = str(val).split(",")
+        if len(parts) < 6:
+            continue
+        name = parts[1].strip()
+        pct = _number(parts[5])
+        if not name or pct is None:
+            continue
+        lead_pct = _number(parts[9]) if len(parts) > 9 else None
+        lead_stock = parts[12].strip() if len(parts) > 12 else ""
+        out.append({
+            "name": name,
+            "change_pct": round(pct, 2),
+            "lead_stock": lead_stock,
+            "lead_pct": round(lead_pct, 2) if lead_pct is not None else None,
+        })
+    return out
+
+
+def _xuangubao_breadth(raw: bytes | str) -> dict | None:
+    """解析选股宝单次分时涨跌家数接口，取最新快照。"""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    doc = json.loads(text)
+    rows = doc.get("data") if isinstance(doc, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return None
+    last = rows[-1]
+    if not isinstance(last, dict):
+        return None
+    up = int(last.get("rise_count") or 0)
+    down = int(last.get("fall_count") or 0)
+    if up == 0 and down == 0:
+        return None
+    return {
+        "up": up,
+        "down": down,
+        "flat": int(last.get("flat_count") or 0),
+        "limit_up": int(last.get("limit_up_count") or 0),
+        "limit_down": int(last.get("limit_down_count") or 0),
+    }
+
+
+def _eastmoney_sector_rows(raw: bytes | str) -> list[dict]:
+    rows = _eastmoney_rows(raw)
+    out = []
+    for row in rows:
+        name = row.get("f14") or row.get("name")
+        if not name:
+            continue
+        out.append({
+            "name": str(name),
+            "change_pct": _normal_pct(row.get("f3") if "f3" in row else row.get("change_pct")),
+            "lead_stock": row.get("f128") or row.get("lead_stock") or row.get("f20") or "",
+            "lead_pct": _normal_pct(row.get("f136") if "f136" in row else (row.get("f129") if "f129" in row else row.get("lead_pct"))),
+        })
+    return out
+
+
+def _breadth(raw: bytes | str) -> dict | None:
+    rows = _eastmoney_rows(raw)
+    if not rows:
+        return None
+    up = down = flat = limit_up = limit_down = 0
+    for row in rows:
+        pct = _number(row.get("f3"))
+        if pct is None:
+            continue
+        if pct > 0:
+            up += 1
+        elif pct < 0:
+            down += 1
+        else:
+            flat += 1
+        if pct >= 9.5:
+            limit_up += 1
+        elif pct <= -9.5:
+            limit_down += 1
+    return {"up": up, "down": down, "flat": flat, "limit_up": limit_up, "limit_down": limit_down}
+
+
+def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict | None:
+    now = now or datetime.now(timezone.utc)
+    bj = now.astimezone(timezone(timedelta(hours=8)))
+    trade_date = bj.date().isoformat()
+    session = "prev_close" if (bj.hour, bj.minute) < (9, 30) else "intraday" if (bj.hour, bj.minute) < (15, 0) else "closed"
+    url = "https://hq.sinajs.cn/list=sh000001,s_sh000001,s_sz399001,s_sz399006,s_sh000688,s_sh000300"
+    try:
+        raw = _market_get(url, {"Referer": "https://finance.sina.com.cn/"})
+        fields = _sina_fields(raw)
+        sh_full = fields.get("sh000001") or []
+        if len(sh_full) > 30 and re.match(r"^\d{4}-\d{2}-\d{2}$", sh_full[30].strip()):
+            trade_date = sh_full[30].strip()
+            if trade_date < bj.date().isoformat():
+                session = "prev_close"
+            elif len(sh_full) > 31 and sh_full[31].strip() >= "15:00:00":
+                session = "closed"
+        specs = [("s_sh000001", "sse", "上证指数"), ("s_sz399001", "szse", "深证成指"),
+                 ("s_sz399006", "chinext", "创业板指"), ("s_sh000688", "star50", "科创50"),
+                 ("s_sh000300", "csi300", "沪深300")]
+        indices = []
+        for symbol, ident, name in specs:
+            parsed = _sina_index(fields.get(symbol, []), name, ident, "asia")
+            if parsed:
+                parsed.pop("region", None)
+                indices.append(parsed)
+        if not indices:
+            raise RuntimeError("新浪指数为空")
+    except Exception as exc:
+        _log(f"  ashare: 新浪失败 {type(exc).__name__}")
+        return None
+
+    turnover = sum((x.get("amount_bn") or 0) for x in indices[:2]) or None
+    leaders, laggards, breadth = [], [], None
+    # 行业板块：首选新浪单次全行业接口，失败再退回东方财富
+    sectors: list[dict] = []
+    try:
+        sina_hy_url = "https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php"
+        sectors = _sina_sector_rows(_market_get(sina_hy_url, {"Referer": "https://finance.sina.com.cn/"}))
+    except Exception as exc:
+        _log(f"  ashare: 新浪行业板块失败 {type(exc).__name__}")
+    if not sectors:
+        try:
+            sector_url = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2"
+                          "&invt=2&fid=f3&fs=m:90+t:2&fields=f3,f12,f14,f128,f136&ut=b2884a393a59ad64002292a3e90d46a5")
+            sectors = _eastmoney_sector_rows(_market_get(sector_url, {"Referer": "https://quote.eastmoney.com/"}))
+        except Exception as exc:
+            _log(f"  ashare: 东财行业板块失败 {type(exc).__name__}")
+    if sectors:
+        sectors.sort(key=lambda row: row.get("change_pct") if row.get("change_pct") is not None else -999, reverse=True)
+        leaders = sectors[:5]
+        laggards = sorted(sectors, key=lambda row: row.get("change_pct") if row.get("change_pct") is not None else 999)[:5]
+
+    # 全市场涨跌家数与涨跌停：首选选股宝单次接口，失败再退回东财
+    try:
+        xgb_url = "https://flash-api.xuangubao.cn/api/market_indicator/line?fields=rise_count,fall_count,limit_up_count,limit_down_count"
+        breadth = _xuangubao_breadth(_market_get(xgb_url, {"Referer": "https://xuangubao.cn/"}))
+    except Exception as exc:
+        _log(f"  ashare: 选股宝涨跌家数失败 {type(exc).__name__}")
+    if breadth is None:
+        try:
+            breadth_url = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=5000&po=1&np=1&fltt=2"
+                           "&invt=2&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f3&ut=b2884a393a59ad64002292a3e90d46a5")
+            breadth = _breadth(_market_get(breadth_url, {"Referer": "https://quote.eastmoney.com/"}))
+        except Exception as exc:
+            _log(f"  ashare: 东财涨跌家数失败 {type(exc).__name__}")
+
+    previous_turnover = (prev_ashare or {}).get("turnover_bn")
+    delta = None
+    if prev_ashare and prev_ashare.get("trade_date") != trade_date and turnover is not None and _number(previous_turnover) is not None:
+        delta = round(turnover - float(previous_turnover), 2)
+    return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "trade_date": trade_date, "session": session, "indices": indices,
+            "turnover_bn": round(turnover, 2) if turnover is not None else None,
+            "turnover_delta_bn": delta, "breadth": breadth, "leaders": leaders,
+            "laggards": laggards, "policy_highlights": []}
+
+
+def _parse_when(value):
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value / (1000 if value > 10_000_000_000 else 1), timezone.utc)
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        try:
+            return parsedate_to_datetime(str(value)).astimezone(timezone.utc)
+        except Exception:
+            return None
+
+
+def _parse_fed_when(row: dict) -> datetime | None:
+    """解析美联储 calendar.json 的 {month:'2026-11', days:'24', time:'9:25 a.m.'} 或标准时间字段。"""
+    direct = _parse_when(row.get("date") or row.get("start"))
+    if direct:
+        return direct
+    month = str(row.get("month") or "").strip()
+    days = str(row.get("days") or "").strip()
+    m_month = re.match(r"^(\d{4})-(\d{2})$", month)
+    m_day = re.match(r"^(\d{1,2})", days)
+    if not (m_month and m_day):
+        return None
+    year, mon, day = int(m_month.group(1)), int(m_month.group(2)), int(m_day.group(1))
+    hour, minute = 12, 0
+    t_str = str(row.get("time") or "").strip().lower()
+    m_time = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?", t_str)
+    if m_time:
+        hour = int(m_time.group(1))
+        minute = int(m_time.group(2) or 0)
+        ampm = (m_time.group(3) or "").replace(".", "")
+        if ampm == "pm" and hour < 12:
+            hour += 12
+        elif ampm == "am" and hour == 12:
+            hour = 0
+    try:
+        dt_et = datetime(year, mon, day, min(hour, 23), min(minute, 59), tzinfo=ZoneInfo("America/New_York"))
+        return dt_et.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _bj_string(value):
+    dt = _parse_when(value)
+    return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M") if dt else None
+
+
+def calendar(now: datetime | None = None) -> dict | None:
+    now = now or datetime.now(timezone.utc)
+    end = now + timedelta(hours=48)
+    fed_end = now + timedelta(hours=72)
+    economic, fed_speakers, earnings = [], [], []
+    try:
+        doc = json.loads(get("https://nfs.faireconomy.media/ff_calendar_thisweek.json").decode("utf-8-sig"))
+        rows = []
+        for row in doc if isinstance(doc, list) else []:
+            when = _parse_when(row.get("date") or row.get("timestamp") or row.get("time"))
+            country = str(row.get("country") or "").upper()
+            impact = str(row.get("impact") or row.get("importance") or "").lower()
+            if when and now <= when <= end and country in {"USD", "CNY", "EUR", "JPY"} and impact in {"high", "medium"}:
+                rows.append((when, impact, row))
+        highs = sorted([x for x in rows if x[1] == "high"], key=lambda x: x[0])
+        selected = list(highs[:8])
+        if len(selected) < 6:
+            seen_keys = {(x[0], x[2].get("title")) for x in selected}
+            for item in sorted(rows, key=lambda x: x[0]):
+                key = (item[0], item[2].get("title"))
+                if key not in seen_keys:
+                    selected.append(item)
+                    seen_keys.add(key)
+                if len(selected) >= 6:
+                    break
+        selected.sort(key=lambda x: x[0])
+        country_zh = {"USD": "美国", "CNY": "中国", "EUR": "欧元区", "JPY": "日本"}
+        for when, impact, row in selected:
+            country = str(row.get("country") or "").upper()
+            economic.append({"time_bj": _bj_string(when.isoformat()), "country": country,
+                "country_zh": country_zh.get(country, country), "title": row.get("title") or row.get("event") or "",
+                "title_en": row.get("title") or row.get("event") or "", "impact": impact,
+                "forecast": row.get("forecast") or "", "previous": row.get("previous") or ""})
+    except Exception as exc:
+        _log(f"  calendar: 经济数据失败 {type(exc).__name__}")
+    try:
+        raw = get("https://www.federalreserve.gov/json/calendar.json").decode("utf-8-sig")
+        doc = json.loads(raw)
+        rows = doc if isinstance(doc, list) else doc.get("events") or doc.get("data") or []
+        fed_rows = []
+        for row in rows if isinstance(rows, list) else []:
+            when = _parse_fed_when(row)
+            if not (when and now - timedelta(hours=2) <= when <= fed_end):
+                continue
+            title = str(row.get("title") or row.get("event") or "").strip()
+            etype = str(row.get("type") or "").lower()
+            if not (any(k in etype for k in ("speech", "fomc", "testimony"))
+                    or any(k in title.lower() for k in ("speech", "fomc", "testimony", "remarks", "discussion", "chair", "governor"))):
+                continue
+            speaker = str(row.get("speaker") or row.get("name") or "").strip()
+            if not speaker and " - " in title:
+                speaker = title.split(" - ", 1)[1].strip()
+            topic = str(row.get("topic") or row.get("description") or title).strip()
+            url = str(row.get("url") or row.get("live") or row.get("href") or "").strip()
+            if url.startswith("/"):
+                url = "https://www.federalreserve.gov" + url
+            fed_rows.append((when, {"time_bj": _bj_string(when.isoformat()), "speaker": speaker or "美联储",
+                "topic": topic, "title_en": title or topic, "url": url}))
+        fed_speakers = [x[1] for x in sorted(fed_rows, key=lambda x: x[0])[:8]]
+    except Exception as exc:
+        _log(f"  calendar: 美联储失败 {type(exc).__name__}")
+    try:
+        et_now = now.astimezone(ZoneInfo("America/New_York"))
+        dates = sorted({et_now.date().isoformat(), (et_now + timedelta(days=1)).date().isoformat()})
+        allow = {"NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AMD", "AVGO", "TSM",
+                 "NFLX", "JPM", "GS", "BABA", "PDD", "JD", "BIDU", "NIO", "XPEV", "LI", "BILI", "TCOM"}
+        headers = {
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": UA,
+            "Origin": "https://www.nasdaq.com",
+            "Referer": "https://www.nasdaq.com/",
+        }
+        seen_sym: set[tuple[str, str]] = set()
+        for date in dates:
+            url = f"https://api.nasdaq.com/api/calendar/earnings?date={date}"
+            doc = json.loads(_market_get(url, headers).decode("utf-8-sig"))
+            rows = ((doc.get("data") or {}).get("rows") or [])
+            for row in rows:
+                symbol = str(row.get("symbol") or row.get("ticker") or "").upper().strip()
+                if not symbol or (date, symbol) in seen_sym:
+                    continue
+                cap = _number(row.get("marketCap") or row.get("marketCapFloat") or row.get("market_cap_b"))
+                cap_b = cap / 1e9 if cap and cap > 10000 else cap
+                if symbol not in allow and (cap_b is None or cap_b < 20):
+                    continue
+                seen_sym.add((date, symbol))
+                sess_raw = str(row.get("time") or row.get("session") or "").lower()
+                if "pre" in sess_raw or "before" in sess_raw or sess_raw == "bmo":
+                    sess = "bmo"
+                elif "after" in sess_raw or "post" in sess_raw or sess_raw == "amc":
+                    sess = "amc"
+                elif "not-supplied" in sess_raw or not sess_raw:
+                    sess = ""
+                else:
+                    sess = sess_raw
+                earnings.append({
+                    "date": date,
+                    "session": sess,
+                    "session_zh": {"bmo": "盘前", "amc": "盘后"}.get(sess, "待定" if not sess else "盘中"),
+                    "symbol": symbol,
+                    "name": row.get("name") or row.get("companyName") or symbol,
+                    "market_cap_b": round(cap_b, 2) if cap_b is not None else None,
+                    "eps_forecast": str(row.get("epsForecast") or row.get("eps_forecast") or "").strip(),
+                })
+        earnings.sort(key=lambda x: (x["date"], -(x.get("market_cap_b") or 0)))
+        earnings = earnings[:12]
+    except Exception as exc:
+        _log(f"  calendar: 财报失败 {type(exc).__name__}")
+    if not economic and not fed_speakers and not earnings:
+        return None
+    return {"asof": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "window_label": "今晚美股与未来 24 小时", "economic": economic,
+            "fed_speakers": fed_speakers, "earnings": earnings}
+
+
 LAYERS = [
     ("quakes", quakes, "list"),
     ("disasters", disasters, "list"),
@@ -421,22 +783,57 @@ LAYERS = [
     ("yields", yields, "dict"),
     ("fx", fx, "dict"),
     ("markets", markets, "dict"),
+    ("ashare", ashare, "dict"),
+    ("calendar", calendar, "dict"),
 ]
 
 
-def fetch_layers(log: bool = True) -> dict:
-    """逐项抓；失败置 None 并记日志。返回 {name: value|None, ...}。"""
+def _valid_previous(name: str, value) -> bool:
+    if not value:
+        return False
+    if name not in {"quakes", "disasters", "calendar"}:
+        return True
+    stamp = value.get("asof") if isinstance(value, dict) else None
+    if not stamp and isinstance(value, list) and value:
+        stamp = value[0].get("time") if isinstance(value[0], dict) else None
+    dt = _parse_when(stamp)
+    return bool(dt and datetime.now(timezone.utc) - dt <= timedelta(hours=24))
+
+
+def _normalize_previous(name: str, value):
+    """回退旧版数据时补齐新契约必填字段（如旧版 chokepoints 缺 name_zh）。"""
+    if name == "chokepoints" and isinstance(value, list):
+        out = []
+        for item in value:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            row = dict(item)
+            row["name_zh"] = row.get("name_zh") or CHOKEPOINT_ZH.get(row["name"], row["name"])
+            out.append(row)
+        return out or None
+    return value
+
+
+def fetch_layers(log: bool = True, prev_data: dict | None = None) -> dict:
+    """逐项抓；失败或返回空时按策略回退上一版有效缓存，否则置 None。"""
     out: dict = {}
     for name, func, kind in LAYERS:
         started = time.time()
+        previous = _normalize_previous(name, (prev_data or {}).get(name))
         try:
-            value = func()
+            value = func(prev_ashare=previous) if name == "ashare" and func is ashare else func()
+            if value is None and _valid_previous(name, previous):
+                out[name] = previous
+                if log:
+                    _log(f"  layers: {name} 返回空，已回退上一版（{time.time() - started:.1f}s）")
+                continue
             out[name] = value
             size = len(value) if isinstance(value, (list, dict)) else 0
             if log:
                 _log(f"  layers: {name} ok {size} 项（{time.time() - started:.1f}s）")
         except Exception as exc:
-            out[name] = None
+            out[name] = previous if _valid_previous(name, previous) else None
             if log:
-                _log(f"  layers: {name} 失败 {type(exc).__name__}: {exc}（{time.time() - started:.1f}s）")
+                suffix = "，已回退上一版" if out[name] is not None else ""
+                _log(f"  layers: {name} 失败 {type(exc).__name__}: {exc}{suffix}（{time.time() - started:.1f}s）")
     return out

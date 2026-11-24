@@ -1,4 +1,4 @@
-// 小工具：类别、地区、中文字典、格式化、派生字段（兼容新旧版次）、URL 状态。
+// 小工具：类别、地区、中文字典、格式化、派生字段（兼容新旧版次）、URL 状态、图标。
 
 export const CAT = {
   conflict: "冲突",
@@ -11,9 +11,6 @@ export const CAT = {
 };
 export const CAT_KEYS = Object.keys(CAT);
 export const catOf = (c) => (CAT[c] ? c : "politics");
-export const color = (cat) => `var(--c-${catOf(cat)})`;          // 第 9 阶：点、线、菱形等不带字的标记
-export const solid = (cat) => `var(--c-${catOf(cat)}-s)`;        // 带编号的实心图钉
-export const onSolid = (cat) => (catOf(cat) === "society" ? "var(--on-dark)" : "var(--on)");
 export const ccls = (cat) => `cc-${cat === null ? "neutral" : catOf(cat)}`; // 模板用：class="cc-…" 带出整组类别色变量
 
 export const REGIONS = [
@@ -175,6 +172,11 @@ export function dateMD(s, sep = "/") {
   return sep === "zh" ? `${Number(m[2])}月${Number(m[3])}日` : `${Number(m[2])}${sep}${Number(m[3])}`;
 }
 
+// 版次类型：新字段 edition_type 优先，旧版次按 id 后缀推算
+export const editionKind = (ed) => (ed?.edition_type === "am" || ed?.edition_type === "pm"
+  ? ed.edition_type : /-pm$/.test(String(ed?.id ?? "")) ? "pm" : "am");
+export const KIND_ZH = { am: "早报", pm: "晚报" };
+
 export function editionLabel(id) {
   const m = /^(\d{4})-(\d{2})-(\d{2})-(am|pm)$/.exec(String(id ?? ""));
   if (!m) return String(id ?? "");
@@ -216,6 +218,15 @@ export function cnyRates(fx) {
 }
 
 // 数字格式
+// null / "" / undefined 不当 0：拿不到的数字一律不显示
+export const num = (v) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+// 亿元金额：≥1 万亿换算成万亿元
+export function fmtYi(v, { short = false } = {}) {
+  const n = num(v);
+  if (n == null) return "";
+  const a = Math.abs(n);
+  return a >= 10000 ? `${(n / 10000).toFixed(2)}${short ? "万亿" : " 万亿元"}` : `${fmtNum(n, 0)}${short ? "亿" : " 亿元"}`;
+}
 export function fmtNum(v, d) {
   if (!Number.isFinite(v)) return "—";
   const dd = d ?? (Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2);
@@ -316,4 +327,31 @@ export async function getJSON(url) {
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.json();
+}
+
+// 文字截断（按字符，不切坏汉字）
+export const clipText = (t, n) => ([...String(t ?? "")].length > n ? [...String(t)].slice(0, n - 1).join("") + "…" : String(t ?? ""));
+
+// 图标：24×24 线性图标，1.75 线宽，圆头圆角，一套风格；颜色跟随 currentColor
+const ICONS = {
+  chevL: '<path d="M14.5 6 8.5 12l6 6"/>',
+  chevR: '<path d="m9.5 6 6 6-6 6"/>',
+  chevD: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
+  x: '<path d="M7 7l10 10M17 7 7 17"/>',
+  plus: '<path d="M12 6v12M6 12h12"/>',
+  minus: '<path d="M6 12h12"/>',
+  locate: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
+  rotate: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.6 4.2v3.6H16"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5M12 3.5C9.6 5.8 8.4 8.6 8.4 12s1.2 6.2 3.6 8.5"/>',
+  map: '<path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="3.5"/><path d="M4 10h16M8.5 3.5v3.5M15.5 3.5v3.5"/>',
+  sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+  moon: '<path d="M19.5 14.6A7.9 7.9 0 0 1 9.4 4.5a7.9 7.9 0 1 0 10.1 10.1z"/>',
+  arrowDown: '<path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/>',
+  external: '<path d="M13.5 5.5h5v5M18.5 5.5l-7.5 7.5M17.5 14v3.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V8.5A1.5 1.5 0 0 1 7 7h3.5"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
+  layers: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
+};
+export function icon(name, size = 16, cls = "") {
+  return `<svg class="ic${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
 }
