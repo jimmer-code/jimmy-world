@@ -116,8 +116,11 @@ const stockRow = (name, price, pct, sub = "") => `<li class="stock">
   <span class="sk-n">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>
   <span class="sk-p num">${price}</span>${chg(num(pct) ?? NaN)}</li>`;
 
-// 行情口径：session=intraday →「M/D 盘中」、close →「M/D 收盘」；旧数据没有 session 时只写日期（且只在不是本版当天时写），不武断写「收盘」
+// 行情口径，全站以北京时间为准：有 bj_time 时写「M/D HH:MM 盘中 / 收盘」（美股 11/24 收盘＝北京 11/25 05:00）；
+// 旧数据退回 trade_date「M/D 盘中 / 收盘」；没有 session 时只写日期（且只在不是本版当天时写），不武断写「收盘」
 export function mkSub(x, today) {
+  const bj = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(x?.bj_time || ""));
+  if (bj && (x.session === "intraday" || x.session === "close")) return `${Number(bj[1])}/${Number(bj[2])} ${bj[3]} ${x.session === "intraday" ? "盘中" : "收盘"}`;
   const md = x?.trade_date ? dateMD(x.trade_date) : "";
   if (!md) return "";
   if (x.session === "intraday") return `${md} 盘中`;

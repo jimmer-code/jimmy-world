@@ -45,8 +45,15 @@ const STOCK_PT = { USA: [-98, 39], CHN: [104, 35], HKG: [114.2, 22.3], TWN: [121
 // 股市标签占位优先级：按经济体量排，序号越小越先占位（同屏放不下时小市场让位）
 const STOCK_CORE = new Map(["USA", "CHN", "JPN", "DEU", "GBR", "FRA", "IND", "HKG", "TWN", "KOR", "BRA", "AUS", "CAN", "ITA"].map((iso, i) => [iso, i]));
 // 标题卡尺寸档：先全宽标题，挤不下逐级缩到 13 字、11 字，最后再缩字号一级——平面图 5 卡必现，绝不丢卡
+// 标题截短优先断在空格 / 标点处（「COP31未达成协议 欧盟拒绝签字」→「COP31未达成协议」），断不出完整短语再加省略号
+const clipTitle = (t, n) => {
+  const cs = [...String(t ?? "")];
+  if (cs.length <= n) return cs.join("");
+  for (let i = n; i >= 5; i--) if (/[\s，、：:；]/.test(cs[i] || "")) return cs.slice(0, i).join("");
+  return clipText(t, n);
+};
 const CTIERS = [
-  { clip: 16, fs: 14, sub: 12, h: 44 },
+  { clip: 18, fs: 14, sub: 12, h: 44 },
   { clip: 13, fs: 14, sub: 12, h: 44 },
   { clip: 11, fs: 14, sub: 12, h: 44 },
   { clip: 11, fs: 12.5, sub: 11, h: 38 },
@@ -616,7 +623,7 @@ export function createMap({ el, on }) {
   }
 
   function cardSize(s, tier) {
-    const title = clipText(s.title, tier.clip);
+    const title = clipTitle(s.title, tier.clip);
     const sub = `${CAT[catOf(s.cat)]} · ${clipText(s.place || s.country || "", 12)}`;
     const ww = Math.max(measure(title, fontOf(tier.fs, 600)), measure(sub, fontOf(tier.sub, 400))) + 30;
     return { title, sub, ww, fs: tier.fs, sfs: tier.sub };

@@ -87,7 +87,8 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
     edition_mod.apply_story_status(result["stories"], prev, result["prev_map"])
-    edition_mod.apply_thread_history(result["threads"], prev, edition_id, generated)
+    edition_mod.apply_thread_history(result["threads"], prev, edition_id, generated,
+                                     load_edition=lambda eid: edition_mod.load_edition(out_dir, eid))
 
     stats = {
         "headlines": len(items),

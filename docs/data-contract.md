@@ -101,11 +101,13 @@ site/data/
                      // 股指（indices / world / world[].extra）另带 session："intraday"（当地常规交易时段内、行情是当地今天的）或 "close"。
                      // 由 layers._exchange_session 按交易所当地时区与开收盘时间确定性判定（不建节假日表：trade_date 早于当地今天即 close）；
                      // trade_date 缺失时补成当地最近一个已开盘的交易日，股指的 trade_date 不再为 null
-                     "indices":[{"id":"ndx","name":"纳斯达克","price":23603.2,"change_pct":-2.02,"region":"americas","iso":"USA","trade_date":"2026-11-24","session":"intraday"}],
+                     // bj_time：口径对应的北京时间「YYYY-MM-DD HH:MM」——盘中＝抓取时刻，收盘＝该交易日当地收盘时刻（美股 11/24 收盘＝"2026-11-25 05:00"）。
+                     // 全站给人看的时间以北京时间为准：前端与文案写口径一律用 bj_time，trade_date 只作当地交易日内部判断
+                     "indices":[{"id":"ndx","name":"纳斯达克","price":23603.2,"change_pct":-2.02,"region":"americas","iso":"USA","trade_date":"2026-11-24","session":"intraday","bj_time":"2026-11-25 01:06"}],
                      "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}],
                      "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08},   // price 统一 2 位小数
                      // 地图「股市」专题：每个国家一只代表股指，按 ISO3 给国家上色；time 是 ISO 时间或 YYYY-MM-DD，可为 null
-                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time,trade_date,session}]
+                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time,trade_date,session,bj_time}]
                      // indices 与 world 来自同一次抓取：同一指数在两处 price / change_pct 完全一致（不再出现 DAX 两个数）
                      // world 必含（抓得到时）：USA CHN HKG TWN JPN KOR IND DEU GBR FRA AUS BRA CAN SGP；label 是地图上的短国名（「美」「中」「港」「台」…）
                      // TWN 与欧洲、巴西等指数目前只有东方财富一个可用源（新浪 b_* 已陈旧，超 4 天的报价一律丢弃）；东财不可达时这些国家缺席，不用旧数据凑
@@ -196,7 +198,8 @@ site/data/
       "commodity_facts": [ { "id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.603, "change_pct": 2.27,
                              "text": "美国 Henry Hub 天然气上涨 2.27% 至 3.603 美元/百万英热" } ],      // markets.commodities 每项一条
       "index_facts": [ { "id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "trade_date": "2026-11-24", "session": "intraday",
-                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（当地 11月24日盘中）" } ]      // markets.indices 每项一条；写稿引用涨跌必须照带括号里的交易日与口径
+                         "bj_time": "2026-11-25 01:06", "basis": "北京时间11月25日01:06盘中",
+                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（北京时间11月25日01:06盘中）" } ]      // markets.indices 每项一条；写稿引用涨跌必须照带括号里的北京时间口径
     }
   },
   "data_notes": {
@@ -220,7 +223,7 @@ site/data/
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
-- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session`、`derived_facts.index_facts` 是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
+- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session` / `bj_time`、`derived_facts.index_facts`（含 `basis`）是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
 
 ## severity（语义化紧急程度）
 
@@ -266,6 +269,8 @@ site/data/
 
 `threads[].history` 写入一条上一版 note 之前要过两道闸：两版 `generated` 相隔 < 2 小时不写；上一版 note 与本期 note 的字符二元组 Jaccard ≥ 0.6 不写。同一 `edition` 不重复出现。
 
+每条历史 note 每次都按**它所属那一版**的股指数据补北京时间口径（`纳指涨6.51%` → `纳指（北京时间11月24日05:00收盘）涨6.51%`；旧版次没有 `bj_time` 时按该版 `generated` 推算盘中 / 收盘）；补完仍过不了闸门检查 9–11 的旧 note 整条不进往期回顾。
+
 ## 语义事实闸门（pipeline 内部）
 
 `validate.py` 在输出前对所有给人看的文字做确定性检查，命中就局部重写，重写后仍命中则删掉该句（降级），并计数到 `stats.gate_violations`（可选整数，最终应为 0）、`stats.gate_fixed`（可选整数）。检查项以 `data.derived_facts` 为准：
@@ -278,6 +283,10 @@ site/data/
 6. 穿帮词正则：`材料未提供|行情快照|暂无可用|不在当日.*范围内|根据(提供的)?材料`；正文里非专有名词的残留英文单词（如 `plurilateral`）。
 7. `tier == "deep"` 但 `market_reaction` 与 `watch_next` 都为空 → 降为 `brief`。
 8. 「油价 / 原油 / 布油 / 布伦特 / WTI」在同一分句里的涨跌断言，方向与 `commodity_facts` 中布伦特（缺则 WTI）的 `change_pct` 一致；涨跌幅不足 0.3% 不判方向；明确指向过去（上周 / 昨日 / 此前）、假设预测（若 / 或将 / 预计）、否定句不算当期断言。
+
+9. 股指涨跌口径（全站以北京时间为准）：「纳指 / 标普 / 道指 / 上证 / 恒指 / 日经 / DAX + 涨跌（+幅度）」幅度与本版 `index_facts` 一致且同分句没写时间时，确定性补上 `（北京时间M月D日HH:MM盘中|收盘）`（同一句同一口径只补第一处；标题不补）；幅度对不上本版、又没写时间（多是沿用旧版次数字）→ 违规重写；没写幅度但方向与本版相反（|涨跌| ≥ 1%）→ 违规。
+10. 「市值单日增加 / 蒸发…」同一分句里没写盘中 / 一度 / 峰值 / 收盘 → 违规（分不清就删掉这一说法）。
+11. 「N 连跌 / 连涨」「入熊 / 转熊 / 入牛」同一分句里没有时间限定（盘中、一度、收盘、早盘、尾盘、此前、终结、势将等）→ 违规。
 
 `fact_view` 给提示词的事实行（`lines`）同时带上 `derived_facts.macro_releases[].text`，LLM 写到刚公布的宏观数据时只能引用这些数值。
 
