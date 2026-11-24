@@ -1,0 +1,16 @@
+# 今日世界 · 实时大盘：常驻抓腾讯 A 股 / 美股指数行情与分时，读同机 panel 的国家队 live.json，原子写 /var/www/world/data/market-live.json。
+# 任一市场开盘中 30 秒一抓，盘前 / 午休 60 秒，其余 5 分钟。代码在 /opt/world-market-live（来源 pipeline/jworld/market_live.py，只用标准库）。
+[Unit]
+Description=jimmy-world market live collector (今日世界实时大盘)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+Environment=MARKET_LIVE_OUT=/var/www/world/data/market-live.json NT_LIVE_FILE=/var/www/panel/nt/live.json PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/world-market-live/market_live.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,7 @@
 // 入口：加载数据，串起地球、右侧栏 / 手机抽屉、下方 Bento 各区；版次前后翻页与往期弹窗；维护 URL 状态。
 import {
-  getJSON, parseHash, writeHash, editionLabel, editionSlot, editionSortKey, bjParts, esc, statusMap, isDesktop,
-  dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, KIND_ZH, fmtClock, icon, hotIds,
+  getJSON, parseHash, writeHash, editionLabel, editionSortKey, publicEditions, publicRole, publicLabel, bjParts, esc, statusMap, isDesktop,
+  dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, fmtClock, icon, hotIds,
 } from "./util.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
@@ -549,11 +549,11 @@ matchMedia("(min-width: 960px)").addEventListener("change", () => {
 
 // 窄屏顶栏放不下「11月24日 15:00 收盘」，换成紧凑的「11/24 收盘」
 const narrow = matchMedia("(max-width: 420px)");
-const edLabel = (id) => editionLabel(id, { compact: narrow.matches });
-narrow.addEventListener("change", () => {
-  const sel = $("edSel");
-  [...sel.options].forEach((o) => { o.textContent = edLabel(o.value); });
-});
+// 观众只看每天早报 / 晚报两期（加最新一版）：翻页、往期弹层都走这份列表
+const pubList = () => publicEditions(state.index.length ? state.index : state.ed ? [{ id: state.ed.id }] : []);
+const latestId = () => state.index[0]?.id ?? state.ed?.id;
+const edLabel = (id) => publicLabel(id, latestId(), { compact: narrow.matches });
+narrow.addEventListener("change", () => { if (state.ed) $("edLabel").textContent = edLabel(state.ed.id); });
 
 // 舞台高度 = 视口剩余高度：量出舞台顶端位置写进 --stage-top，CSS 用它算高度，保证地球整块落在首屏
 function fitStage() {
@@ -608,21 +608,15 @@ function renderAll() {
   Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], sel: null, seq: [] });
   if (!TABS.some(([id]) => id === state.tab)) state.tab = "news";
 
-  const sel = $("edSel");
-  const opts = state.index.length ? [...state.index] : [{ id: ed.id }];
-  if (!opts.some((x) => x.id === ed.id)) opts.unshift({ id: ed.id });
-  sel.innerHTML = opts.map((x) => `<option value="${esc(x.id)}">${esc(edLabel(x.id))}</option>`).join("");
-  sel.value = ed.id;
-  sel.disabled = opts.length < 2;
-  const kind = editionKind(ed);
-  const badge = $("editionBadge");
-  badge.textContent = editionSlot(ed)?.zh || KIND_ZH[kind];
-  badge.dataset.kind = kind;
-  badge.hidden = false;
-  const cur = state.index.findIndex((x) => x.id === ed.id);
-  $("edPrev").disabled = cur < 0 || cur >= state.index.length - 1;
-  $("edNext").disabled = cur <= 0;
-  $("archiveBtn").hidden = state.index.length < 2;
+  const pub = pubList();
+  $("edLabel").textContent = edLabel(ed.id);
+  $("edPick").disabled = pub.length < 2;
+  // 版次名已在中间的版次按钮里（早报 / 晚报 / 最新），品牌旁的时段徽章不再重复显示
+  $("editionBadge").hidden = true;
+  // 旧链接打开的非早晚版次不在列表里：按时间先后找左右邻居
+  const key = editionSortKey(ed.id);
+  $("edPrev").disabled = !pub.some((x) => editionSortKey(x.id) < key);
+  $("edNext").disabled = !pub.some((x) => editionSortKey(x.id) > key);
   const p = bjParts(ed.generated);
   // 顶栏右侧更新时间：桌面完整「15:00 更新」，手机上 .upd-short 只留「15:00」（样式里切换）
   $("edTime").innerHTML = p ? `<span class="upd-full"><span class="num">${p.hh}:${p.mm}</span> 更新</span><span class="upd-short num">${p.hh}:${p.mm}</span>` : "";
@@ -648,8 +642,8 @@ function renderAll() {
   const calView = liveEd();
   const briefing = renderBriefing(calView, opt);
   $("briefing").innerHTML = (isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "") + briefing;
-  $("sec-briefing").hidden = !briefing;
-  $("briefingTitle").textContent = kind === "pm" ? "收盘与今晚" : "今日市场";
+  $("sec-briefing").hidden = !$("briefing").children.length;
+  $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
   state.marketHtml = marketTab(calView, { hasBriefing: !!briefing, live: opt });
 
   panels.setContext(state.ctx);
@@ -748,9 +742,7 @@ const bjToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shangha
 
 function renderArchive() {
   // 弹层说明写在 index.html 的静态文案里，按现行 7 档排期就地纠正
-  const note = archiveModal.querySelector(".ar-note");
-  if (note) note.textContent = "每天 0 / 6 / 9 / 12 / 15 / 18 / 21 点整出新版";
-  const entries = [...state.index];
+  const entries = pubList();
   if (state.ed?.id && !entries.some((x) => x.id === state.ed.id)) {
     entries.push({ id: state.ed.id, generated: state.ed.generated, headline: state.ed.headline, stories: state.ed.stats?.stories ?? state.ed.stories?.length });
   }
@@ -766,12 +758,13 @@ function renderArchive() {
     const wd = Number.isFinite(y) ? `周${WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}` : "";
     return `<section class="ar-day"><h3><span>${dateMD(day, "zh") || esc(day)}</span>${wd ? `<em>${wd}</em>` : ""}${day === today ? `<em class="ar-today">今天</em>` : ""}</h3>
       <div class="ar-row">${rows.map((x) => {
-        const slot = editionSlot(x);
-        const kind = slot?.kind || editionKind(x);
+        const role = publicRole(x.id, latestId());
+        const kind = role.kind || editionKind(x);
         const isCur = x.id === state.ed?.id;
+        const isNew = x.id === latestId();
         const n = Number(x.stories);
         return `<button type="button" class="ar-item k-${kind}${isCur ? " is-cur" : ""}" data-archive-id="${esc(x.id)}"${isCur ? ` aria-current="true"` : ""}>
-          <span class="ar-top"><span class="ed-kind" data-kind="${kind}">${slot?.clock ? `<span class="num">${slot.clock}</span>` : ""}${esc(slot?.zh || KIND_ZH[kind])}</span>${x.generated ? `<span class="num">${fmtClock(x.generated)}</span>` : ""}${Number.isFinite(n) && n > 0 ? `<span class="num">${n} 件</span>` : ""}${isCur ? `<span class="ar-cur">正在看</span>` : ""}</span>
+          <span class="ar-top"><span class="ed-kind" data-kind="${kind}">${esc(role.zh)}</span>${isNew && role.zh !== "最新" ? `<span class="ar-cur">最新</span>` : ""}${x.generated ? `<span class="num">${fmtClock(x.generated)} 更新</span>` : ""}${Number.isFinite(n) && n > 0 ? `<span class="num">${n} 件</span>` : ""}${isCur ? `<span class="ar-cur">正在看</span>` : ""}</span>
           <span class="ar-hl">${esc(x.headline || editionLabel(x.id))}</span>
         </button>`;
       }).join("")}</div></section>`;
@@ -789,10 +782,12 @@ function closeArchive() {
 }
 archiveModal.addEventListener("close", () => document.body.classList.remove("modal-on"));
 
+// step = 1 往更早，-1 往更新；只在早晚两期（+最新）之间翻
 function switchEditionBy(step) {
-  const i = state.index.findIndex((x) => x.id === state.ed?.id);
-  const next = i < 0 ? null : state.index[i + step]?.id;
-  if (next) loadAndApply(next);
+  const key = editionSortKey(state.ed?.id);
+  const pub = pubList();
+  const next = step > 0 ? pub.find((x) => editionSortKey(x.id) < key) : [...pub].reverse().find((x) => editionSortKey(x.id) > key);
+  if (next) loadAndApply(next.id);
 }
 // 切到某一版：最新版不写 #e=，往期写 #e=<id> 方便分享
 async function loadAndApply(id) {
@@ -852,12 +847,11 @@ async function boot() {
   } catch (err) { fail(err); }
 }
 
-$("edSel").addEventListener("change", (e) => loadAndApply(e.target.value));
 document.addEventListener("click", (e) => {
   const t = e.target;
   const nav = t.closest("[data-ed-nav]");
   if (nav) { switchEditionBy(nav.dataset.edNav === "prev" ? 1 : -1); return; }
-  if (t.closest("#archiveBtn")) { openArchive(); return; }
+  if (t.closest("#edPick")) { openArchive(); return; }
   // 点遮罩（dialog 自身，内容区之外）或关闭键收起
   if (t === archiveModal || t.closest("#archiveClose")) { closeArchive(); return; }
   const item = t.closest("[data-archive-id]");
