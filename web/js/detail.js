@@ -16,18 +16,19 @@ export function badges(s, status, { place = true } = {}) {
   </div>`;
 }
 
-// 极简评分条：新版次有 scores 才渲染；默认收起一行（重要度 / 关注度），展开看四个维度（0–5）
-const DIMS = [["impact", "影响规模"], ["materiality", "实质行动"], ["durability", "持续先例"], ["market", "市场传导"]];
+// 极简评分条：新版次有 scores 才渲染；默认收起一行（重要度 / 关注度，都带 /10 量纲），
+// 展开看四个维度（1–5 分，每条标 /5 并配一句白话说明）；旧版次整块不出现
+const DIMS = [["impact", "影响多大"], ["materiality", "是否真有行动"], ["durability", "会不会持续"], ["market", "对市场影响"]];
 function scoreBlock(s) {
   const sc = s?.scores;
   if (!sc || typeof sc !== "object") return "";
   const imp = num(sc.importance), heat = num(sc.heat);
   if (imp == null && heat == null) return "";
-  const pair = (k, v) => `<span class="ds-p"><em>${k}</em><b class="num">${(v / 10).toFixed(1)}</b></span>`;
+  const pair = (k, v) => `<span class="ds-p"><em>${k}</em><b class="num">${(v / 10).toFixed(1)}</b><small class="ds-u">/ 10</small></span>`;
   const dims = DIMS.map(([k, zh]) => ({ zh, v: num(sc[k]) })).filter((d) => d.v != null);
   return `<details class="d-score">
     <summary>${imp != null ? pair("重要度", imp) : ""}${heat != null ? pair("关注度", heat) : ""}<span class="ds-more">评分依据${icon("chevD", 14)}</span></summary>
-    ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><b class="num">${d.v.toFixed(1)}</b></div>`).join("")}</div>` : ""}
+    ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><span class="ds-v"><b class="num">${d.v.toFixed(1)}</b><small class="ds-u">/ 5</small></span></div>`).join("")}</div>` : ""}
   </details>`;
 }
 
@@ -57,10 +58,11 @@ export function relatedOf(s, links, byId) {
 }
 
 function bar(host, right = "") {
-  return `<div class="v-bar">
-    ${host === "rail" ? `<button type="button" class="back" data-act="back">${icon("chevL", 18)}<span>返回</span></button>` : "<span></span>"}
-    ${right}
-  </div>`;
+  const back = host === "rail" || host === "reader"
+    ? `<button type="button" class="back" data-act="back">${icon("chevL", 18)}<span>返回</span></button>` : "<span></span>";
+  // 右栏详情给「展开阅读」，把当前事件移到宽抽屉里看（main.js 只在桌面响应）
+  const expand = host === "rail" ? `<button type="button" class="d-expand" data-act="expand">展开阅读</button>` : "";
+  return `<div class="v-bar">${back}<span class="v-bar-r">${expand}${right}</span></div>`;
 }
 
 export function renderDetail(s, ctx) {
