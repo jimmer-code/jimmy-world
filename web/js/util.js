@@ -62,7 +62,11 @@ export const CP_CORE = new Set([
   "Taiwan Strait", "Bosporus Strait", "Cape of Good Hope", "Gibraltar Strait",
 ]);
 export const cpName = (c) => c.name_zh || CP_ZH[c.name] || "某海峡";
-export const cpShort = (c) => cpName(c).replace(/(海峡|运河|水道)$/, "");
+export const cpShort = (c) => {
+  const name = cpName(c);
+  const short = name.replace(/(海峡|运河|水道)$/, "");
+  return [...short].length >= 3 ? short : name; // 「曼德海峡」这类两字专名保留通名，避免只剩「曼德」
+};
 export const cpPct = (c) => (c.base > 0 && c.week != null ? ((c.week - c.base) / c.base) * 100 : null);
 
 export const DISASTER_ZH = { TC: "热带气旋", FL: "洪水", WF: "山火", VO: "火山", DR: "干旱", EQ: "地震", TS: "海啸" };
@@ -308,7 +312,7 @@ export function usdRates(fx) {
   if (!fx) return null;
   if (Array.isArray(fx.usd) && fx.usd.length) {
     const out = fx.usd.filter((x) => x && Number.isFinite(x.rate))
-      .map((x) => ({ code: x.code, name: x.name || CUR_ZH[x.code] || x.code, unit: x.unit || "", rate: x.rate, chg: num(x.change_pct), daily: true }));
+      .map((x) => ({ code: x.code, name: x.name || CUR_ZH[x.code] || x.code, unit: x.unit || "", rate: x.rate, chg: num(x.change_pct), date: x.date || null, daily: true }));
     if (out.length) return out;
   }
   const r = fx.rate || {};

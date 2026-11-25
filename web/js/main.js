@@ -316,6 +316,9 @@ function setThread(tid, { keepView = false, scroll = false } = {}) {
     if (!keepView) openList({ title: t.name, note: t.note, ids: sortIds(ids), thread: t.id });
   } else {
     map.setThread(null, state.sel != null ? linksOf(state.sel) : []);
+    // 直接退出主线时（没有选中单条事件）视角也退出主线，平滑回到全球默认视野；
+    // keepView 的内部路径（改看别的事件、返回上一层）仍保持当前构图。
+    if (!keepView && state.sel == null) map.home();
     if (!keepView && state.view.kind === "list" && state.view.thread) { state.view = state.stack.pop() || { kind: "tabs" }; renderRail(); }
   }
   renderCap();

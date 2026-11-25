@@ -131,6 +131,7 @@ export function createMap({ el, on }) {
   let autoSpeed = 0;
   let autoTimer = 0;
   let raf = 0;
+  let settleTimer = 0;
   let last = 0;
   let lastDraw = 0;
   let inView = true;
@@ -287,6 +288,14 @@ export function createMap({ el, on }) {
     return st.mode === "ships" && lanes.length > 0 && (morph === 0 || morph === 1);
   }
 
+  function refreshAfterSettle() {
+    // 投影变形刚结束时再补一帧：平面图没有自转兜底，控件/字体布局若在末帧后稳定，
+    // 不能把这帧的碰撞结果冻住；下一帧重算障碍物后空闲仍会自动停画。
+    clearTimeout(settleTimer);
+    blocksAt = 0;
+    settleTimer = setTimeout(() => { blocksAt = 0; groupsCache = null; invalidate(); }, 80);
+  }
+
   function frame(now) {
     raf = 0;
     const dt = clamp(now - last, 0, 50);
@@ -295,7 +304,7 @@ export function createMap({ el, on }) {
     if (morphAnim) {
       const e = clamp((now - morphAnim.start) / morphAnim.dur, 0, 1);
       morph = morphAnim.from + (morphAnim.to - morphAnim.from) * d3.easeCubicInOut(e);
-      if (e >= 1) { morph = morphAnim.to; morphAnim = null; groupsCache = null; }
+      if (e >= 1) { morph = morphAnim.to; morphAnim = null; groupsCache = null; blocksAt = 0; refreshAfterSettle(); }
       busy = true;
     }
     if (flight) {
@@ -779,7 +788,7 @@ export function createMap({ el, on }) {
     dbgLayout = null;
     const V = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
     const free = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1 && !blocks.some((q) => overlapR(q, b));
-    const live = (p) => p && p.a > 0.35 && p.x > V.x0 && p.x < V.x1;
+    const live = (p) => p && p.a > 0.55 && p.x > V.x0 && p.x < V.x1;
     // 五件大事的发生地（类别色点）先定下来，国家标签和卡片都要让开它们
     const tops = [...topRank.keys()].map((id) => byId.get(id)).filter(Boolean);
     const anchors = [];
@@ -844,7 +853,7 @@ export function createMap({ el, on }) {
     // 绘制顺序：国家标签 → 连线与卡片 → 发生地的点
     for (const ch of chips) {
       if (!ch.ok) continue;
-      drawChip(ch.c, ch.b, ch.p.a * (countryDim(ch.c) ? 0.35 : 1));
+      drawChip(ch.c, ch.b, Math.max(ch.p.a, 0.88) * (countryDim(ch.c) ? 0.35 : 1));
       obstacles.push(ch.b);
       if (interactive) hits.push({ rect: ch.b, type: "country", iso: ch.c.iso, ll: [ch.c.lng, ch.c.lat] });
     }
@@ -1920,7 +1929,7 @@ export function createMap({ el, on }) {
       const [z0, z1] = ZOOM[next];
       v.zoom = zoomTarget = clamp(v.zoom, z0, z1);
       const to = next === "flat" ? 1 : 0;
-      if (reducedMotion()) { morph = to; morphAnim = null; } else morphAnim = { from: morph, to, start: performance.now(), dur: MORPH_MS };
+      if (reducedMotion()) { morph = to; morphAnim = null; refreshAfterSettle(); } else morphAnim = { from: morph, to, start: performance.now(), dur: MORPH_MS };
       // 全球视野下切换：平面图转到东经 150°，地球转回亚洲
       if (st.region === "global" && st.sel == null && !st.country && !st.thread) flyTo(regionTarget("global"));
       groupsCache = null;
@@ -1939,7 +1948,7 @@ export function createMap({ el, on }) {
     refresh() { blocksAt = 0; invalidate(); },
     // 仅调试用：本帧标题卡矩形与引线段，供验收脚本检查交叉 / 穿透
     _debugLayout: () => dbgLayout,
-    _debugState: () => ({ zoom: v.zoom, zoomTarget, lng: v.lng, lat: v.lat, region: st.region, country: st.country, thread: !!st.thread, sel: st.sel }),
+    _debugState: () => ({ zoom: v.zoom, zoomTarget, lng: v.lng, lat: v.lat, region: st.region, country: st.country, thread: !!st.thread, sel: st.sel, view: viewMode, morph, flying: !!flight }),
     resize,
   };
   globalThis.__jwMap = api; // 验收脚本用：_debugLayout() 等调试口

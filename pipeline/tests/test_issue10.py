@@ -181,6 +181,25 @@ console.log(JSON.stringify({
   legacy_other_day: b.mkSub({ trade_date: "2026-11-24" }, "2026-11-25"),
   legacy_same_day: b.mkSub({ trade_date: "2026-11-25" }, "2026-11-25"),
   no_date: b.mkSub({ session: "close" }, "2026-11-25"),
+  cp_mandeb: u.cpShort({ name: "Bab el-Mandeb Strait" }),
+  cp_hormuz: u.cpShort({ name: "Strait of Hormuz" }),
+  pulse: b.renderPulse({
+    id: "2026-11-25-09", generated: "2026-11-25T01:19:00Z",
+    data: {
+      ashare: { trade_date: "2026-11-24", session: "prev_close", indices: [{ id: "sse", price: 3548.37, change_pct: 0.27 }] },
+      markets: { asof: "2026-11-25T01:19:00Z",
+        indices: [
+          { id: "spx", name: "标普500", price: 6600, change_pct: -1, trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" },
+          { id: "ndx", name: "纳斯达克", price: 23700, change_pct: -1.4, trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" },
+        ],
+        commodities: [
+          { id: "brent", name: "布伦特原油", price: 86.5, change_pct: -0.2, trade_date: "2026-11-25" },
+          { id: "gold", name: "黄金", price: 4100, change_pct: 0.4 },
+        ] },
+      fx: { asof: "2026-11-25T01:19:00Z", usd: [{ code: "CNY", name: "人民币", rate: 6.66, change_pct: 0.1, date: "2026-11-25" }] },
+      yields: { US: { date: "2026-11-24", curve: [["10Y", 10, 4.92]] } },
+    },
+  }, null),
   hist_09: u.editionLabel("2026-11-24-09", { clock: true }),
   hist_21: u.editionLabel("2026-11-24-21", { clock: true }),
   hist_legacy: u.editionLabel("2026-11-20-am", { clock: true }),
@@ -200,8 +219,16 @@ def test_frontend_session_and_history_labels():
     assert out["bj_intraday"] == "11/25 01:06 盘中"   # 有 bj_time 一律按北京时间写
     assert out["bj_close"] == "11/25 05:00 收盘"
     assert out["legacy_other_day"] == "11/24"      # 旧数据没有 session：只写日期，不写收盘
-    assert out["legacy_same_day"] == ""
+    assert out["legacy_same_day"] == "11/25"   # 当天也标日期，历史版次不留空白
     assert out["no_date"] == ""
+    assert out["cp_mandeb"] == "曼德海峡"       # 两字专名保留通名，不截成「曼德」
+    assert out["cp_hormuz"] == "霍尔木兹"
+    pulse = out["pulse"]
+    assert "11/24 收盘" in pulse                 # 上证（prev_close）带明确交易日
+    assert "11/25 05:00 收盘" in pulse           # 美股指数按北京时间口径
+    assert "11/25" in pulse                      # 原油 trade_date
+    assert "11/25 09:19" in pulse                # 黄金 / 美元人民币退回 asof 北京时间
+    assert "11/24" in pulse                      # 美债 10 年期日期
     assert out["hist_09"] == "11/24 09:00" and out["hist_21"] == "11/24 21:00"
     assert out["hist_legacy"] == "11/20 早报"
     assert out["compact"] == "11/24 早报"            # 原有紧凑格式不变
