@@ -135,7 +135,7 @@ const showLead = (x, dropUpLead) => x.lead_stock && !(dropUpLead && (num(x.lead_
 function industryList(list, title, cls, { dropUpLead = false, pad = false } = {}) {
   const rows = indRows(list);
   if (!rows.length) return "";
-  return `<section class="ind ${cls}"><h4>${title}</h4><ol>${rows.map((x) => `<li>
+  return `<section class="ind ${cls}"><h4>${title}<span class="sub">板块当日涨跌</span></h4><ol>${rows.map((x) => `<li>
     <span class="in-n">${esc(x.name)}</span>${chg(num(x.change_pct) ?? NaN)}
     ${showLead(x, dropUpLead) ? `<span class="in-s"><span>${esc(x.lead_stock)}</span>${num(x.lead_pct) != null ? chg(num(x.lead_pct)) : ""}</span>`
       : pad ? `<span class="in-s" aria-hidden="true">&nbsp;</span>` : ""}
@@ -147,7 +147,7 @@ function ntBadge(a) {
   const nt = a?.national_team;
   if (!nt || !nt.title) return "";
   const lv = ["on", "likely", "maybe", "off"].includes(nt.level) ? nt.level : "off";
-  return `<div class="ash-nt"><span class="nt-badge nt-${lv}">国家队：${esc(nt.title)}</span><span class="nt-src">来源 ${esc(nt.source || "panel.kangupiao.cn")}</span></div>`;
+  return `<div class="ash-nt"><span class="nt-badge nt-${lv}">国家队：${esc(nt.title)}</span><span class="nt-src">宽基 ETF 护盘监测 · ${esc(nt.source || "panel.kangupiao.cn")}</span></div>`;
 }
 
 // cover：实时大盘卡已展示同一交易日的 { idx, turn, nt }，这里就不再重复，卡名改「A 股复盘」，只留盘面结构与要点

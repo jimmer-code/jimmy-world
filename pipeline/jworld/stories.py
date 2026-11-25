@@ -89,6 +89,14 @@ def _importance_of(story: dict) -> float:
     return float(story.get("imp") or 0) * 10.0
 
 
+def _uncapped_importance_of(story: dict) -> float:
+    """单源封顶前的真实重要性；缺该内部字段时退回当前 importance。"""
+    raw = story.get("_uncapped_importance")
+    if _is_num(raw):
+        return float(raw)
+    return _importance_of(story)
+
+
 def _heat_of(story: dict) -> float:
     scores = story.get("scores")
     if isinstance(scores, dict) and _is_num(scores.get("heat")):
@@ -203,8 +211,10 @@ SYS_C = """你为「今日世界」撰写事件卡片，面向所有关心全球
 - 写行情相关内容（放量缩量、国家队进场、曲线倒挂、汇率涨跌、商品价格）只能引用「确定性事实」与数据原文；没有数据支撑的断言一律不写。确定性事实给出的 text 是已核实的标准表述，优先照抄它的措辞；state=unknown 的项禁止断言（不得写放量/缩量、国家队当日进场、近端倒挂）。
 - 禁止出现「材料未提供」「行情快照」「暂无可用」「根据（提供的）材料」「不在当日范围内」等元语言；market_reaction 没有真实市场反应就写空串""。
 - 所有时间一律以北京时间为准。股指与市值涨跌必须带时间口径：确定性事实里每个指数都注明了「北京时间M月D日HH:MM盘中 / 收盘」，引用时照写（如「纳指（北京时间11月25日01:06盘中）跌2.02%」「北京时间11月24日05:00收盘涨6.51%」）；盘中数据不得写成「收盘」。`ndx` 是纳斯达克综合指数，引用时统一称「纳斯达克」或「纳指」，严禁把同一涨跌幅写成「纳斯达克100」。不同交易日的涨跌（例如前一日收盘大涨与当日盘中下跌）严禁合写成「同日」「当天」，要分开交代先后。
+- 禁止照抄原报道里模糊的相对星期或日期（如「最早于周二」「本周一」「昨日」「明天」），一律结合素材发布时间改写为明确日期（如「11月24日」或「美东时间11月24日」），避免跨日版次读起来过时或歧义。
 - 个股市值的增减（如「市值单日增加近1万亿美元」）必须说清是盘中峰值还是收盘（「盘中一度增加…」「收盘较前日增加…」）；材料分不清就不写这个数字。
 - 同一主线出现早盘 / 盘中 / 收盘或前后两日的反转（如「势将八连跌」与「终结八连跌」），每张卡的 brief 首句必须带明确时间限定（盘初、盘中、收盘、此前、次日等），不能让两张卡看起来互相矛盾。
+- 标题与 brief 首句的核心主体必须一致（例如母公司与子公司不要标题写一方、正文只写另一方；需要交代隶属关系时先对齐同一主体简称或一并点明）。
 - 全文用简体中文：不要把英文术语留在正文里（如 plurilateral→诸边、selloff→抛售）；机构名、指数名、币种代码可用通行写法。
 - 地点、配额、飞地归属、产量这类容易张冠李戴的事实严格忠于多源材料的原表述，不要自行换算或推测。
 
@@ -230,7 +240,7 @@ SYS_D = """你是「今日世界」的总编辑。给你本版的事件卡片（
 2) headline：40-75 字，本期世界与市场的一句话总述，具体、直白、信息密度高（点到两三件核心大事或市场主线），不要空话套话。
    headline 必须围绕近期核心大事（优先排名靠前、标 [24h内] 的事件）与「确定性事实」里的行情；严禁把 [旧闻>24h]、[时间未知] 或 [已被反转] 的事件、旧走势写进整版大标题。
 3) threads：本期最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-chips）；如果是上一版已有的主线，必须沿用上一版的 id；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线走到哪了。
-   note 叙述演进必须严格按各事件标注的北京时间先后：先发生的在前、最新进展在后，不得把较早的走势当成最新状态。
+   note 叙述演进必须严格按各事件标注的北京时间先后：先发生的在前、最新进展在后，不得把较早的走势当成最新状态；引用具体事件时沿用对应卡片标题的主体简称，不要擅自换用另一称呼。
    不要把无关事件硬塞进不匹配的主线（例如纯油价、纯美债新闻不要塞进 ai-chips 这类具体事件主线，个案判例、单一科技进展也不要塞进宏观政策主线）。
    主线宁缺毋滥：找不到合适主线的事件不进任何主线，不要为了凑数把不同主题的事件合并成一条大杂烩主线。
    当主线相比上一版发生拆分、或行情/叙事方向大反转（如早报大跌→晚报大涨）：若原主线拆分后不再代表同一叙事，启用新 id；若沿用旧 id，note 必须明确写出转折衔接（如「较早报跌势逆转」）。
@@ -820,9 +830,13 @@ def step_c(
             story["_min_hours_ago"] = min(age)
         if any(cands[c].get("superseded") for c in group["cands"]):
             story["_superseded"] = True   # 被后续反转走势取代的旧簇：不进 top、不进大标题
+        raw_imp = float(story["scores"].get("importance", 0))
+        all_opinion = bool(source_ids) and all(items[i].get("is_opinion") for i in source_ids)
+        story["_uncapped_importance"] = raw_imp
+        story["_all_opinion"] = all_opinion
         if story["sources_unique"] <= 1:
-            cap = 45.0 if all(items[i].get("is_opinion") for i in source_ids) else 56.0
-            story["scores"]["importance"] = min(float(story["scores"].get("importance", 0)), cap)
+            cap = 45.0 if all_opinion else 56.0
+            story["scores"]["importance"] = min(raw_imp, cap)
         story["imp"] = imp_from_importance(story["scores"]["importance"])
         story["tier"] = "deep" if deep_ids is None or sid in deep_ids else "brief"
         if story["tier"] == "brief":
@@ -884,16 +898,32 @@ def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -
 
 # ---------------------------------------------------------------- 合并
 def merge_story(a: dict, b: dict) -> dict:
-    """两件重复的事件合成一件（保留重要性高的标题与简介作为语义整体，不把另一条的简介嫁接到保留标题下）。"""
-    keep, drop = (a, b) if _importance_of(a) >= _importance_of(b) else (b, a)
+    """两件重复的事件合成一件（保留未封顶重要性高者的标题、简介与四维评分；合并后若变为多源则自动解除单源封顶）。"""
+    ka = (_uncapped_importance_of(a), _importance_of(a))
+    kb = (_uncapped_importance_of(b), _importance_of(b))
+    keep, drop = (a, b) if ka >= kb else (b, a)
     merged = dict(keep)
+    if isinstance(keep.get("scores"), dict):
+        merged["scores"] = dict(keep["scores"])
     merged["n"] = int(a.get("n", 0)) + int(b.get("n", 0))
-    merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     if not norm_text(str(merged.get("brief") or "")) and norm_text(str(drop.get("brief") or "")):
         merged["brief"] = drop["brief"]
     pool = _cap_source_list(list(a.get("sources", [])) + list(b.get("sources", [])), limit=10**6)
     merged["sources"] = pool[:8]
     merged["sources_unique"] = len({_media_key(s.get("name")) for s in pool})
+    raw_imp = _uncapped_importance_of(keep)
+    all_opinion = bool(a.get("_all_opinion")) and bool(b.get("_all_opinion"))
+    merged["_uncapped_importance"] = raw_imp
+    merged["_all_opinion"] = all_opinion
+    if isinstance(merged.get("scores"), dict):
+        if merged["sources_unique"] <= 1:
+            cap = 45.0 if all_opinion else 56.0
+            merged["scores"]["importance"] = round(min(raw_imp, cap), 1)
+        else:
+            merged["scores"]["importance"] = round(raw_imp, 1)
+        merged["imp"] = imp_from_importance(merged["scores"]["importance"])
+    else:
+        merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     ages = [x for x in (a.get("_min_hours_ago"), b.get("_min_hours_ago")) if _is_num(x)]
     if ages:
         merged["_min_hours_ago"] = min(ages)
@@ -948,11 +978,11 @@ def dedupe_stories(
     """标题字面重合高的先合并；Jev 可用时再对相似候选对做语义仲裁（>=0.72 合并，同槽高重合 >=0.62）；
     Jev 不可用时对同槽（同 iso3 + 同 cat）且核心实体高度重合的事件确定性兜底合并。"""
     out: list[dict] = []
-    for story in sorted(stories, key=lambda s: -_importance_of(s)):
+    for story in sorted(stories, key=lambda s: (-_uncapped_importance_of(s), -_importance_of(s))):
         for position, kept in enumerate(out):
             if jaccard(story.get("title"), kept.get("title")) > threshold:
                 out[position] = merge_story(kept, story)
-                _log(f"  stories: 合并重复事件「{kept.get('title')}」←「{story.get('title')}」")
+                _log(f"  stories: 合并重复事件「{out[position].get('title')}」←「{story.get('title')}」")
                 break
         else:
             out.append(story)
@@ -988,7 +1018,9 @@ def dedupe_stories(
             if not (same_slot and overlap >= _SLOT_FALLBACK_OVERLAP):
                 continue
             why = f"同槽兜底 重合{overlap:.2f}"
-        keep_i, drop_i = (i, j) if _importance_of(out[i]) >= _importance_of(out[j]) else (j, i)
+        ki = (_uncapped_importance_of(out[i]), _importance_of(out[i]))
+        kj = (_uncapped_importance_of(out[j]), _importance_of(out[j]))
+        keep_i, drop_i = (i, j) if ki >= kj else (j, i)
         _log(f"  stories: 语义合并「{out[keep_i].get('title')}」←「{out[drop_i].get('title')}」（{why}）")
         out[keep_i] = merge_story(out[keep_i], out[drop_i])
         alive[drop_i] = False
@@ -1773,7 +1805,7 @@ def build(
     )
 
     for story in stories:
-        for key in ("_min_hours_ago", "_superseded", "_decay_applied"):
+        for key in ("_min_hours_ago", "_superseded", "_decay_applied", "_uncapped_importance", "_all_opinion"):
             story.pop(key, None)
 
     return {

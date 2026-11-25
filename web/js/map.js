@@ -566,7 +566,6 @@ export function createMap({ el, on }) {
   /* ---------- 要闻：国家热度 + 国家件数标签 + 五件大事标题卡 ---------- */
   // 地图上只有一种数字（「美国 14 件」）；五件大事不再编号，直接把标题卡钉在发生地。
   const prio = (s) => (topRank.has(s.id) ? 100 - topRank.get(s.id) : 0) + (Number(s.imp) || 0);
-  const dimmed = (s) => (st.region !== "global" && s.region !== st.region) || (st.thread && !st.thread.has(s.id));
   const box = (x, y, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
   const heatStep = (n) => (n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0);
   let countryMarks = [];  // [{iso, zh, n, lng, lat, region}]
@@ -789,8 +788,12 @@ export function createMap({ el, on }) {
     const V = { x0: 8, y0: 8, x1: w - inset - 8, y1: h - 8 };
     const free = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1 && !blocks.some((q) => overlapR(q, b));
     const live = (p) => p && p.a > 0.55 && p.x > V.x0 && p.x < V.x1;
-    // 五件大事的发生地（类别色点）先定下来，国家标签和卡片都要让开它们
-    const tops = [...topRank.keys()].map((id) => byId.get(id)).filter(Boolean);
+    // 主线视图展示本主线自己的事件卡片，地区视图只展示本地区大事，避免半透明无关标签糊在海面上
+    const focusList = st.thread
+      ? [...st.thread].map((id) => byId.get(id)).filter(Boolean).sort((a, b) => prio(b) - prio(a))
+      : [...topRank.keys()].map((id) => byId.get(id)).filter((s) => s && (st.region === "global" || s.region === st.region));
+    const tops = focusList.slice(0, 5);
+    const extraFocus = st.thread ? focusList.slice(5) : [];
     const anchors = [];
     for (const s of tops) {
       const p = P(s.lng, s.lat, 0);
@@ -798,11 +801,12 @@ export function createMap({ el, on }) {
       anchors.push({ s, p });
       pinPos.set(s.id, [p.x, p.y]);
     }
+    const anchorIds = new Set(anchors.map((a) => a.s.id));
     const countryDots = [];
-    for (const id of st.country ? storyIso.get(st.country) || [] : []) {
-      const s = byId.get(id);
-      const p = s && !topRank.has(id) ? P(s.lng, s.lat, 0) : null;
-      if (live(p)) countryDots.push({ s, p });
+    const dotSources = st.thread ? extraFocus : (st.country ? (storyIso.get(st.country) || []).map((id) => byId.get(id)) : []);
+    for (const s of dotSources) {
+      const p = s && !anchorIds.has(s.id) ? P(s.lng, s.lat, 0) : null;
+      if (live(p)) { countryDots.push({ s, p }); pinPos.set(s.id, [p.x, p.y]); }
     }
     // 去重：已有标题卡的国家不再画「XX 1 件」；n ≥ 2 的件数标签保留但避开标题卡
     const topIso = new Set(anchors.map((a) => a.s.iso3).filter(Boolean));
@@ -837,9 +841,10 @@ export function createMap({ el, on }) {
     // 1) 2 件以上的国家标签先占位：新闻多的国家一定看得见，卡片布局时绕开
     const chips = [];
     for (const c of countryMarks) {
+      if (countryDim(c)) continue; // 主线 / 地区筛选下只标相关国家，不画半透明灰糊鬼影
       const p = P(c.lng, c.lat, 0);
       if (!live(p)) continue;
-      if (topIso.has(c.iso) && c.n < 2) continue;
+      if (topIso.has(c.iso) && (st.thread || c.n < 2)) continue;
       const ch = { c, p, b: chipBox(c, p), must: c.n >= 2 || c.iso === st.country, ok: false };
       chips.push(ch);
       if (ch.must) placeChip(ch);
@@ -850,16 +855,15 @@ export function createMap({ el, on }) {
     const leaderSegs = cards.map((cd) => cd.seg);
     // 3) 剩下 1 件的国家：有空位才标，也不能压卡片和引线
     for (const ch of chips) if (!ch.ok && !ch.must) placeChip(ch, cardRects, leaderSegs);
-    // 绘制顺序：国家标签 → 连线与卡片 → 发生地的点
+    // 绘制顺序：国家标签 → 连线与卡片 → 发生地的点（全部保持高对比不发灰）
     for (const ch of chips) {
       if (!ch.ok) continue;
-      drawChip(ch.c, ch.b, Math.max(ch.p.a, 0.88) * (countryDim(ch.c) ? 0.35 : 1));
+      drawChip(ch.c, ch.b, Math.max(ch.p.a, 0.92));
       obstacles.push(ch.b);
       if (interactive) hits.push({ rect: ch.b, type: "country", iso: ch.c.iso, ll: [ch.c.lng, ch.c.lat] });
     }
     for (const cd of cards) {
-      const a = Math.max(cd.a.p.a, 0.92) * (dimmed(cd.a.s) ? 0.45 : 1);
-      drawCard(cd.a.s, cd.b, cd.a.p, a, cd.info);
+      drawCard(cd.a.s, cd.b, cd.a.p, Math.max(cd.a.p.a, 0.95), cd.info);
       obstacles.push(cd.b);
       cardIds.add(cd.a.s.id);
       if (interactive) hits.push({ rect: cd.b, type: "story", id: cd.a.s.id });
@@ -868,9 +872,9 @@ export function createMap({ el, on }) {
       cards: cards.map((cd) => ({ id: cd.a.s.id, rect: { ...cd.b }, leader: { x1: cd.seg.a.x, y1: cd.seg.a.y, x2: cd.seg.b.x, y2: cd.seg.b.y } })),
       chips: chips.filter((ch) => ch.ok).map((ch) => ({ iso: ch.c.iso, rect: { ...ch.b } })),
     };
-    // 点开某个国家时，把它的每件事都标出来（类别色小点，悬停看标题）
+    // 点开某个国家或主线多于 5 件时，把其余事件画成类别色小点（悬停看标题）
     for (const { s, p } of countryDots) {
-      ctx.globalAlpha = p.a;
+      ctx.globalAlpha = Math.max(p.a, 0.9);
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4.5, 0, TAU);
       ctx.fillStyle = pal.cat[catOf(s.cat)].c;
@@ -881,7 +885,7 @@ export function createMap({ el, on }) {
       if (interactive) hits.push({ x: p.x, y: p.y, r: 10, type: "story", id: s.id });
     }
     for (const { s, p } of anchors) {
-      ctx.globalAlpha = p.a * (dimmed(s) ? 0.35 : 1);
+      ctx.globalAlpha = Math.max(p.a, 0.9);
       drawAnchor(p.x, p.y, s.cat);
       obstacles.push(box(p.x, p.y, 8));
       if (interactive) hits.push({ x: p.x, y: p.y, r: 12, type: "story", id: s.id });

@@ -110,9 +110,10 @@ function statusChip(session) {
   const live = session === "open";
   return `<span class="ml-st st-${esc(session || "closed")}">${live ? `<i class="ml-pulse" aria-hidden="true"></i>` : ""}${SESSION_ZH[session] || "收盘"}</span>`;
 }
-// 右上角时间：盘中写此刻；收盘 / 盘前写这份数据的收盘时刻（北京时间「11/25 05:00 收盘」）
+// 右上角时间：盘中写此刻；午间休市不写午休心跳戳；收盘 / 盘前写这份数据的收盘时刻（北京时间「11/25 05:00 收盘」）
 function blockTime(m) {
-  if (LIVE_SESSIONS.has(m.session)) return m.quote_time_bj ? clock(m.quote_time_bj) : "";
+  if (m.session === "open") return m.quote_time_bj ? clock(m.quote_time_bj) : "";
+  if (m.session === "lunch") return "";
   const c = mdhm(m.close_bj);
   return c ? `${m.session === "pre" ? "上一交易日 " : ""}${c} 收盘` : "";
 }
@@ -159,14 +160,14 @@ function ntBlock(nt) {
   }).join("")}<span class="nt-one" style="bottom:${((1 / maxBr) * 100).toFixed(0)}%"></span></div>
     <div class="ml-ax num"><span>9:30</span><span>11:30/13:00</span><span>15:00</span></div>
     <p class="nt-leg"><span><i class="is-hi"></i>每 5 分钟占比是平常的几倍</span><span><i class="is-spike"></i>大单涌入</span><span><i class="nt-dash"></i>平常水平</span></p>` : "";
-  const at = nt.session === "closed" ? "收盘" : nt.time ? `截至 ${esc(nt.time)}` : "";
+  const at = nt.session === "closed" ? "收盘" : nt.session === "lunch" ? "午间休市" : nt.time ? `截至 ${esc(nt.time)}` : "";
   return `<section class="ml-mk ml-nt">
     <header class="ml-mh"><h4>国家队</h4><span class="nt-badge nt-${lv === "none" ? "off" : lv}">${NT_LV[lv]}</span>${at ? `<span class="ml-at num">${at}</span>` : ""}</header>
     <div class="nt-p"><b class="num">${p != null ? Math.round(p * 100) : "—"}<small>%</small></b><span>${nt.session === "closed" ? "全天的可能性" : "到现在为止的可能性"}</span></div>
     <ol class="nt-gauge">${NT_GAUGE.map(([k, t, r]) => `<li class="${p != null && NT_ORDER.indexOf(k) <= NT_ORDER.indexOf(lv) ? "on" : ""}${k === lv ? " cur" : ""}"><i></i><span>${t}</span><em class="num">${r}</em></li>`).join("")}</ol>
     <p class="nt-why">${why}。${num(nt.spikes) ? `大单集中涌入 <b class="num">${num(nt.spikes)}</b> 次${nt.firstSpike ? `，首次 <span class="num">${esc(nt.firstSpike)}</span>` : ""}。` : ""}</p>
     ${bars}
-    <a class="nt-src" href="https://panel.kangupiao.cn/" target="_blank" rel="noopener noreferrer">详细判断与依据 · panel.kangupiao.cn${icon("external", 12)}</a>
+    <a class="nt-src" href="https://panel.kangupiao.cn/" target="_blank" rel="noopener noreferrer">基于宽基 ETF 成交异常测算 · panel.kangupiao.cn${icon("external", 12)}</a>
   </section>`;
 }
 

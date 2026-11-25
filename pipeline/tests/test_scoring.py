@@ -524,3 +524,36 @@ def test_build_end_to_end_id_refs_consistent(monkeypatch):
     assert top_imps == sorted(top_imps, reverse=True)
     multi = next(s for s in rows if s["n"] >= 2)
     assert multi["id"] in out["top"] and multi["tier"] == "deep"
+
+
+def test_merge_story_lifts_single_source_cap_when_multi_source():
+    """两条各自被单源封顶 56 的事件语义合并成 2 家独立媒体后，解除封顶恢复真实分数。"""
+    a = {
+        "title": "南航订购50架波音737 Max",
+        "brief": "南航旗下厦航订购50架客机。",
+        "n": 1, "sources_unique": 1, "imp": 6,
+        "sources": [{"name": "CNA", "title": "China Southern orders 50 jets", "url": "u1", "zh": False}],
+        "scores": {"importance": 56.0, "impact": 3.66, "materiality": 4.34, "durability": 4.03, "market": 2.79},
+        "_uncapped_importance": 87.2, "_all_opinion": False,
+    }
+    b = {
+        "title": "厦航74亿美元订购50架波音",
+        "brief": "厦航订购50架737 Max。",
+        "n": 1, "sources_unique": 1, "imp": 6,
+        "sources": [{"name": "彭博", "title": "Boeing wins $7.4B order", "url": "u2", "zh": True}],
+        "scores": {"importance": 56.0, "impact": 3.5, "materiality": 4.1, "durability": 3.8, "market": 2.6},
+        "_uncapped_importance": 79.5, "_all_opinion": False,
+    }
+    merged = stories.merge_story(a, b)
+    assert merged["sources_unique"] == 2
+    assert merged["scores"]["importance"] == 87.2
+    assert merged["imp"] == 9
+    assert merged["title"] == a["title"]
+    assert a["scores"]["importance"] == 56.0  # 不就地篡改原对象
+
+    # 同媒体两条合并后 sources_unique 仍为 1，维持 56 分封顶
+    same_media = dict(b, sources=[{"name": "CNA", "title": "Follow-up", "url": "u3", "zh": False}])
+    still_single = stories.merge_story(a, same_media)
+    assert still_single["sources_unique"] == 1
+    assert still_single["scores"]["importance"] == 56.0
+    assert still_single["imp"] == 6
