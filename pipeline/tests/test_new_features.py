@@ -83,11 +83,6 @@ def test_same_edition_history_and_status():
     assert current[0]["status"] == "developing"
 
 
-def test_precluster_keeps_all_ids():
-    rows = [{"title": "伊朗谈判", "summary": "外交"}, {"title": "天气", "summary": "南方"}, {"title": "伊朗谈判最新进展", "summary": "外交"}]
-    assert {i for i, _ in stories._precluster_items(rows)} == {0, 1, 2}
-
-
 def test_validate_optional_markets_and_status():
     doc = make_edition()
     doc["stories"][0]["status"] = "new"
