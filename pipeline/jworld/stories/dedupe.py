@@ -1,0 +1,157 @@
+"""C 步之后的重复事件合并：字面重合、同槽实体重合与 Jev 语义仲裁。"""
+
+from __future__ import annotations
+
+import re
+
+from .. import config
+from ..jev import JevClient
+from .context import StoryMetaStore, _is_num, _log, default_store
+from .rank import (
+    CJK,
+    _importance_of,
+    _media_key,
+    _uncapped_importance_of,
+    imp_from_importance,
+    jaccard,
+    norm_text,
+)
+from .write import _cap_source_list
+
+
+def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
+    """两件重复的事件合成一件（保留未封顶重要性高者的标题、简介与四维评分；合并后若变为多源则自动解除单源封顶）。"""
+    store = store or default_store()
+    meta_a, meta_b = store.get(a), store.get(b)
+    ka = (_uncapped_importance_of(a, store), _importance_of(a))
+    kb = (_uncapped_importance_of(b, store), _importance_of(b))
+    keep, drop = (a, b) if ka >= kb else (b, a)
+    keep_meta, drop_meta = (meta_a, meta_b) if keep is a else (meta_b, meta_a)
+    merged = dict(keep)
+    for key in ("_min_hours_ago", "_superseded", "_decay_applied", "_uncapped_importance", "_all_opinion"):
+        merged.pop(key, None)   # 旧版内部字段不再随 dict 复制扩散；运行时状态改走 StoryMetaStore
+    meta = store.copy_to(merged, keep)   # 元数据跟着保留的那一件走
+    if isinstance(keep.get("scores"), dict):
+        merged["scores"] = dict(keep["scores"])
+    merged["n"] = int(a.get("n", 0)) + int(b.get("n", 0))
+    if not norm_text(str(merged.get("brief") or "")) and norm_text(str(drop.get("brief") or "")):
+        merged["brief"] = drop["brief"]
+    pool = _cap_source_list(list(a.get("sources", [])) + list(b.get("sources", [])), limit=10**6)
+    merged["sources"] = pool[:8]
+    merged["sources_unique"] = len({_media_key(s.get("name")) for s in pool})
+    raw_imp = _uncapped_importance_of(keep, store)
+    all_opinion = bool(meta_a.all_opinion) and bool(meta_b.all_opinion)
+    meta.uncapped_importance = raw_imp
+    meta.all_opinion = all_opinion
+    if isinstance(merged.get("scores"), dict):
+        if merged["sources_unique"] <= 1:
+            cap = 45.0 if all_opinion else 56.0
+            merged["scores"]["importance"] = round(min(raw_imp, cap), 1)
+        else:
+            merged["scores"]["importance"] = round(raw_imp, 1)
+        merged["imp"] = imp_from_importance(merged["scores"]["importance"])
+    else:
+        merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
+    ages = [x for x in (meta_a.min_hours_ago, meta_b.min_hours_ago) if _is_num(x)]
+    meta.min_hours_ago = min(ages) if ages else None
+    stamps = [x for x in (a.get("published_at"), b.get("published_at")) if x]
+    merged["published_at"] = max(stamps) if stamps else None
+    merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
+    # 深度字段保真：任一方是 deep 或有非空 market_reaction / watch_next / why，不被另一方的空串冲掉
+    for key in ("market_reaction", "watch_next", "why"):
+        if not norm_text(str(merged.get(key) or "")):
+            merged[key] = norm_text(str(drop.get(key) or "")) or merged.get(key) or ""
+    if "deep" in (a.get("tier"), b.get("tier")):
+        merged["tier"] = "deep"
+    # 两边都被反转才算被反转；任一方是最新走势就保留
+    meta.superseded = bool(keep_meta.superseded and drop_meta.superseded)
+    return merged
+
+
+def _dedupe_rep(story: dict) -> str:
+    return f"{story.get('title', '')} :: {str(story.get('brief') or '')[:160]}"
+
+
+def _core_grams(text: str) -> set[str]:
+    """核心实体近似：中文二元组 + 拉丁词（小写）。"""
+    text = str(text or "").lower()
+    latin = {w for w in re.findall(r"[a-z][a-z0-9]+", text) if len(w) >= 3}
+    chars = "".join(CJK.findall(text))
+    return latin | {chars[i : i + 2] for i in range(max(0, len(chars) - 1))}
+
+
+def slot_overlap(a: dict, b: dict) -> float:
+    """同槽事件的核心实体重叠：标题二元组的重叠系数（|A∩B|/min）与 标题+简介 二元组 Jaccard 取大。"""
+    ta, tb = _core_grams(a.get("title")), _core_grams(b.get("title"))
+    title_cover = len(ta & tb) / min(len(ta), len(tb)) if ta and tb else 0.0
+    fa = _core_grams(f"{a.get('title', '')} {str(a.get('brief') or '')[:160]}")
+    fb = _core_grams(f"{b.get('title', '')} {str(b.get('brief') or '')[:160]}")
+    full = len(fa & fb) / len(fa | fb) if fa and fb else 0.0
+    return max(title_cover, full * 2)
+
+
+_SLOT_HIGH_OVERLAP = 0.5      # 同槽高重合：Jev 合并阈值放宽到 0.62
+_SLOT_FALLBACK_OVERLAP = 0.6  # 无 Jev 时同槽确定性兜底合并（要求标题与正文都高度重合）
+
+
+def _same_slot(a: dict, b: dict) -> bool:
+    return bool(a.get("iso3")) and a.get("iso3") == b.get("iso3") and a.get("cat") == b.get("cat")
+
+
+def dedupe_stories(
+    stories: list[dict],
+    threshold: float = 0.6,
+    jev: JevClient | None = None,
+    store: StoryMetaStore | None = None,
+) -> list[dict]:
+    """标题字面重合高的先合并；Jev 可用时再对相似候选对做语义仲裁（>=0.72 合并，同槽高重合 >=0.62）；
+    Jev 不可用时对同槽（同 iso3 + 同 cat）且核心实体高度重合的事件确定性兜底合并。"""
+    store = store or default_store()
+    out: list[dict] = []
+    for story in sorted(stories, key=lambda s: (-_uncapped_importance_of(s, store), -_importance_of(s))):
+        for position, kept in enumerate(out):
+            if jaccard(story.get("title"), kept.get("title")) > threshold:
+                out[position] = merge_story(kept, story, store)
+                _log(f"  stories: 合并重复事件「{out[position].get('title')}」←「{story.get('title')}」")
+                break
+        else:
+            out.append(story)
+    if len(out) < 2:
+        return out
+    use_jev = jev is not None and jev.available()
+
+    pairs: list[tuple[bool, float, int, int, float]] = []
+    for i in range(len(out)):
+        for j in range(i + 1, len(out)):
+            a, b = out[i], out[j]
+            jac = jaccard(a.get("title"), b.get("title"))
+            same_slot = _same_slot(a, b)
+            if jac >= 0.22 or same_slot:
+                overlap = slot_overlap(a, b) if same_slot else 0.0
+                pairs.append((same_slot, jac + (0.3 if same_slot else 0.0) + overlap, i, j, overlap))
+    pairs.sort(key=lambda row: (not row[0], -row[1]))   # 同槽优先进仲裁队列
+    pairs = pairs[: config.JEV_DEDUP_CAP]
+    probs: dict = {}
+    if use_jev:
+        probs = jev.adjudicate_merges([(i, j, _dedupe_rep(out[i]), _dedupe_rep(out[j])) for _, _, i, j, _ in pairs])
+    alive = [True] * len(out)
+    for same_slot, _, i, j, overlap in pairs:
+        if not (alive[i] and alive[j]):
+            continue
+        if use_jev:
+            need = 0.62 if same_slot and overlap >= _SLOT_HIGH_OVERLAP else 0.72
+            prob = probs.get((i, j), 0.0)
+            if prob < need:
+                continue
+            why = f"{prob:.2f}"
+        else:
+            if not (same_slot and overlap >= _SLOT_FALLBACK_OVERLAP):
+                continue
+            why = f"同槽兜底 重合{overlap:.2f}"
+        ki = (_uncapped_importance_of(out[i], store), _importance_of(out[i]))
+        kj = (_uncapped_importance_of(out[j], store), _importance_of(out[j]))
+        keep_i, drop_i = (i, j) if ki >= kj else (j, i)
+        _log(f"  stories: 语义合并「{out[keep_i].get('title')}」←「{out[drop_i].get('title')}」（{why}）")
+        out[keep_i] = merge_story(out[keep_i], out[drop_i], store)
+        alive[drop_i] = False
+    return [story for story, ok in zip(out, alive) if ok]

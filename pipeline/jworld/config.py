@@ -101,11 +101,9 @@ WORLD_FEED_GRACE_HOURS = float(os.environ.get("JW_WORLD_FEED_GRACE_HOURS", "2"))
 NEWS_TIMEOUT = float(os.environ.get("JW_NEWS_TIMEOUT", "20"))
 NEWS_WORKERS = int(os.environ.get("JW_NEWS_WORKERS", "24"))
 
-BATCH_A = int(os.environ.get("JW_BATCH_A", "110"))  # A 步每批标题数
 BATCH_C = int(os.environ.get("JW_BATCH_C", "8"))  # C 步每批事件数（快讯）
 BATCH_C_DEEP = int(os.environ.get("JW_BATCH_C_DEEP", "4"))  # C 步深度要闻单独成批，批更小
 MIN_SPLIT = 14  # 拆批到这么小还失败就跳过
-CANDIDATE_CAP = 600  # B 步候选上限
 STORY_MIN = 24
 STORY_MAX = 36
 DEEP_STORIES = int(os.environ.get("JW_DEEP_STORIES", "10"))
