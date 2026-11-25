@@ -216,6 +216,9 @@ class CardLLM:
                     "title": f"伊朗事件{sid}",
                     "brief": "伊朗发生了一件大事。",
                     "why": "影响油价。",
+                    # 完整深度卡（空壳深度卡不进缓存、会触发定向补写）
+                    "market_reaction": "布伦特原油盘中走高。",
+                    "watch_next": "下周维也纳核谈判复会。",
                     "cat": "politics",
                     "place": "德黑兰，伊朗",
                     "country": "伊朗",

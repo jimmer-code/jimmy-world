@@ -28,7 +28,7 @@ JEV_CONCURRENCY = int(os.environ.get("JW_JEV_CONCURRENCY", "10"))
 JEV_TIMEOUT = float(os.environ.get("JW_JEV_TIMEOUT", "30"))
 JEV_MERGE_CAP = int(os.environ.get("JW_JEV_MERGE_CAP", "100"))  # 聚类灰区仲裁上限
 JEV_SCORE_POOL = int(os.environ.get("JW_JEV_SCORE_POOL", "260"))  # 送 Jev 打分的候选簇池
-JEV_DEDUP_CAP = int(os.environ.get("JW_JEV_DEDUP_CAP", "30"))  # C 步后语义去重仲裁上限
+JEV_DEDUP_CAP = int(os.environ.get("JW_JEV_DEDUP_CAP", "60"))  # C 步后语义去重仲裁上限
 JEV_PAIR_CAP = int(os.environ.get("JW_JEV_PAIR_CAP", "18"))  # Top 10 成对校准的最大对数
 EMBED_MODEL = os.environ.get("JW_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 
@@ -97,11 +97,13 @@ PANEL_BASE_URL = os.environ.get("JW_PANEL_BASE", "https://panel.kangupiao.cn")
 PANEL_TIMEOUT = float(os.environ.get("JW_PANEL_TIMEOUT", "15"))
 
 NEWS_HOURS = int(os.environ.get("JW_NEWS_HOURS", "24"))
+WORLD_FEED_GRACE_HOURS = float(os.environ.get("JW_WORLD_FEED_GRACE_HOURS", "2"))  # world-feed 时间窗 = NEWS_HOURS + 缓冲
 NEWS_TIMEOUT = float(os.environ.get("JW_NEWS_TIMEOUT", "20"))
 NEWS_WORKERS = int(os.environ.get("JW_NEWS_WORKERS", "24"))
 
 BATCH_A = int(os.environ.get("JW_BATCH_A", "110"))  # A 步每批标题数
-BATCH_C = int(os.environ.get("JW_BATCH_C", "8"))  # C 步每批事件数
+BATCH_C = int(os.environ.get("JW_BATCH_C", "8"))  # C 步每批事件数（快讯）
+BATCH_C_DEEP = int(os.environ.get("JW_BATCH_C_DEEP", "4"))  # C 步深度要闻单独成批，批更小
 MIN_SPLIT = 14  # 拆批到这么小还失败就跳过
 CANDIDATE_CAP = 600  # B 步候选上限
 STORY_MIN = 24
