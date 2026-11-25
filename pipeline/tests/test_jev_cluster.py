@@ -132,7 +132,8 @@ def test_step_c_retries_all_missing_ids():
     items = [{"title": f"原始标题{i}", "source": "test", "url": f"https://e/{i}"} for i in range(3)]
     cands = [{"e": f"事件{i}", "ids": [i], "imp": 8} for i in range(3)]
     groups = [{"cands": [i], "imp": 8} for i in range(3)]
-    out = stories.step_c(client, Geo(), cands, items, groups, deep_ids={0})
+    # 深度与快讯分批生成：全用快讯档，三件同在 C-0 一批，首轮漏掉两件后拆半重跑
+    out = stories.step_c(client, Geo(), cands, items, groups, deep_ids=set())
     assert len(out) == 3
     assert {row["title"] for row in out} == {"第一件事", "事件1", "事件2"}
     assert any("missing" in tag for tag, _ in client.calls)

@@ -100,12 +100,14 @@ site/data/
                      "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶","trade_date":"2026-11-24"}],
                      // 股指（indices / world / world[].extra）另带 session："intraday"（当地常规交易时段内、行情是当地今天的）或 "close"。
                      // 由 layers._exchange_session 按交易所当地时区与开收盘时间确定性判定（不建节假日表：trade_date 早于当地今天即 close）；
-                     // trade_date 缺失时补成当地最近一个已开盘的交易日，股指的 trade_date 不再为 null
-                     "indices":[{"id":"ndx","name":"纳斯达克","price":23603.2,"change_pct":-2.02,"region":"americas","iso":"USA","trade_date":"2026-11-24","session":"intraday"}],
+                     // 当地尚未开盘或周末时，即使数据源提前翻到今天日期也回退到上一个工作日（绝不产生未来收盘时间）；trade_date 缺失时同上补齐，股指 trade_date 不再为 null
+                     // bj_time：口径对应的北京时间「YYYY-MM-DD HH:MM」——盘中＝抓取时刻，收盘＝该交易日当地收盘时刻（美股 11/24 收盘＝"2026-11-25 05:00"）。
+                     // 全站给人看的时间以北京时间为准：前端与文案写口径一律用 bj_time，trade_date 只作当地交易日内部判断
+                     "indices":[{"id":"ndx","name":"纳斯达克","price":23603.2,"change_pct":-2.02,"region":"americas","iso":"USA","trade_date":"2026-11-24","session":"intraday","bj_time":"2026-11-25 01:06"}],
                      "crypto":[{"id":"btc","name":"比特币","price":61436,"change_pct":0.76,"unit":"美元"}],
                      "dxy":{"name":"美元指数","price":104.24,"change_pct":-0.08},   // price 统一 2 位小数
                      // 地图「股市」专题：每个国家一只代表股指，按 ISO3 给国家上色；time 是 ISO 时间或 YYYY-MM-DD，可为 null
-                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time,trade_date,session}]
+                     // world[].extra 可选：美国等多指数国家的其余指数 [{name,price,change_pct,time,trade_date,session,bj_time}]
                      // indices 与 world 来自同一次抓取：同一指数在两处 price / change_pct 完全一致（不再出现 DAX 两个数）
                      // world 必含（抓得到时）：USA CHN HKG TWN JPN KOR IND DEU GBR FRA AUS BRA CAN SGP；label 是地图上的短国名（「美」「中」「港」「台」…）
                      // TWN 与欧洲、巴西等指数目前只有东方财富一个可用源（新浪 b_* 已陈旧，超 4 天的报价一律丢弃）；东财不可达时这些国家缺席，不用旧数据凑
@@ -114,7 +116,7 @@ site/data/
 
     "ashare": {                                   // 可选：A 股盘面复盘（抓不到为 null）
       "asof": "2026-11-24T07:05:00Z",
-      "trade_date": "2026-11-24",                 // YYYY-MM-DD
+      "trade_date": "2026-11-24",                 // YYYY-MM-DD（09:30 开盘前优先沿用上一交易日完整收盘快照，不拿全零盘前数据覆盖昨收）
       "session": "closed",                        // closed|intraday|prev_close
       "indices": [
         { "id": "sse", "name": "上证指数", "price": 3555.49, "change_pct": 0.47, "amount_bn": 5121.3 }
@@ -196,17 +198,19 @@ site/data/
       "commodity_facts": [ { "id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.603, "change_pct": 2.27,
                              "text": "美国 Henry Hub 天然气上涨 2.27% 至 3.603 美元/百万英热" } ],      // markets.commodities 每项一条
       "index_facts": [ { "id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "trade_date": "2026-11-24", "session": "intraday",
-                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（当地 11月24日盘中）" } ]      // markets.indices 每项一条；写稿引用涨跌必须照带括号里的交易日与口径
+                         "bj_time": "2026-11-25 01:06", "basis": "北京时间11月25日01:06盘中",
+                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（北京时间11月25日01:06盘中）" } ]      // markets.indices 每项一条；写稿引用涨跌必须照带括号里的北京时间口径
     }
   },
+  // 七个数据卡导语，全部由 data_notes.build_data_notes(data, edition_type) 用纯 Python 从 data 与 derived_facts 确定性拼出，不经 LLM（见下文「data_notes」）
   "data_notes": {
-    "ashare": "一句话复盘今日 A 股主线与资金风格",
-    "calendar": "一句话点出今晚美股/未来 24h 最核心看点",
-    "markets": "一句话解读",
-    "chokepoints": "一句话解读",
-    "yields": "…",
-    "fx": "…",
-    "quakes": "…"
+    "ashare": "A股11月24日收盘：上证指数上涨 0.47% 至 3555.49 点；两市成交 1.66 万亿元，较上一交易日放量 1024 亿元；…",
+    "calendar": "日程（北京时间）：已公布：…；今晚待公布：…；美联储讲话：…；重点财报：…。",
+    "markets": "纳斯达克下跌 2.02% 至 23603.2 点（北京时间11月25日05:00收盘）；…",
+    "chokepoints": "船舶通行数据截至11月15日，滞后9天：…",
+    "yields": "美债曲线近端未倒挂（2年–10年 +29bp）…；美国国债2年4.63%、10年4.92%（截至11月20日，滞后5天）；…",
+    "fx": "当日行情（北京时间11月25日05:50）：欧元兑美元上涨 0.53% 至 1.0959；…",
+    "quakes": "本期收录全球4.5级以上地震21次，最强6.5级：…"
   }
 }
 ```
@@ -220,7 +224,23 @@ site/data/
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
-- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session`、`derived_facts.index_facts` 是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
+- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session` / `bj_time`、`derived_facts.index_facts`（含 `basis`）是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
+
+## data_notes（确定性生成）
+
+`data_notes` 七个键全部由 `pipeline/jworld/data_notes.py` 的 `build_data_notes(data, edition_type)` 生成，LLM（D 步）不再输出 `data_notes`。某一层缺失或为空时对应键为空串 `""`。
+
+| 键 | 来源与口径 |
+|---|---|
+| `markets` | `derived_facts.index_facts`（每只股指自带北京时间盘中 / 收盘口径）+ `commodity_facts`（天然气写「美国 Henry Hub」）+ `crypto` 第一项 + `dxy`；不写任何未核实的夜盘 / 期货数字 |
+| `ashare` | `ashare.trade_date` + `session` + 主要指数 + `ashare_volume_trend`（`unknown` 不写放缩量）+ `breadth` + 领涨 / 领跌前 3 行业 + `ashare_national_team` + `national_team.confirm`（最近份额确认日净申购） |
+| `calendar` | `economic` 已公布（实际 / 预期 / 惊喜）与待公布高影响项、`fed_speakers`、`earnings`，时间一律北京时间 |
+| `fx` | 只用当日 `fx.pairs` 与 `fx.cny`，与前端表格同维度；不读 `fx.usd` 原始倒数（如 `GBP 0.7625`），不混 ECB 一周涨跌 |
+| `yields` | `us_yield_curve` 的形态 / 利差 + 各国 2Y/10Y/30Y，每国写截至日期，滞后 >2 天注明滞后天数 |
+| `chokepoints` | 按「近 7 天日均 vs 前 4 周日均」偏离幅度取前 5，必写截至日期与滞后天数 |
+| `quakes` | 按震级降序取前 5 条有 `place_zh` 的地震（不输出英文地名） |
+
+D 步喂给 LLM 的数据摘要（`stories.data_summary`）里 `fx` 也只含 `asof` / `pairs` / `cny`。
 
 ## severity（语义化紧急程度）
 
@@ -232,11 +252,19 @@ site/data/
 | `major` | `imp ≥ 7` 的其它事件 | 中性 `重点` |
 | `normal` | 其余 | 不显示 |
 
+判定按 `cat` 分流，各用各的词表，不跨类共享：
+
+- `conflict`：完整的核威胁短语（核武器 / 核弹 / 核打击 / 核威胁 / 核试验 / 核泄漏 / 核设施 / 核危机 / 核威慑 / 拥核，**不认单字「核」**）与空袭、轰炸、导弹、大规模袭击 / 冲突、入侵、开战、宣战、遇袭、恐袭、爆炸、人质、屠杀、政变、戒严、宵禁及对应英文。
+- `disaster`：红色预警、紧急状态、死亡、遇难、身亡、丧生、死伤、失联、地震、强震、海啸、台风、飓风、特大洪水、洪水、洪灾、火山喷发、火山、野火、山火、坠机、坠毁、沉船、坍塌及对应英文。
+- `economy`：熔断、崩盘、闪崩、主权 / 债务违约、金融 / 货币 / 流动性危机、银行挤兑，或市场语境下单日涨跌幅 ≥ 5%（CPI / GDP / 同比等宏观增速不算）。
+
+「东京核心区」「核心 PCE」「核实 / 审核」都不会命中。
+
 旧版次没有 `severity`：前端一律按 `imp ≥ 7 → major`，否则 `normal`，**不推断 `urgent`**。
 
 ## 日程快轨 `data/calendar-live.json`
 
-慢轨是版次里的 `data.calendar`，每天两版、写死不变。快轨是 tencent 上常驻的采集器（`deploy/calendar-live/`，`jworld/calendar_live.py`，只用标准库）独立刷新的侧挂文件，只管「这条数据出没出、出了多少」：
+慢轨是版次里的 `data.calendar`（随每档版次写死不变，流水线每天 7 档，前端公开早晚两期）。快轨是 tencent 上常驻的采集器（`deploy/calendar-live/`，`jworld/calendar_live.py`，只用标准库）独立刷新的侧挂文件，只管「这条数据出没出、出了多少」：
 
 ```jsonc
 {
@@ -256,15 +284,55 @@ site/data/
 - **调度**：没有临近条目时 30 分钟一抓（若下一条更近，就睡到它的 `release_at` + 5 秒）。有条目处在发布窗口内（宏观 `[t, t+15min]`、财报 `[t, t+45min]`）且还没 released 时进入 burst，每 45 秒一抓，直到窗口里全部 released 或窗口过去。
 - **合并规则（前端）**：只在看最新版次时叠加；往期版次严格不读快轨。按 `id` 合并：快轨提供 `status` / `actual` / `revised` / `forecast` / `previous` / `surprise*` / `eps_actual` / `surprise_pct`，标题与公司名优先保留版次里的中文；快轨里有而版次里没有的条目（版次之后才进窗口的）追加显示。快轨 `asof` 超过 2 小时视为失效，不叠加。
 
+## 实时大盘 `data/market-live.json`
+
+tencent 上常驻的采集器（`deploy/market-live/`，`jworld/market_live.py`，只用标准库，不调 LLM）写的侧挂文件。行情来自腾讯行情接口（`qt.gtimg.cn` 报价、`web.ifzq.gtimg.cn` 分时），国家队直接读同机 `/var/www/panel/nt/live.json`（读不到时走 `https://panel.kangupiao.cn/nt/live.json`）。
+
+```jsonc
+{
+  "schema": 1,
+  "asof": "2026-11-25T00:01:00Z", "asof_bj": "2026-11-25 08:01",
+  "cn": {
+    "session": "closed",                 // pre | open | lunch | closed（行情日 ≠ 今天且已过 09:35 视为休市 → closed）
+    "trade_date": "2026-11-24", "quote_time_bj": "2026-11-24 16:14",
+    "span": 240,                         // 一个交易日的分钟数（美股 390）
+    "hours_bj": ["09:30", "15:00"],      // 北京时间开收盘；美股随夏令时 ["21:30","04:00"] / ["22:30","05:00"]
+    "close_bj": "2026-11-24 15:00",      // 本交易日收盘的北京时间
+    "turnover_bn": 16550.9,              // 两市成交额（亿元），取自国家队 mkt，同一交易日才有
+    "indices": [{ "id": "sse", "name": "上证指数", "price": 3548.37, "prev_close": 3538.95, "change": 9.42, "change_pct": 0.27,
+                  "high": 3585.22, "low": 3539.01, "time_bj": "2026-11-24 16:14",
+                  "spark": [[0, 3540.1], [5, 3551.2]] }]   // [第几分钟, 价格]，5 分钟抽点 + 最后一点
+  },
+  "us": { /* 同结构：spx / ndx / dji */ },
+  "nt": { "date": "2026-11-24", "level": "off", "title": "没看到", "p": 0.109, "mkt": 16550.9, "mkt_delta": 1022.1,
+          "series": [{ "t": "09:35", "amt": 109.4, "br": 2.49, "rel": 2.5, "idx": 3578.7, "spike": false }], "source": "panel.kangupiao.cn" }
+}
+```
+
+- **调度**：任一市场盘中 30 秒一抓，盘前或午间休市 60 秒，其余 5 分钟；分时盘中 55 秒缓存、收盘后 10 分钟。写入同样是临时文件 + `os.replace`，Caddy `no-cache`，`publish.sh` 不覆盖。
+- **前端**：只在看最新版次时读；`asof` 超过 15 分钟不出卡。概要句由前端按分时形态（高开 / 低开 / 平开 ±0.2%，冲高回落、探底回升、高走、低走、窄幅震荡）和三大指数方向确定性生成。国家队只在 `nt.date == cn.trade_date` 时显示。
+
 ## 时间线
 
 - 每条新闻素材都要有真实发布时间（`news.acity.me` 用 `world-feed.json` 的 `published_at`）。拿不到发布时间的素材不得作为当日行情的解释依据。
 - 写作时每条素材以北京时间标注；早于本版次所属交易日收盘前 24 小时的旧闻只能当背景，不能拿来解释当日行情。
-- 聚类不把同一主题里方向相反、发布时间跨越转折点的报道（如「反弹前暴跌」与「反弹后大涨」）合成一件。
+- `world-feed.json` 窗口是 72 小时，pipeline 抓取时硬截断：`published_at` 早于 `NEWS_HOURS`（默认 24）+ `WORLD_FEED_GRACE_HOURS`（默认 2）小时的条目不进流水线。
+- 聚类不把同一主题里方向相反、发布时间跨越转折点的报道（如「反弹前暴跌」与「反弹后大涨」）合成一件；这样的簇对里较旧的一簇标为「已被反转」，大幅降权、不进 `top`、不进 headline。
+- 重要性按真实发布年龄衰减：事件最新一篇报道（`published_at`）距本版超 24 小时打 0.8 折、超 36 小时打 0.6 折，与 `status` 无关（和 ongoing 隔日衰减取较强一个，不叠乘）。
+- D 步每条事件都带 `[#排名]`、`[北京时间 MM-DD HH:MM]`（缺为 `[时间未知]`）、是否 24 小时内与临时状态；headline 只围绕近期核心大事与确定性行情，threads.note 按北京时间先后叙述。
+
+## 深度要闻（tier）
+
+- C 步深度与快讯分批生成（深度每批 `BATCH_C_DEEP`，默认 4），深度批的 `watch_next` 必填；`market_reaction` 只在确实无直接市场反应时留空。
+- 深度卡 `market_reaction` 与 `watch_next` 都为空时：不写入卡片缓存（读到这样的旧缓存视为 miss），并立即单条定向补写一次。
+- 重排后新晋 `deep` / `top`、但按快讯写成的事件，同样定向补写深度字段；合并重复事件时保留非空的深度字段。
+- 闸门检查 7 降级后，`stats.deep_stories` 按实际 `stories` 重算。
 
 ## 往期回顾去重
 
 `threads[].history` 写入一条上一版 note 之前要过两道闸：两版 `generated` 相隔 < 2 小时不写；上一版 note 与本期 note 的字符二元组 Jaccard ≥ 0.6 不写。同一 `edition` 不重复出现。
+
+每条历史 note 每次都按**它所属那一版**的股指数据补北京时间口径（`纳指涨6.51%` → `纳指（北京时间11月24日05:00收盘）涨6.51%`；旧版次没有 `bj_time` 时按该版 `generated` 推算盘中 / 收盘）；补完仍过不了闸门检查 9–11 的旧 note 整条不进往期回顾。
 
 ## 语义事实闸门（pipeline 内部）
 
@@ -273,13 +341,21 @@ site/data/
 1. 放量 / 缩量断言与 `ashare_volume_trend.state` 一致；`unknown` 时禁止出现「放量 / 缩量」。
 2. 「国家队进场 / 托底 / 护盘」等当日断言与 `ashare_national_team.state` 一致（`off` / `unknown` 时禁止当日进场断言）。
 3. 「（近端）倒挂」断言与 `us_yield_curve.near_inverted` 一致。
-4. 「欧元兑美元 / 英镑兑美元」方向与 `fx_facts` 一致，报价数值必须落在该货币对合理区间（EUR/USD、GBP/USD > 1 时不得配 0.9xxx 这类倒数报价）。
+4. 「欧元兑美元 / 英镑兑美元」方向与 `fx_facts` 一致，报价数值必须落在该货币对合理区间（EUR/USD、GBP/USD > 1 时不得配 0.9xxx 这类倒数报价）；省略「兑美元」的倒数报价（「英镑0.7625」「欧元报0.9121」）同样拦截，人民币计价（「1欧元合7.30元」）不算。
 5. 「欧洲天然气」不得配 Henry Hub 的价格或涨跌。
 6. 穿帮词正则：`材料未提供|行情快照|暂无可用|不在当日.*范围内|根据(提供的)?材料`；正文里非专有名词的残留英文单词（如 `plurilateral`）。
 7. `tier == "deep"` 但 `market_reaction` 与 `watch_next` 都为空 → 降为 `brief`。
 8. 「油价 / 原油 / 布油 / 布伦特 / WTI」在同一分句里的涨跌断言，方向与 `commodity_facts` 中布伦特（缺则 WTI）的 `change_pct` 一致；涨跌幅不足 0.3% 不判方向；明确指向过去（上周 / 昨日 / 此前）、假设预测（若 / 或将 / 预计）、否定句不算当期断言。
 
+9. 股指涨跌口径（全站以北京时间为准）：「纳指 / 标普 / 道指 / 上证 / 恒指 / 日经 / DAX + 涨跌（+幅度）」幅度与本版 `index_facts` 一致且同分句没写时间时，确定性补上 `（北京时间M月D日HH:MM盘中|收盘）`（同一句同一口径只补第一处；标题不补）；幅度对不上本版、又没写时间（多是沿用旧版次数字）→ 违规重写；没写幅度但方向与本版相反（|涨跌| ≥ 1%）→ 违规。
+10. 「市值单日增加 / 蒸发…」同一分句里没写盘中 / 一度 / 峰值 / 收盘 → 违规（分不清就删掉这一说法）。
+11. 「N 连跌 / 连涨」「入熊 / 转熊 / 入牛」同一分句里没有时间限定（盘中、一度、收盘、早盘、尾盘、此前、终结、势将等）→ 违规。
+
 `fact_view` 给提示词的事实行（`lines`）同时带上 `derived_facts.macro_releases[].text`，LLM 写到刚公布的宏观数据时只能引用这些数值。
+
+检查范围包括 `data.ashare.policy_highlights[].title` / `impact`。
+
+事件标题按所属事件的上下文检查：正文（`brief`）带明确过去时间标记（上周 / 此前 / 昨日…），或 `published_at` 早于当期 A 股交易日（北京时间）/ 距本版超 24 小时，则标题不套用「当日盘面」类检查（1 量能、2 国家队、8 当期油价）。改写标题时把 `brief` 作为参考原文一并给模型，改写不得把与本事件无关的今日事实塞进标题。
 
 ## 上游接口（只读）
 
@@ -306,7 +382,7 @@ site/data/
 }
 ```
 
-按 `published_at` 倒序。`/search.json` 与原有 Astro 页面不变。jimmy-world 优先读 `world-feed.json`，失败回退 `search.json`（此时 `time` 为 null，按上文「时间线」规则不得作为当日行情依据）。
+按 `published_at` 倒序。`/search.json` 与原有 Astro 页面不变。jimmy-world 优先读 `world-feed.json`（接口正常但时间窗内无新条目时返回空列表，不回退无时间戳的 `search.json`），仅接口失败或为空时回退 `search.json`（此时 `time` 为 null，按上文「时间线」规则不得作为当日行情依据）。
 
 ### `https://panel.kangupiao.cn/nt/live.json`（panel 提供，交易日实时、收盘后定格）
 

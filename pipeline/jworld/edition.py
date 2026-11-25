@@ -52,6 +52,16 @@ def atomic_write_json(path: str | Path, data) -> None:
         raise
 
 
+def load_edition(out_dir: str | Path, edition_id: str) -> dict | None:
+    """读 editions/<id>.json；不存在或坏了返回 None。"""
+    path = Path(out_dir) / EDITIONS / f"{edition_id}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def load_previous(out_dir: str | Path) -> dict | None:
     path = Path(out_dir) / LATEST
     if not path.exists():
@@ -99,8 +109,37 @@ def bigram_jaccard(a: str, b: str) -> float:
     return len(left & right) / len(left | right)
 
 
+def _edition_index_facts(doc: dict | None) -> list[dict]:
+    """某一版的股指口径（往期回顾标注用）：新版次 derived_facts 自带 basis；旧版次按生成时刻推算。"""
+    from . import layers   # 延迟导入：layers 较重，只有往期标注用得到
+    data = (doc or {}).get("data") or {}
+    rows = ((data.get("derived_facts") or {}).get("index_facts") or []) if isinstance(data, dict) else []
+    if rows and all(isinstance(r, dict) and r.get("basis") for r in rows):
+        return rows
+    markets = data.get("markets") if isinstance(data, dict) else None
+    return [{"id": r["id"], "name": r.get("name"), "change_pct": r.get("change_pct"), "basis": layers.basis_tag(r)}
+            for r in layers.index_rows_at(markets, _parse_dt((doc or {}).get("generated")))]
+
+
+_HIST_DROP_CHECKS = {"index_basis", "cap_basis", "streak_basis"}
+
+
+def annotate_history_note(note: str, doc: dict | None) -> str:
+    """往期回顾里的股指涨跌补上那一版的北京时间口径（「纳指涨6.51%」→「纳指（北京时间11月24日05:00收盘）涨6.51%」）；
+    仍过不了口径检查（市值单日增减、连跌入熊没交代盘中/收盘）的旧 note 返回空串，整条不进往期回顾。"""
+    from .validate import annotate_index_basis, find_violations, index_view
+    if not note or not doc:
+        return note
+    facts = _edition_index_facts(doc)
+    note = annotate_index_basis(note, facts)[0]
+    if any(check in _HIST_DROP_CHECKS for check, _ in find_violations(note, {"indices": index_view(facts)})):
+        return ""
+    return note
+
+
 def apply_thread_history(
-    threads: Sequence[dict], prev: dict | None, edition: str, generated: str | None = None
+    threads: Sequence[dict], prev: dict | None, edition: str, generated: str | None = None,
+    load_edition=None,
 ) -> None:
     """上一版同 id 主线的 note 接到 history 前面，最多 6 条，新的在前。
 
@@ -115,6 +154,7 @@ def apply_thread_history(
         and cur_gen is not None
         and abs((cur_gen - prev_gen).total_seconds()) < 2 * 3600
     )
+    docs: dict = {}
     for thread in threads:
         previous = prev_threads.get(thread["id"])
         history: list[dict] = []
@@ -130,7 +170,12 @@ def apply_thread_history(
                 source += previous.get("history", [])
             for item in source:
                 if isinstance(item, dict) and item.get("edition") and item.get("edition") != edition and item.get("note"):
-                    history.append({"edition": item["edition"], "note": item["note"]})
+                    ed_id = item["edition"]
+                    if ed_id not in docs:
+                        docs[ed_id] = prev if ed_id == prev.get("id") else (load_edition(ed_id) if load_edition else None)
+                    note = annotate_history_note(item["note"], docs[ed_id])
+                    if note:
+                        history.append({"edition": ed_id, "note": note})
         thread["history"] = history[: config.HISTORY_MAX]
 
 

@@ -229,6 +229,38 @@ export function editionLabel(id, { compact = false, clock = false } = {}) {
   return `${dateMD(day, "zh")}${s.clock ? ` ${s.clock}` : ""}${SLOT_ZH[s.code] ? ` ${s.zh}` : ""}`;
 }
 
+// 给观众看的版次：每天只留早报（09:00，旧版次 -am）和晚报（21:00，旧版次 -pm），再加上最新一版。
+// 流水线仍每天出 7 档，其余档只在最新时露面；旧链接 #e=<id> 照样能打开。index 须按新到旧排好。
+const PUBLIC_ROLE = { "09": "am", am: "am", "21": "pm", pm: "pm" };
+export function publicEditions(index) {
+  const list = Array.isArray(index) ? index.filter((x) => x?.id) : [];
+  const pick = new Map();
+  for (const x of list) {
+    const code = editionSlot(x.id)?.code;
+    const role = PUBLIC_ROLE[code];
+    if (!role) continue;
+    const key = `${String(x.id).slice(0, 10)}-${role}`;
+    const had = pick.get(key);
+    // 同一天同一角色既有新整点（09/21）又有旧 am/pm 时，取整点那版
+    if (!had || (/^\d{2}$/.test(code) && !/^\d{2}$/.test(editionSlot(had.id)?.code))) pick.set(key, x);
+  }
+  const out = [...pick.values()];
+  if (list[0] && !out.some((x) => x.id === list[0].id)) out.push(list[0]);
+  return out.sort((a, b) => editionSortKey(b.id) - editionSortKey(a.id));
+}
+// 观众视角的版次名：早报 / 晚报；不是早晚两期的（只会是最新那版，或旧链接打开的）写「最新」或原时段名
+export function publicRole(id, latestId) {
+  const role = PUBLIC_ROLE[editionSlot(id)?.code];
+  if (role) return { kind: role, zh: KIND_ZH[role] };
+  const s = editionSlot(id);
+  return id === latestId ? { kind: s?.kind || "am", zh: "最新" } : { kind: s?.kind || "am", zh: s?.zh || "" };
+}
+export function publicLabel(id, latestId, { compact = false } = {}) {
+  const day = String(id ?? "").slice(0, 10);
+  const r = publicRole(id, latestId);
+  return compact ? `${dateMD(day)} ${r.zh}` : `${dateMD(day, "zh")} ${r.zh}`;
+}
+
 // 版次排序键：按北京日期 + 时段真实先后比大小，新 -HH 与旧 -am/-pm 混排不错乱；大 = 新
 export function editionSortKey(id) {
   const t = Date.parse(`${String(id ?? "").slice(0, 10)}T00:00:00+08:00`);
