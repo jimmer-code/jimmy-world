@@ -21,6 +21,27 @@ export function tabForTarget(id) {
   return "globe";
 }
 
+// 总述切成「首句 + 其余」：手机地球页只露完整首句 + 「全文」按钮，避免两行截断出半截省略号。
+// 桌面（≥960px）仍写纯文本（span 边界会改变中文标点挤压，差 1px 也不要），跨断点时重渲染。返回 [首句, 分隔标点, 其余]。
+export function splitHeadline(text) {
+  const t = String(text || "").trim();
+  const i = t.search(/[；;。]/);
+  if (i <= 0 || i >= t.length - 1) return [t, "", ""];
+  return [t.slice(0, i), t[i], t.slice(i + 1)];
+}
+
+export function renderHeadline(el, text) {
+  if (!el) return;
+  el.dataset.text = text || "";
+  const [a, p, b] = splitHeadline(text);
+  el.closest(".lead")?.classList.remove("is-open");
+  if (isDesktop()) { el.textContent = text || ""; return; }
+  el.innerHTML = b
+    ? `<span class="hl-a">${esc(a)}</span><span class="hl-p">${esc(p)}</span><span class="hl-b">${esc(b)}</span>`
+      + `<button type="button" class="hl-more" data-act="hl-toggle" aria-expanded="false"><span class="hl-more-l">全文</span>${icon("chevD", 13)}</button>`
+    : esc(a);
+}
+
 export function createMobileTabs({
   state, getEl, map, drawer, onResetGlobal, onSyncPulse, onFitStage, onPillCheck,
 }) {
@@ -77,13 +98,16 @@ export function createMobileTabs({
       title = lead?.title || "查看今日五件大事";
       count = top.length || stories.length;
     }
+    // 两行：上行「标签 · N 件」小字，下行标题占满整宽，不再被标签和件数挤成半截
     peekEl.innerHTML = `<span class="gp-grip" aria-hidden="true"></span>
       <span class="gp-row">
-        <span class="gp-tag">${esc(label)}</span>
-        <span class="gp-title">${esc(title)}</span>
-        <span class="gp-n num">${count} 件</span>
-        ${icon("chevR", 15, "gp-ic")}
+        <span class="gp-txt">
+          <span class="gp-cap"><span class="gp-tag">${esc(label)}</span><span class="gp-n"><span class="num">${count}</span> 件</span></span>
+          <span class="gp-title">${esc(title)}</span>
+        </span>
+        ${icon("chevR", 16, "gp-ic")}
       </span>`;
+    peekEl.setAttribute("aria-label", `${label}，${count} 件：${title}。点按或上滑展开`);
     peekEl.hidden = !stories.length;
   }
 
@@ -198,6 +222,27 @@ export function createMobileTabs({
     });
   }
 
+  // 地区栏放不下时加 is-overflow（右缘渐隐提示可横滑），滑到底去掉
+  const regionsEl = getEl("regions");
+  const syncRegionFade = () => {
+    if (!regionsEl) return;
+    const more = regionsEl.scrollWidth - regionsEl.clientWidth - regionsEl.scrollLeft > 2;
+    regionsEl.classList.toggle("is-overflow", more);
+  };
+  if (regionsEl) {
+    new ResizeObserver(syncRegionFade).observe(regionsEl);
+    regionsEl.addEventListener("scroll", syncRegionFade, { passive: true });
+  }
+
+  // 总述「全文 / 收起」：只在手机地球页可见，展开后地球按剩余高度自动缩放
+  document.querySelector(".lead")?.addEventListener("click", (e) => {
+    const btn = e.target.closest('[data-act="hl-toggle"]');
+    if (!btn) return;
+    const open = btn.closest(".lead").classList.toggle("is-open");
+    btn.setAttribute("aria-expanded", String(open));
+    btn.querySelector(".hl-more-l").textContent = open ? "收起" : "全文";
+  });
+
   if (barEl) {
     barEl.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-mtab]");
@@ -207,6 +252,8 @@ export function createMobileTabs({
 
   // 跨 960px 断点切换时恢复布局与地球尺寸
   matchMedia("(min-width: 960px)").addEventListener("change", () => {
+    const hl = getEl("headline");
+    if (hl?.dataset.text != null) renderHeadline(hl, hl.dataset.text);
     if (isDesktop()) {
       onFitStage?.();
       requestAnimationFrame(() => { map.resize(); onSyncPulse?.(); onPillCheck?.(); });

@@ -25,7 +25,8 @@ export function createMap({ el, on }) {
   const rc = {
     el, on, canvas, ctx: canvas.getContext("2d"), tipEl: el.querySelector("#maptip"),
     // 右侧悬浮栏压住的宽度：球心、缩放、标签都只用左边这块
-    w: 1, h: 1, inset: 0, dpr: 1, baseR: 1, baseF: 1,
+    // oy：手机端球心相对画布中线的下移量（避开上下浮动控件）
+    w: 1, h: 1, inset: 0, oy: 0, dpr: 1, baseR: 1, baseF: 1,
     v: { lng: HOME.lng, lat: HOME.lat, zoom: 1 }, zoomTarget: 1, viewMode: viewMode0, morph: viewMode0 === "flat" ? 1 : 0,
     morphAnim: null, flight: null, inertia: null, drag: null, pinch: null, pointers: new Map(), hovering: false,
     // main.js 通过 holdAuto() 在右栏详情期间按住自转
@@ -144,13 +145,24 @@ export function createMap({ el, on }) {
       rc.w = nw; rc.h = nh; rc.dpr = nd; canvas.width = Math.round(rc.w * rc.dpr); canvas.height = Math.round(rc.h * rc.dpr);
       canvas.style.width = `${rc.w}px`; canvas.style.height = `${rc.h}px`;
     }
-    // data-inset 指向的元素若悬浮压在地球右侧（桌面端的右栏），把它压住的宽度扣掉
-    const ov = el.dataset.inset ? document.querySelector(el.dataset.inset) : null;
-    rc.inset = ov && getComputedStyle(ov).position === "absolute" ? clamp(Math.round(r.right - ov.getBoundingClientRect().left), 0, rc.w * 0.6) : 0;
-    rc.baseR = Math.min(rc.w - rc.inset, rc.h) * (isDesktop() ? 0.425 : 0.45); rc.baseF = ((rc.w - rc.inset) * 0.96) / (2 * NE_X);
+    // data-inset 指向的元素若悬浮压在地球右侧（桌面端的右栏），把它压住的宽度扣掉。
+    // 只在桌面且该元素真实可见时才算：手机分页里右栏 display:none 但 position 仍是 absolute，
+    // 其 rect.left === 0 会把 inset 误算成 0.6w，地球被挤到左边一小块（2026-11-25 真机反馈）。
+    const desk = isDesktop(); const ov = desk && el.dataset.inset ? document.querySelector(el.dataset.inset) : null;
+    const ob = ov && getComputedStyle(ov).position === "absolute" ? ov.getBoundingClientRect() : null;
+    rc.inset = ob && ob.width > 0 && ob.height > 0 ? clamp(Math.round(r.right - ob.left), 0, rc.w * 0.6) : 0;
+    if (desk) { rc.oy = 0; rc.baseR = Math.min(rc.w - rc.inset, rc.h) * 0.425; } else {
+      // 手机：球心落在顶部专题条与底部地区栏之间的可用带中央；半径取满宽度，允许球缘轻压玻璃控件
+      const edge = (id, top) => { const b = el.querySelector(id)?.getBoundingClientRect(); return b?.height ? (top ? b.bottom - r.top : r.bottom - b.top) : 0; };
+      const padT = Math.max(edge("#modes", true), edge("#viewSeg", true)); const padB = edge("#regions", false);
+      rc.oy = (padT - padB) / 2; rc.baseR = Math.max(60, Math.min(rc.w * 0.47, (rc.h - 0.55 * (padT + padB)) / 2 - 4));
+    }
+    rc.baseF = ((rc.w - rc.inset) * 0.96) / (2 * NE_X);
     rc.blocksAt = 0; rc.projection.clampView(); rc.themes.drawScene(performance.now());
   }
-  new ResizeObserver(() => resize()).observe(el);
+  // 手机端球心 / 半径依赖专题条与地区栏的高度：它们晚于地球渲染或换字体时也要重算
+  const ro = new ResizeObserver(() => resize()); ro.observe(el);
+  for (const id of ["#modes", "#viewSeg", "#regions"]) { const n = el.querySelector(id); if (n) ro.observe(n); }
   new IntersectionObserver((en) => { rc.inView = en[0]?.isIntersecting ?? true; if (rc.inView) kick(); }, { threshold: 0.02 }).observe(el);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
   setInterval(() => { rc.anti = antisolar(); rc.nightRings = null; invalidate(); }, 60e3);

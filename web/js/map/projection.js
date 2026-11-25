@@ -70,7 +70,9 @@ export function createProjection(rc) {
     const sG = rc.baseR * rc.v.zoom;
     const sF = rc.baseF * rc.v.zoom;
     const s = sG + (sF - sG) * t;
-    const ty = rc.h / 2 + (flatTy(rc.v.lat, sF) - rc.h / 2) * t;
+    // 球心纵向位置带上 rc.oy（手机避开上下控件）；摊平成平面图时逐帧过渡到平面居中
+    const cy = rc.h / 2 + (rc.oy || 0);
+    const ty = cy + (flatTy(rc.v.lat, sF) - cy) * t;
     proj.scale(s).translate([(rc.w - rc.inset) / 2, ty]).rotate([-rc.v.lng, -rc.v.lat * (1 - t), 0])
       .clipAngle(t <= 0 ? 90 : t >= 1 ? null : 90 + 89 * t);
   }

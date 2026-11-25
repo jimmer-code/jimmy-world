@@ -9,7 +9,7 @@ import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
 import { initChangelog } from "./changelog.js";
-import { createMobileTabs } from "./mobile-tabs.js";
+import { createMobileTabs, renderHeadline } from "./mobile-tabs.js";
 
 const $ = (id) => document.getElementById(id);
 const railEl = $("rail"), sheetEl = $("sheet"), sheetBody = $("sheetBody"), scrim = $("scrim");
@@ -279,7 +279,7 @@ function renderAll() {
   $("edNext").disabled = !pub.some((x) => editionSortKey(x.id) > key); const p = bjParts(ed.generated);
   // 顶栏右侧更新时间：桌面完整「15:00 更新」，手机上 .upd-short 只留「15:00」（样式里切换）
   $("edTime").innerHTML = p ? `<span class="upd-full"><span class="num">${p.hh}:${p.mm}</span> 更新</span><span class="upd-short num">${p.hh}:${p.mm}</span>` : "";
-  $("headline").textContent = ed.headline || ""; $("mapSkeleton").hidden = true; setPulse(renderPulse(ed, null)); fitStage();
+  renderHeadline($("headline"), ed.headline); $("mapSkeleton").hidden = true; setPulse(renderPulse(ed, null)); fitStage();
   map.mount(ed, state.countries); const geo = map.geo(); setPulse(renderPulse(ed, geo)); renderModes(); renderRegions(); setMode("news");
   renderView();
 
@@ -294,7 +294,7 @@ function renderAll() {
   $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
 }
 function fail(err) {
-  console.error(err); $("bootError").hidden = false; $("stage").hidden = true; $("headline").textContent = ""; setPulse("");
+  console.error(err); $("bootError").hidden = false; $("stage").hidden = true; renderHeadline($("headline"), ""); setPulse("");
 }
 async function boot() {
   $("bootError").hidden = true; $("stage").hidden = false; const h = parseHash();
