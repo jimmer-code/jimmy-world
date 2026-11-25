@@ -884,13 +884,13 @@ def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -
 
 # ---------------------------------------------------------------- 合并
 def merge_story(a: dict, b: dict) -> dict:
-    """两件重复的事件合成一件（保留重要性高的标题/简介）。"""
+    """两件重复的事件合成一件（保留重要性高的标题与简介作为语义整体，不把另一条的简介嫁接到保留标题下）。"""
     keep, drop = (a, b) if _importance_of(a) >= _importance_of(b) else (b, a)
     merged = dict(keep)
     merged["n"] = int(a.get("n", 0)) + int(b.get("n", 0))
     merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
-    if len(b.get("brief") or "") > len(merged.get("brief") or ""):
-        merged["brief"] = b["brief"]
+    if not norm_text(str(merged.get("brief") or "")) and norm_text(str(drop.get("brief") or "")):
+        merged["brief"] = drop["brief"]
     pool = _cap_source_list(list(a.get("sources", [])) + list(b.get("sources", [])), limit=10**6)
     merged["sources"] = pool[:8]
     merged["sources_unique"] = len({_media_key(s.get("name")) for s in pool})

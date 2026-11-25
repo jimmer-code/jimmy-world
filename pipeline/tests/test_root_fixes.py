@@ -375,8 +375,29 @@ def test_merge_story_keeps_deep_fields():
          "market_reaction": "布伦特原油盘中走高。", "watch_next": "俄方回应。", "why": "地中海航运。", "sources": []}
     merged = stories.merge_story(a, b)
     assert merged["title"] == "利比亚扣押俄船"
+    assert merged["brief"] == "b"
     assert merged["tier"] == "deep"
     assert (merged["market_reaction"], merged["watch_next"], merged["why"]) == ("布伦特原油盘中走高。", "俄方回应。", "地中海航运。")
+
+
+def test_merge_story_does_not_graft_other_brief_onto_kept_title():
+    """语义合并保留高分卡的 title 与 brief 作为整体，不把被合并卡的更长 brief 嫁接过来造成主体割裂。"""
+    a = {
+        "title": "南航订购50架波音737 Max",
+        "brief": "中国南方航空旗下厦门航空宣布向波音订购50架737 Max客机。",
+        "n": 1, "scores": {"importance": 56}, "sources": [],
+    }
+    b = {
+        "title": "厦航74亿美元订购50架波音",
+        "brief": "厦门航空周二在交易所公告，向波音订购50架737-8 Max单通道客机，价值74亿美元，为中国多年来首次大规模采购。",
+        "n": 1, "scores": {"importance": 54}, "sources": [],
+    }
+    merged = stories.merge_story(a, b)
+    assert merged["title"] == a["title"]
+    assert merged["brief"] == a["brief"]
+    # 仅在保留卡 brief 为空时，才借用另一条的 brief 兜底
+    a_empty = {**a, "brief": ""}
+    assert stories.merge_story(a_empty, b)["brief"] == b["brief"]
 
 
 def test_gate_syncs_deep_stories_stat():

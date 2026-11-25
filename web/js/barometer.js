@@ -161,7 +161,9 @@ export function ashareCard(ed, cover = null) {
   const breadth = breadthBlock(a.breadth);
   const nt = cover?.nt ? "" : ntBadge(a);
   const pad = indRows(a.leaders).some((x) => showLead(x, false)) || indRows(a.laggards).some((x) => showLead(x, true));
-  const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true, pad });
+  const lagRows = indRows(a.laggards);
+  const lagTitle = lagRows.length && lagRows.every((x) => (num(x.change_pct) ?? 0) > 0) ? "涨幅靠后" : "领跌行业";
+  const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, lagTitle, "ind-down", { dropUpLead: true, pad });
   const pol = (Array.isArray(a.policy_highlights) ? a.policy_highlights : []).filter((x) => x && x.title).slice(0, 4);
   if (!idx.length && !turn && !breadth && !ind && !pol.length && !nt) return "";
   const pill = ashPill(a, ed);

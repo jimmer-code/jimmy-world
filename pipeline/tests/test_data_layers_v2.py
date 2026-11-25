@@ -184,6 +184,64 @@ def test_ashare_eastmoney_laggards_get_real_loser_stocks(monkeypatch):
     assert leaders["半导体"]["lead_stock"] == "中芯国际"
 
 
+def test_ashare_eastmoney_splits_po1_po0_and_dedupes_tier_suffix(monkeypatch):
+    """东财全行业超过 100 个时，po=1 与 po=0 分开抓取，绝不拿涨幅榜末尾冒充领跌，且同名 Ⅱ/Ⅲ 级行业去重。"""
+    sina_idx = 'var hq_str_s_sh000001="上证指数,3513.64,-34.7,-0.98,100,34077100";\n'.encode("gbk")
+    east_up = json.dumps({"data": {"total": 430, "diff": [
+        {"f12": "BK1001", "f14": "水产养殖", "f3": 7.35, "f128": "好当家", "f136": 10.09},
+        {"f12": "BK1002", "f14": "专业连锁Ⅲ", "f3": 1.36, "f128": "天音控股", "f136": 0.0},
+        {"f12": "BK1003", "f14": "专业连锁Ⅱ", "f3": 1.36, "f128": "天音控股", "f136": 0.0},
+    ]}}).encode("utf-8")
+    east_dn = json.dumps({"data": {"total": 430, "diff": [
+        {"f12": "BK9000", "f14": "停牌板块", "f3": "-"},
+        {"f12": "BK2001", "f14": "半导体", "f3": -3.45, "f128": "某涨股", "f136": 4.2},
+        {"f12": "BK2002", "f14": "通信设备Ⅲ", "f3": -2.80},
+        {"f12": "BK2003", "f14": "通信设备Ⅱ", "f3": -2.75},
+    ]}}).encode("utf-8")
+
+    def fake_market(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return sina_idx
+        if "newSinaHy" in url:
+            raise OSError("sina sector down")
+        if "push2" in url and "fs=m:90" in url:
+            return east_dn if "po=0" in url else east_up
+        return b'{"data":{"diff":[]}}'
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.ashare(datetime(2026, 11, 25, 3, 21, tzinfo=timezone.utc))
+    assert [r["name"] for r in out["leaders"]] == ["水产养殖", "专业连锁Ⅲ"]
+    assert [r["name"] for r in out["laggards"]] == ["半导体", "通信设备Ⅲ"]
+    assert all(r["change_pct"] < 0 for r in out["laggards"])
+
+
+def test_ashare_eastmoney_truncated_up_not_reused_as_laggards(monkeypatch):
+    """东财 po=0 失败且 po=1 被截断（total > 返回条数）时，laggards 宁可为空，也不拿涨幅中游充数。"""
+    sina_idx = 'var hq_str_s_sh000001="上证指数,3513.64,-34.7,-0.98,100,34077100";\n'.encode("gbk")
+    east_up = json.dumps({"data": {"total": 430, "diff": [
+        {"f12": "BK1001", "f14": "水产养殖", "f3": 7.35},
+        {"f12": "BK1002", "f14": "普钢", "f3": 1.34},
+    ]}}).encode("utf-8")
+
+    def fake_market(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return sina_idx
+        if "newSinaHy" in url:
+            raise OSError("sina sector down")
+        if "push2" in url and "fs=m:90" in url:
+            if "po=0" in url:
+                raise OSError("po=0 down")
+            return east_up
+        return b'{"data":{"diff":[]}}'
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.ashare(datetime(2026, 11, 25, 3, 21, tzinfo=timezone.utc))
+    assert out["leaders"][0]["name"] == "水产养殖"
+    assert out["laggards"] == []
+
+
 def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
     ff = json.dumps([
         {"title": "Core PCE Price Index m/m", "country": "USD", "date": "2026-11-24T15:00:00-05:00", "impact": "High", "forecast": "0.3%", "previous": "0.3%"}

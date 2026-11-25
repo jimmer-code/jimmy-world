@@ -515,6 +515,35 @@ def _eastmoney_rows(raw: bytes | str) -> list[dict]:
     return list(diff.values()) if isinstance(diff, dict) else diff
 
 
+def _eastmoney_total(raw: bytes | str) -> int | None:
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    total = (json.loads(text).get("data") or {}).get("total")
+    return int(total) if isinstance(total, (int, float)) else None
+
+
+_SECTOR_TIER_RE = re.compile(r"(?:[ⅠⅡⅢⅣⅤ]+|(?<=[\u4e00-\u9fff])(?:III|II|IV|I))$")
+
+
+def _dedupe_sectors(rows: list[dict], limit: int = 5) -> list[dict]:
+    """按基础行业名去重（避免东财同行业 Ⅱ/Ⅲ 级并列占坑），只保留带有效涨跌幅的条目。"""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.get("change_pct") is None:
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        key = _SECTOR_TIER_RE.sub("", name) or name
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(dict(row))
+        if len(out) >= limit:
+            break
+    return out
+
+
 # 全球股指统一规格：markets.indices 与 markets.world 共用同一次抓取与解析结果，
 # 同一指数在两处 price / change_pct 完全一致（不再出现 DAX 两个数）。
 # (ident, 中文名, region, iso3, 地图短名, 东财 secid 候选, 新浪 symbol, 当地时区, 新浪版式, 主指数, world 主指数)
@@ -1268,27 +1297,53 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
     delta = round(turnover - prev_turnover, 2) if turnover is not None and prev_turnover is not None else None
 
     leaders, laggards, breadth = [], [], None
-    # 行业板块：首选新浪单次全行业接口，失败再退回东方财富
-    sectors: list[dict] = []
+    # 行业板块：首选新浪单次全行业接口，失败再退回东方财富（升/降序分抓，避免 pz 截断把涨幅中游当领跌）
+    leaders_pool: list[dict] = []
+    laggards_pool: list[dict] = []
     sector_source = ""
     try:
         sina_hy_url = "https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php"
-        sectors = _sina_sector_rows(_market_get(sina_hy_url, {"Referer": "https://finance.sina.com.cn/"}))
-        sector_source = "sina" if sectors else ""
+        sina_rows = _sina_sector_rows(_market_get(sina_hy_url, {"Referer": "https://finance.sina.com.cn/"}))
+        if sina_rows:
+            leaders_pool = sina_rows
+            laggards_pool = sina_rows
+            sector_source = "sina"
     except Exception as exc:
         _log(f"  ashare: 新浪行业板块失败 {type(exc).__name__}")
-    if not sectors:
+    if not sector_source:
+        east_hdr = {"Referer": "https://quote.eastmoney.com/"}
+        east_base = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&np=1&fltt=2&invt=2"
+                     "&fid=f3&fs=m:90+t:2&fields=f3,f12,f14,f128,f136&ut=b2884a393a59ad64002292a3e90d46a5")
+        up_total: int | None = None
         try:
-            sector_url = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&fltt=2"
-                          "&invt=2&fid=f3&fs=m:90+t:2&fields=f3,f12,f14,f128,f136&ut=b2884a393a59ad64002292a3e90d46a5")
-            sectors = _eastmoney_sector_rows(_market_get(sector_url, {"Referer": "https://quote.eastmoney.com/"}))
-            sector_source = "east" if sectors else ""
+            raw_up = _market_get(f"{east_base}&pz=30&po=1", east_hdr)
+            leaders_pool = _eastmoney_sector_rows(raw_up)
+            up_total = _eastmoney_total(raw_up)
         except Exception as exc:
-            _log(f"  ashare: 东财行业板块失败 {type(exc).__name__}")
-    if sectors:
-        sectors.sort(key=lambda row: row.get("change_pct") if row.get("change_pct") is not None else -999, reverse=True)
-        leaders = [{k: v for k, v in row.items() if k != "code"} for row in sectors[:5]]
-        laggards = sorted(sectors, key=lambda row: row.get("change_pct") if row.get("change_pct") is not None else 999)[:5]
+            _log(f"  ashare: 东财领涨行业失败 {type(exc).__name__}")
+        try:
+            # po=0 升序可能把停牌/空涨跌板块排在最前，多抓 50 条滤掉 None 再取前 5
+            raw_dn = _market_get(f"{east_base}&pz=50&po=0", east_hdr)
+            laggards_pool = _eastmoney_sector_rows(raw_dn)
+        except Exception as exc:
+            _log(f"  ashare: 东财领跌行业失败 {type(exc).__name__}")
+            if leaders_pool and (up_total is None or up_total <= len(leaders_pool)):
+                laggards_pool = leaders_pool
+        if leaders_pool or laggards_pool:
+            sector_source = "east"
+    if leaders_pool:
+        up_sorted = sorted(
+            (r for r in leaders_pool if r.get("change_pct") is not None),
+            key=lambda row: row["change_pct"],
+            reverse=True,
+        )
+        leaders = [{k: v for k, v in row.items() if k != "code"} for row in _dedupe_sectors(up_sorted, 5)]
+    if laggards_pool:
+        dn_sorted = sorted(
+            (r for r in laggards_pool if r.get("change_pct") is not None),
+            key=lambda row: row["change_pct"],
+        )
+        laggards = _dedupe_sectors(dn_sorted, 5)
         # 领跌行业不得标上涨股：板块接口只给领涨股，不是真实领跌股，先一律置空
         for row in laggards:
             row["lead_stock"], row["lead_pct"] = None, None
