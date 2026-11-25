@@ -1,5 +1,5 @@
 // 双快轨轮询：美股日程 calendar-live 与实时大盘 market-live，只叠加到最新版次并局部重渲染。
-import { getJSON } from "./util.js";
+import { fetchLiveJSON, writeSnapshot } from "./data-cache.js";
 import { LIVE_URL, TICK_MS, REFRESH_MS, mergeCalendar, pollPlan } from "./livecal.js";
 import { MARKET_LIVE_URL, marketPlan, marketLiveCard, cnCover } from "./marketlive.js";
 import { calendarCard, marketTab, ashareCard } from "./barometer.js";
@@ -35,13 +35,16 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
       onCalendarUpdated?.();
     }
   }
-  async function fetchLive() {
+  async function fetchLive({ revalidate = true } = {}) {
     if (live.busy || !isLatest()) return;
     live.busy = true;
     const edId = state.ed.id;
     try {
-      const doc = await getJSON(LIVE_URL);
-      if (state.ed?.id === edId && isLatest()) live.doc = doc;
+      const doc = await fetchLiveJSON(LIVE_URL, { revalidate, priority: "low" });
+      if (state.ed?.id === edId && isLatest()) {
+        live.doc = doc;
+        writeSnapshot("calendar-live", doc);
+      }
     } catch { /* 快轨缺失或失败：静默退回版次数据 */ }
     live.lastFetch = Date.now();
     live.busy = false;
@@ -54,12 +57,22 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
     if (plan.fetch || Date.now() - live.lastFetch >= REFRESH_MS) fetchLive();
     else if (plan.tick) renderCalendar();
   }
-  function syncLive() {
+  function syncLive({ prefetched = null } = {}) {
     clearInterval(live.timer);
     live.timer = 0;
     if (!isLatest()) { live.doc = null; return; }
     if (!state.ed?.data?.calendar) return;
     live.timer = setInterval(liveTick, TICK_MS);
+    if (prefetched) {
+      prefetched.then((doc) => {
+        if (!doc || !isLatest()) return;
+        live.doc = doc;
+        live.lastFetch = Date.now();
+        writeSnapshot("calendar-live", doc);
+        renderCalendar();
+      }).catch(() => {});
+      return;
+    }
     if (!document.hidden) fetchLive();
   }
 
@@ -77,12 +90,23 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
     getEl("sec-briefing").hidden = !getEl("briefing").children.length;
     onMarketUpdated?.();
   }
-  async function mktFetch() {
+  async function mktFetch({ prefetched = null } = {}) {
     clearTimeout(mkt.timer);
     if (!isLatest()) { mkt.doc = null; renderMarketLive(); return; }
+    if (prefetched) {
+      try {
+        const doc = await prefetched;
+        if (doc && isLatest()) { mkt.doc = doc; writeSnapshot("market-live", doc); renderMarketLive(); }
+      } catch { /* 实时缺失：静默不出卡 */ }
+      mkt.timer = setTimeout(mktFetch, marketPlan(mkt.doc, Date.now()).wait);
+      return;
+    }
     if (!document.hidden && !mkt.busy) {
       mkt.busy = true;
-      try { mkt.doc = await getJSON(MARKET_LIVE_URL); } catch { /* 实时缺失：静默不出卡 */ }
+      try {
+        const doc = await fetchLiveJSON(MARKET_LIVE_URL, { revalidate: true, priority: "low" });
+        if (isLatest()) { mkt.doc = doc; writeSnapshot("market-live", doc); }
+      } catch { /* 实时缺失：静默不出卡 */ }
       mkt.busy = false;
       renderMarketLive();
     }

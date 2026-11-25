@@ -12,6 +12,66 @@ export function createThemes(rc) {
   const stocks = createStocksTheme(rc);
   const byMode = { news, ships: shipping, stocks };
   const active = () => byMode[rc.st.mode] || news;
+  let starCache = null;
+  let gradCache = null;
+
+  function drawStars() {
+    const { ctx, pal, w, h, dpr } = rc;
+    const key = `${w}|${h}|${dpr}|${pal.star}`;
+    if (!starCache || starCache.key !== key) {
+      const cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(w * dpr));
+      cv.height = Math.max(1, Math.round(h * dpr));
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = pal.star;
+      for (const s of rc.stars) {
+        g.globalAlpha = s.a;
+        g.beginPath();
+        g.arc(s.x * w, s.y * h, s.r, 0, TAU);
+        g.fill();
+      }
+      starCache = { key, cv };
+    }
+    ctx.drawImage(starCache.cv, 0, 0, w, h);
+  }
+
+  function sceneGrads(cx, cy, R, isFlat) {
+    const { ctx, pal } = rc;
+    const key = `${cx.toFixed(1)}|${cy.toFixed(1)}|${R.toFixed(1)}|${isFlat ? 1 : 0}|${pal.oceanHi}|${pal.atmo}|${pal.shade}|${pal.shadow}`;
+    if (gradCache && gradCache.key === key) return gradCache;
+    let shadow = null;
+    if (pal.shadow) {
+      shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.8);
+      shadow.addColorStop(0, pal.shadow);
+      shadow.addColorStop(1, "rgba(0,0,0,0)");
+    }
+    const atmo = ctx.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.17);
+    atmo.addColorStop(0, pal.atmo);
+    atmo.addColorStop(0.32, pal.atmoMid);
+    atmo.addColorStop(1, pal.atmo0);
+    let ocean;
+    if (!isFlat) {
+      ocean = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.04, cx, cy, R * 1.02);
+      ocean.addColorStop(0, pal.oceanHi);
+      ocean.addColorStop(0.58, pal.oceanMid);
+      ocean.addColorStop(1, pal.oceanLo);
+    } else {
+      const ext = NE_Y * R;
+      ocean = ctx.createLinearGradient(0, cy - ext, 0, cy + ext);
+      ocean.addColorStop(0, pal.oceanMid);
+      ocean.addColorStop(0.5, pal.oceanHi);
+      ocean.addColorStop(1, pal.oceanMid);
+    }
+    const shade = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R);
+    shade.addColorStop(0, "rgba(0,0,0,0)");
+    shade.addColorStop(1, pal.shade);
+    const spec = ctx.createRadialGradient(cx - R * 0.42, cy - R * 0.5, 0, cx - R * 0.42, cy - R * 0.5, R * 0.95);
+    spec.addColorStop(0, pal.spec);
+    spec.addColorStop(1, pal.spec0);
+    gradCache = { key, shadow, atmo, ocean, shade, spec };
+    return gradCache;
+  }
 
   function groups() {
     if (rc.groupsCache) return rc.groupsCache;
@@ -139,39 +199,24 @@ export function createThemes(rc) {
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
-    // 星空（深色主题）
-    if (pal.stars) {
-      ctx.fillStyle = pal.star;
-      for (const s of rc.stars) {
-        ctx.globalAlpha = s.a;
-        ctx.beginPath();
-        ctx.arc(s.x * rc.w, s.y * rc.h, s.r, 0, TAU);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
+    // 星空（深色主题：离屏画布缓存，每帧仅一次 drawImage）
+    if (pal.stars) drawStars();
+    const grads = sceneGrads(cx, cy, R, t >= 0.5);
     // 球底投影 + 大气光晕（只在地球视角）
     if (gl > 0.01) {
       ctx.globalAlpha = gl;
-      if (pal.shadow) {
+      if (grads.shadow) {
         ctx.save();
         const rx = R * 0.8;
         ctx.translate(cx, cy + R * 0.97);
         ctx.scale(1, 0.13);
-        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-        gr.addColorStop(0, pal.shadow);
-        gr.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = gr;
+        ctx.fillStyle = grads.shadow;
         ctx.beginPath();
         ctx.arc(0, 0, rx, 0, TAU);
         ctx.fill();
         ctx.restore();
       }
-      const ga = ctx.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.17);
-      ga.addColorStop(0, pal.atmo);
-      ga.addColorStop(0.32, pal.atmoMid);
-      ga.addColorStop(1, pal.atmo0);
-      ctx.fillStyle = ga;
+      ctx.fillStyle = grads.atmo;
       ctx.beginPath();
       ctx.arc(cx, cy, R * 1.17, 0, TAU);
       ctx.fill();
@@ -180,20 +225,7 @@ export function createThemes(rc) {
     // 海洋
     ctx.beginPath();
     path(rc.SPHERE);
-    if (t < 0.5) {
-      const go = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.04, cx, cy, R * 1.02);
-      go.addColorStop(0, pal.oceanHi);
-      go.addColorStop(0.58, pal.oceanMid);
-      go.addColorStop(1, pal.oceanLo);
-      ctx.fillStyle = go;
-    } else {
-      const ext = NE_Y * R;
-      const go = ctx.createLinearGradient(0, cy - ext, 0, cy + ext);
-      go.addColorStop(0, pal.oceanMid);
-      go.addColorStop(0.5, pal.oceanHi);
-      go.addColorStop(1, pal.oceanMid);
-      ctx.fillStyle = go;
-    }
+    ctx.fillStyle = grads.ocean;
     ctx.fill();
     // 经纬网（只露在海面上）
     ctx.beginPath();
@@ -237,17 +269,9 @@ export function createThemes(rc) {
       path(rc.SPHERE);
       ctx.clip();
       ctx.globalAlpha = gl * gl;
-      let gr = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R);
-      gr.addColorStop(0, "rgba(0,0,0,0)");
-      gr.addColorStop(1, pal.shade);
-      ctx.fillStyle = gr;
+      ctx.fillStyle = grads.shade;
       ctx.fillRect(Math.max(0, cx - R), Math.max(0, cy - R), Math.min(rc.w, 2 * R), Math.min(rc.h, 2 * R));
-      const sx = cx - R * 0.42;
-      const sy = cy - R * 0.5;
-      gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.95);
-      gr.addColorStop(0, pal.spec);
-      gr.addColorStop(1, pal.spec0);
-      ctx.fillStyle = gr;
+      ctx.fillStyle = grads.spec;
       ctx.fillRect(0, 0, rc.w, rc.h);
       ctx.restore();
       ctx.globalAlpha = gl;

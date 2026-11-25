@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从 Mac 发布：网页代码 → 腾讯云首尔 /var/www/world（不动 data/）；流水线代码 → InstaBox /data/home/world/app。
+# 从 Mac 发布：网页构建产物 → 腾讯云首尔 /var/www/world（不动 data/）；流水线代码 → InstaBox /data/home/world/app。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 WEB_HOST="ubuntu@43.131.233.151"
@@ -7,9 +7,24 @@ BOX=instabox-agent-browser-x1dg
 
 what=${1:-all}
 if [[ $what == web || $what == all ]]; then
-  rsync -az --delete --exclude data/ --exclude reference/ web/ "$WEB_HOST:/var/www/world/"
-  rsync -az web/data/countries.json "$WEB_HOST:/var/www/world/data/countries.json"
-  echo "web 已发布"
+  DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-dist.XXXXXX")
+  trap 'rm -rf "$DIST"' EXIT
+  python3 deploy/build_web.py --src web --out "$DIST"
+  rsync -az --delete --exclude data/ "$DIST/" "$WEB_HOST:/var/www/world/"
+  # 保留兼容路径 data/countries.json 及其预压缩副本
+  DATA_TMP="$DIST/_data_compat"
+  mkdir -p "$DATA_TMP"
+  cp web/data/countries.json "$DATA_TMP/countries.json"
+  gzip -9 -k "$DATA_TMP/countries.json"
+  command -v brotli >/dev/null 2>&1 && brotli -q 11 -k "$DATA_TMP/countries.json" || true
+  command -v zstd >/dev/null 2>&1 && zstd -19 -q -k "$DATA_TMP/countries.json" || true
+  rsync -az "$DATA_TMP/" "$WEB_HOST:/var/www/world/data/"
+  echo "web 已发布（含内容指纹与预压缩）"
+fi
+if [[ $what == caddy ]]; then
+  rsync -az deploy/world.caddy "$WEB_HOST:/tmp/world.caddy"
+  ssh "$WEB_HOST" 'sudo install -m 644 /tmp/world.caddy /etc/caddy/world.caddy && rm -f /tmp/world.caddy && sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy'
+  echo "caddy 已更新并重载"
 fi
 if [[ $what == pipeline || $what == all ]]; then
   ssh "$BOX" 'mkdir -p /data/home/world/app/web/data /data/home/world/log'

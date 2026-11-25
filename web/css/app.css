@@ -5,9 +5,9 @@
    - 字体：系统 SF / 苹方；数字一律 JetBrains Mono 等宽表格数字（.num / .chg）。
    - 线条 0.5px；圆角同心（外 = 内 + 内边距）；材质：毛玻璃只给浮在地球上的控件、顶栏、浮卡与弹层。 */
 
-@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2"); font-weight: 500 600; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0020-007E, U+00B0, U+00B7, U+2013-2014, U+25B2, U+25BC; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2"); font-weight: 500 600; font-display: swap; unicode-range: U+0020-007E, U+00B0, U+00B7, U+2013-2014, U+25B2, U+25BC; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0020-007E, U+00B0, U+00B7, U+2013-2014, U+25B2, U+25BC; }
 
 :root {
   color-scheme: light;
@@ -721,13 +721,18 @@ input { caret-color: var(--accent); }
 
 /* ---------- 下方各区：Bento ---------- */
 .sec { margin-top: 56px; }
+@media (min-width: 960px) {
+  /* 桌面首屏由 100svh 舞台占满，下方 Bento 区块严格在首屏之外，延迟布局与绘制 */
+  .sec { content-visibility: auto; contain-intrinsic-block-size: auto 560px; }
+}
+#catalog .cgrid > li { content-visibility: auto; contain-intrinsic-size: auto 150px; }
 .stage + .sec { margin-top: 28px; }
 .sec-h { display: flex; align-items: baseline; gap: 12px; margin: 0 4px 14px; }
 .sec-h h2 { font-size: var(--fs-3xl); font-weight: 700; letter-spacing: -0.028em; line-height: 1.2; }
 .sec-n { color: var(--ink-2); font-size: var(--fs-sm); }
 .bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .tile {
-  grid-column: span 6; min-width: 0; container-type: inline-size; padding: 20px 22px 22px;
+  grid-column: span 6; min-width: 0; container-type: inline-size; contain: layout style; padding: 20px 22px 22px;
   background: var(--surface); border-radius: var(--r-xl); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1);
   scroll-margin-top: 72px;
 }

@@ -1,8 +1,9 @@
 // 往期版次：早晚两期列表、归档弹层、相邻版次翻页与按需载入。
 import {
-  getJSON, editionLabel, editionSortKey, publicEditions, publicRole, publicLabel,
+  editionLabel, editionSortKey, publicEditions, publicRole, publicLabel,
   dateMD, esc, editionKind, fmtClock, writeHash,
 } from "./util.js";
+import { fetchImmutableJSON, fetchLiveJSON } from "./data-cache.js";
 
 /* ---------- 版次翻页与往期 ---------- */
 const WEEK = "日一二三四五六";
@@ -79,16 +80,16 @@ export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
     } catch (err) { onFail(err); }
   }
   /* ---------- 载入 ---------- */
-  async function loadEdition(id, latest) {
-    if (!id || (latest && id === latest)) return getJSON("data/latest.json");
-    try { return await getJSON(`data/editions/${encodeURIComponent(id)}.json`); }
-    catch (err) { if (latest) return getJSON("data/latest.json"); throw err; }
+  async function loadEdition(id, latest, { revalidate = true } = {}) {
+    if (!id || (latest && id === latest)) return fetchLiveJSON("data/latest.json", { revalidate, priority: "high" });
+    try { return await fetchImmutableJSON(`data/editions/${encodeURIComponent(id)}.json`, { priority: "high" }); }
+    catch (err) { if (latest) return fetchLiveJSON("data/latest.json", { revalidate, priority: "high" }); throw err; }
   }
-  function applyEdition(ed, { keepE = false } = {}) {
+  function applyEdition(ed, { keepE = false, prefetched = null } = {}) {
     state.ed = ed;
     state.keepE = keepE;
     onResetUi?.(keepE);
-    onRender?.();
+    onRender?.(prefetched);
   }
 
   document.addEventListener("click", (e) => {
