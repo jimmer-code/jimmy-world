@@ -1,0 +1,116 @@
+"""前端地图纯布局引擎：Node 语法守卫、零 DOM 依赖、几何相交与 Beam-search 布局回归。"""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+WEB_JS = ROOT / "web" / "js"
+LAYOUT = WEB_JS / "map" / "layout.js"
+NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
+
+
+def run_node(script: str, *args: str) -> str:
+    res = subprocess.run([NODE, "--input-type=module", "-e", script, *args], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    return res.stdout
+
+
+def test_node_check_every_web_js_file():
+    files = sorted(WEB_JS.rglob("*.js"))
+    assert files
+    for path in files:
+        res = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True, timeout=30)
+        assert res.returncode == 0, f"{path.relative_to(ROOT)}\n{res.stderr}"
+
+
+def test_layout_module_is_pure_and_importable():
+    src = LAYOUT.read_text(encoding="utf-8")
+    assert not re.search(r"\b(?:document|window|d3)\b", src)
+    out = json.loads(run_node(
+        "const m=await import(process.argv[1]);console.log(JSON.stringify(Object.keys(m).sort()));",
+        LAYOUT.as_uri(),
+    ))
+    for name in ["CTIERS", "clipTitle", "overlapR", "segSeg", "ptInR", "segRect", "overlap", "overlapArea", "cardSize", "genSlots", "slotRect", "nearSlots", "assignCards", "layoutCards", "placeLabels"]:
+        assert name in out
+
+
+JS_GEOMETRY = r"""
+const m = await import(process.argv[1]);
+const fontOf = (fs, wt) => `${wt} ${fs}px mock`;
+const measure = (text, font) => {
+  const fs = Number(/ (\d+(?:\.\d+)?)px /.exec(` ${font} `)?.[1] || 12);
+  return [...String(text)].length * fs * 0.56;
+};
+const V = { x0: 8, y0: 8, x1: 1272, y1: 712 };
+const anchors = [
+  [610, 350], [626, 348], [612, 366], [628, 365], [620, 356],
+].map(([x, y], i) => ({
+  s: { id: i + 1, title: `第${i + 1}件全球大事 发生地很密集 需要避让`, cat: "politics", place: "测试地" },
+  p: { x, y, a: 1 },
+}));
+const obstacles = [
+  { x: 700, y: 300, w: 120, h: 96 },
+  { x: 900, y: 120, w: 110, h: 64 },
+];
+const cards = m.layoutCards(anchors, V, obstacles, { measure, fontOf });
+const cardOverlap = [];
+for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
+  if (m.overlapR(cards[i].b, cards[j].b)) cardOverlap.push([i, j]);
+}
+const leaderCross = [];
+for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
+  if (m.segSeg(cards[i].seg.a, cards[i].seg.b, cards[j].seg.a, cards[j].seg.b)) leaderCross.push([i, j]);
+}
+const obstacleOverlap = cards.flatMap((c, i) => obstacles.filter((r) => m.overlapR(c.b, r)).map(() => i));
+const leaderObstacle = cards.flatMap((c, i) => obstacles.filter((r) => m.segRect(c.seg.a, c.seg.b, r)).map(() => i));
+const labels = m.placeLabels([
+  { key: "forced", x: 600, y: 330, r: 5, a: 1, fs: 12, wt: 600, forced: true, prio: 0, parts: [{ t: "强制标签" }] },
+  { key: "high", x: 625, y: 335, r: 5, a: 1, fs: 12, wt: 500, prio: 90, parts: [{ t: "高优先级" }] },
+  { key: "low", x: 640, y: 340, r: 5, a: 1, fs: 12, wt: 500, prio: 10, parts: [{ t: "低优先级" }] },
+], obstacles, { bounds: V, blocks: [], measure, fontOf });
+console.log(JSON.stringify({
+  clipPhrase: m.clipTitle("COP31未达成协议 欧盟拒绝签字", 13),
+  clipEllipsis: m.clipTitle("abcdefghijklmnopqrstuvwxyz", 10),
+  cross: m.segSeg({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10, y: 0 }),
+  parallel: m.segSeg({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 2 }, { x: 10, y: 2 }),
+  rectHit: m.segRect({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 4.2, y: 3.8, w: 2, h: 2 }),
+  rectMiss: m.segRect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 4, y: 4, w: 2, h: 2 }),
+  nCards: cards.length, cardOverlap, leaderCross, obstacleOverlap, leaderObstacle,
+  labelKeys: labels.map((x) => x.key),
+  labelObstacleOverlap: labels.filter((x) => !x.forced).flatMap((x) => obstacles.filter((r) => m.overlap(x, r)).map(() => x.key)),
+}));
+"""
+
+
+def test_layout_geometry_and_beam_search_invariants():
+    out = json.loads(run_node(JS_GEOMETRY, LAYOUT.as_uri()))
+    assert out["clipPhrase"] == "COP31未达成协议"
+    assert out["clipEllipsis"] == "abcdefghi…"
+    assert out["cross"] is True and out["parallel"] is False
+    assert out["rectHit"] is True and out["rectMiss"] is False
+    assert out["nCards"] == 5
+    assert out["cardOverlap"] == []
+    assert out["leaderCross"] == []
+    assert out["obstacleOverlap"] == []
+    assert out["leaderObstacle"] == []
+    assert out["labelKeys"][0] == "forced"
+    assert "high" in out["labelKeys"]
+    assert out["labelObstacleOverlap"] == []
+
+
+def test_refactored_frontend_file_size_guards():
+    files = [
+        WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js", WEB_JS / "archive.js",
+        *sorted((WEB_JS / "map").rglob("*.js")),
+    ]
+    for path in dict.fromkeys(files):
+        limit = 250 if path.name == "map.js" and path.parent == WEB_JS else 300 if path.name == "main.js" else 450
+        lines = len(path.read_text(encoding="utf-8").splitlines())
+        assert lines <= limit, f"{path.relative_to(ROOT)}: {lines} 行，上限 {limit}"
