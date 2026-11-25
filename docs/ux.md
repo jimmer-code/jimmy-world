@@ -207,12 +207,15 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 
 | 文件 | 职责 |
 |---|---|
-| `main.js` | 入口：加载数据、状态、右栏与抽屉、全局点击委托、版次翻页与往期弹层、舞台高度 `fitStage()`、URL |
+| `main.js` | 入口：加载数据、状态、右栏与抽屉、全局点击委托、版次翻页与往期弹层、快轨与实时大盘轮询、舞台高度 `fitStage()`、URL |
 | `map.js` | 地球引擎：投影与 3D / 平面变形、拖动惯性、缩放、自转、飞行、国家件数标签与大事标题卡、标签碰撞、连线、专题图层、悬停小卡、国家拾取 |
+| `lanes.js` | 9 条全球主要航运干道航点与关联咽喉定义 |
 | `detail.js` | 四段式详情、列表、五件大事卡片、`.meta` |
 | `panels.js` | 右栏页签、主线页签与主线进展卡、全部要闻筛选 |
-| `barometer.js` | 脉搏条、右栏「市场」页、收盘与今晚双栏大卡、全球数据各卡 |
+| `barometer.js` | 脉搏条、右栏「市场」页、收盘与今晚双栏大卡（含与实时大盘去重）、全球数据各卡 |
+| `livecal.js` | 日程快轨 `calendar-live.json` 拉取、与版次日程按 `id` 合并及轮询调度 |
+| `marketlive.js` | 大盘走势 / 实时大盘 `market-live.json` 拉取、分时走势、收盘确定性概要与国家队柱图渲染 |
 | `theme.js` | 主题切换与记忆 |
-| `util.js` | 字典、类别、SVG 图标、格式化、旧版次兼容推算、URL 状态 |
+| `util.js` | 字典、类别、SVG 图标、格式化、早晚两期筛选 `publicEditions`、旧版次兼容推算、URL 状态 |
 
 注意：`#stage` 用 `data-proj`（`globe` / `flat`），`#rail` 用 `data-pane`（`tabs` / `detail` / `list`）记录状态。`data-view` 只留给视角切换按钮，全局点击委托只认 `button[data-view]`。
