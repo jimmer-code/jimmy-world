@@ -10,7 +10,7 @@ import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from email.utils import parsedate_to_datetime
 
 from . import config
@@ -43,7 +43,7 @@ def clean(text: str | None) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def parse_date(value: str | int | float | None) -> datetime | None:
+def parse_date(value: str | int | float | None, default_tz: tzinfo | None = None) -> datetime | None:
     if value is None or value == "":
         return None
     if isinstance(value, (int, float)):
@@ -62,7 +62,7 @@ def parse_date(value: str | int | float | None) -> datetime | None:
             date = datetime.fromisoformat(text.replace("Z", "+00:00"))
         except ValueError:
             return None
-    return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
+    return date if date.tzinfo else date.replace(tzinfo=default_tz or timezone.utc)
 
 
 def annotate(item: dict, now: datetime | None = None) -> dict:
@@ -95,38 +95,67 @@ def load_feeds(path: str | None = None) -> list[dict]:
                 "topic": feed.get("topic") or "",
                 "region": feed.get("region") or "global",
                 "zh": bool(feed.get("zh")),
+                "tz": feed.get("tz"),
             }
         )
     return out
+
+
+def feed_tz(feed: dict) -> tzinfo | None:
+    raw = str(feed.get("tz") or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat("2000-01-01T00:00:00" + raw.replace("Z", "+00:00")).tzinfo
+    except ValueError:
+        return None
+
+
+def json_payload(raw: bytes):
+    try:
+        text = raw.decode("utf-8-sig").strip()
+    except UnicodeDecodeError:
+        return None
+    if not text.startswith(("{", "[")):
+        match = re.match(r"^[\w$.]+\s*\(\s*(.*)\s*\)\s*;?\s*$", text, re.S)
+        if not match:
+            return None
+        text = match.group(1).strip()
+    if not text.startswith(("{", "[")):
+        return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return None
 
 
 def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
     # A few free domestic finance endpoints return a JSON array/object rather
     # than RSS.  Keep this small adapter generic so feeds can opt in without
     # changing the fetcher.
-    if raw.lstrip().startswith((b"{", b"[")):
-        try:
-            doc = json.loads(raw.decode("utf-8-sig"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return []
+    default_tz = feed_tz(feed)
+    doc = json_payload(raw)
+    if doc is None and raw.lstrip().startswith((b"{", b"[")):
+        return []
+    if doc is not None:
         rows = doc if isinstance(doc, list) else doc.get("data") or doc.get("items") or []
         if isinstance(rows, dict):
-            rows = rows.get("items") or rows.get("diff") or list(rows.values())
+            rows = rows.get("items") or rows.get("list") or rows.get("diff") or list(rows.values())
         if isinstance(rows, dict):
             rows = list(rows.values())
         result = []
         for row in rows if isinstance(rows, list) else []:
             if not isinstance(row, dict):
                 continue
-            raw_content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("content"))
+            raw_content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("brief") or row.get("content"))
             title = clean(row.get("title") or row.get("name") or row.get("f14"))
             if not title and raw_content:
                 # 快讯常无独立标题，取首句或前 60 字作标题
                 first_sent = re.split(r"[。！？\n]", raw_content, maxsplit=1)[0].strip()
                 title = (first_sent or raw_content)[:80]
             url = str(row.get("url") or row.get("uri") or row.get("link") or "").strip()
-            raw_ts = row.get("display_time") or row.get("pubDate") or row.get("published") or row.get("time")
-            date = parse_date(raw_ts)
+            raw_ts = row.get("display_time") or row.get("pubDate") or row.get("published") or row.get("focus_date") or row.get("time")
+            date = parse_date(raw_ts, default_tz)
             summary = raw_content[:400] if raw_content != title else ""
             if not title or (date and date < cutoff) or is_noise(title, summary):
                 continue
@@ -158,7 +187,7 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
         date = None
         for key in ("pubDate", "published", "updated", "date"):
             if key in fields:
-                date = parse_date(fields[key].text)
+                date = parse_date(fields[key].text, default_tz)
                 if date:
                     break
         if date and date < cutoff:

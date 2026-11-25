@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import json
+from datetime import datetime, timedelta, timezone
 
 from jworld import news
 
@@ -99,3 +100,44 @@ def test_parse_world_feed_summary_fallback_and_array_input():
     }], now=datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
     assert items[0]["summary"] == "一句话摘要"
     assert items[0]["source"] == "guardian（中文）"
+
+
+def test_parse_feed_jsonp_data_list_and_feed_timezone():
+    """央视 JSONP：剥 callback 壳，读 data.list/brief/focus_date，无时区时间按 feed tz 解析。"""
+    payload = json.dumps({"data": {"total": 2, "list": [
+        {"title": "国际快讯", "brief": "摘要", "url": "https://example.com/a", "focus_date": "2026-11-25 23:23:02"},
+        {"title": "旧闻", "brief": "摘要", "url": "https://example.com/old", "focus_date": "2026-11-25 22:59:59"},
+    ]}}, ensure_ascii=False).encode()
+    raw = b"news(" + payload + b")"
+    feed = {"name": "央视新闻", "url": "https://example.com/feed.jsonp", "topic": "politics", "region": "asia", "zh": True, "tz": "+08:00"}
+    items = news.parse_feed(raw, feed, cutoff=datetime(2026, 11, 25, 15, 0, tzinfo=timezone.utc))
+    assert len(items) == 1
+    assert items[0]["title"] == "国际快讯"
+    assert items[0]["summary"] == "摘要"
+    assert items[0]["time"] == "2026-11-25T23:23:02+08:00"
+
+
+def test_feed_timezone_does_not_override_explicit_offsets():
+    tz = news.feed_tz({"tz": "+08:00"})
+    assert tz is not None and tz.utcoffset(None) == timedelta(hours=8)
+    assert news.parse_date("2026-11-25 23:23:02").isoformat() == "2026-11-25T23:23:02+00:00"
+    assert news.parse_date("2026-11-25 23:23:02", tz).isoformat() == "2026-11-25T23:23:02+08:00"
+    assert news.parse_date("2026-11-25T23:23:02+02:00", tz).isoformat() == "2026-11-25T23:23:02+02:00"
+
+
+def test_load_feeds_dedupes_by_url_not_name(tmp_path):
+    path = tmp_path / "feeds.json"
+    path.write_text(json.dumps({"feeds": [
+        {"name": "央视新闻", "url": "https://example.com/china.jsonp", "topic": "politics", "region": "asia", "zh": True, "tz": "+08:00"},
+        {"name": "央视新闻", "url": "https://example.com/world.jsonp", "topic": "politics", "region": "asia", "zh": True, "tz": "+08:00"},
+        {"name": "央视新闻", "url": "https://example.com/china.jsonp", "topic": "politics", "region": "asia", "zh": True, "tz": "+08:00"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    feeds = news.load_feeds(path)
+    assert len(feeds) == 2
+    assert [feed["name"] for feed in feeds] == ["央视新闻", "央视新闻"]
+    assert feeds[0]["tz"] == "+08:00"
+
+
+def test_parse_feed_invalid_json_still_returns_empty():
+    feed = {"name": "Test", "url": "https://example.com/json", "topic": "politics", "region": "asia"}
+    assert news.parse_feed(b"{not-json", feed, datetime(2026, 11, 25, tzinfo=timezone.utc)) == []

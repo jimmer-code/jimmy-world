@@ -128,14 +128,8 @@
       "region": "asia"
     },
     {
-      "name": "The Hindu",
-      "url": "https://www.thehindu.com/feeder/default.rss",
-      "topic": "politics",
-      "region": "asia"
-    },
-    {
       "name": "Yonhap",
-      "url": "https://www.yonhapnewstv.co.kr/browse/feed/",
+      "url": "https://en.yna.co.kr/RSS/news.xml",
       "topic": "politics",
       "region": "asia"
     },
@@ -148,6 +142,176 @@
     {
       "name": "The Diplomat",
       "url": "https://thediplomat.com/feed/",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "中国新闻网",
+      "url": "https://www.chinanews.com.cn/rss/importnews.xml",
+      "topic": "politics",
+      "region": "asia",
+      "zh": true
+    },
+    {
+      "name": "中国新闻网",
+      "url": "https://www.chinanews.com.cn/rss/china.xml",
+      "topic": "politics",
+      "region": "asia",
+      "zh": true
+    },
+    {
+      "name": "中国新闻网",
+      "url": "https://www.chinanews.com.cn/rss/finance.xml",
+      "topic": "economy",
+      "region": "asia",
+      "zh": true
+    },
+    {
+      "name": "界面新闻",
+      "url": "https://a.jiemian.com/index.php?m=article&a=rss",
+      "topic": "economy",
+      "region": "asia",
+      "zh": true
+    },
+    {
+      "name": "央视新闻",
+      "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/china_1.jsonp?cb=china",
+      "topic": "politics",
+      "region": "asia",
+      "zh": true,
+      "tz": "+08:00"
+    },
+    {
+      "name": "央视新闻",
+      "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/world_1.jsonp?cb=world",
+      "topic": "politics",
+      "region": "asia",
+      "zh": true,
+      "tz": "+08:00"
+    },
+    {
+      "name": "CGTN",
+      "url": "https://www.cgtn.com/subscribe/rss/section/china.xml",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "SCMP",
+      "url": "https://www.scmp.com/rss/4/feed",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Reuters",
+      "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20china%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "RTHK",
+      "url": "https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "SCMP",
+      "url": "https://www.scmp.com/rss/2/feed",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Focus Taiwan",
+      "url": "https://feeds.feedburner.com/rsscna/engnews",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Japan Times",
+      "url": "https://www.japantimes.co.jp/feed/",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Mainichi",
+      "url": "https://mainichi.jp/rss/etc/english_latest.rss",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "朝日新闻",
+      "url": "https://www.asahi.com/rss/asahi/newsheadlines.rdf",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Straits Times",
+      "url": "https://www.straitstimes.com/news/asia/rss.xml",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Bangkok Post",
+      "url": "https://www.bangkokpost.com/rss/data/topstories.xml",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Antara",
+      "url": "https://en.antaranews.com/rss/news.xml",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Malay Mail",
+      "url": "https://www.malaymail.com/feed/rss/malaysia",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "VnExpress International",
+      "url": "https://e.vnexpress.net/rss/news.rss",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "The Irrawaddy",
+      "url": "https://www.irrawaddy.com/feed",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Dawn",
+      "url": "https://www.dawn.com/feeds/home",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "NDTV",
+      "url": "https://feeds.feedburner.com/ndtvnews-top-stories",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "The Times of Central Asia",
+      "url": "https://timesca.com/feed/",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "SCMP",
+      "url": "https://www.scmp.com/rss/3/feed",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Reuters",
+      "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20asia%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
+      "name": "Asia Times",
+      "url": "https://asiatimes.com/feed/",
       "topic": "politics",
       "region": "asia"
     },
@@ -212,7 +376,7 @@
       "region": "europe"
     },
     {
-      "name": "Reuters Business",
+      "name": "Reuters",
       "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20business%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
       "topic": "economy",
       "region": "global"
