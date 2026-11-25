@@ -116,8 +116,11 @@ const stockRow = (name, price, pct, sub = "") => `<li class="stock">
   <span class="sk-n">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>
   <span class="sk-p num">${price}</span>${chg(num(pct) ?? NaN)}</li>`;
 
-// 行情口径：session=intraday →「M/D 盘中」、close →「M/D 收盘」；旧数据没有 session 时只写日期（且只在不是本版当天时写），不武断写「收盘」
+// 行情口径，全站以北京时间为准：有 bj_time 时写「M/D HH:MM 盘中 / 收盘」（美股 11/24 收盘＝北京 11/25 05:00）；
+// 旧数据退回 trade_date「M/D 盘中 / 收盘」；没有 session 时只写日期（且只在不是本版当天时写），不武断写「收盘」
 export function mkSub(x, today) {
+  const bj = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(x?.bj_time || ""));
+  if (bj && (x.session === "intraday" || x.session === "close")) return `${Number(bj[1])}/${Number(bj[2])} ${bj[3]} ${x.session === "intraday" ? "盘中" : "收盘"}`;
   const md = x?.trade_date ? dateMD(x.trade_date) : "";
   if (!md) return "";
   if (x.session === "intraday") return `${md} 盘中`;
@@ -126,12 +129,16 @@ export function mkSub(x, today) {
 }
 
 // dropUpLead：领跌行业只展示真实领跌股——lead_stock 为 null 只写行业名与跌幅，lead_pct > 0 的个股一律不出
-function industryList(list, title, cls, { dropUpLead = false } = {}) {
-  const rows = (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5);
+const indRows = (list) => (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5);
+const showLead = (x, dropUpLead) => x.lead_stock && !(dropUpLead && (num(x.lead_pct) ?? 0) > 0);
+// pad：两栏只要有一栏带领涨股小字，没有小字的行也占一行空位，左右两栏逐行对齐
+function industryList(list, title, cls, { dropUpLead = false, pad = false } = {}) {
+  const rows = indRows(list);
   if (!rows.length) return "";
   return `<section class="ind ${cls}"><h4>${title}</h4><ol>${rows.map((x) => `<li>
     <span class="in-n">${esc(x.name)}</span>${chg(num(x.change_pct) ?? NaN)}
-    ${x.lead_stock && !(dropUpLead && (num(x.lead_pct) ?? 0) > 0) ? `<span class="in-s"><span>${esc(x.lead_stock)}</span>${num(x.lead_pct) != null ? chg(num(x.lead_pct)) : ""}</span>` : ""}
+    ${showLead(x, dropUpLead) ? `<span class="in-s"><span>${esc(x.lead_stock)}</span>${num(x.lead_pct) != null ? chg(num(x.lead_pct)) : ""}</span>`
+      : pad ? `<span class="in-s" aria-hidden="true">&nbsp;</span>` : ""}
   </li>`).join("")}</ol></section>`;
 }
 
@@ -143,27 +150,29 @@ function ntBadge(a) {
   return `<div class="ash-nt"><span class="nt-badge nt-${lv}">国家队：${esc(nt.title)}</span><span class="nt-src">来源 ${esc(nt.source || "panel.kangupiao.cn")}</span></div>`;
 }
 
-function ashareCard(ed) {
+// cover：实时大盘卡已展示同一交易日的 { idx, turn, nt }，这里就不再重复，卡名改「A 股复盘」，只留盘面结构与要点
+export function ashareCard(ed, cover = null) {
   const a = ashOf(ed);
   if (!a) return "";
   const pm = editionKind(ed) === "pm";
-  const idx = ASH_IDX.map(([id, zh]) => [zh, ashIndex(a.indices, id)]).filter(([, x]) => x);
-  const turn = fmtYi(a.turnover_bn);
+  const idx = cover?.idx ? [] : ASH_IDX.map(([id, zh]) => [zh, ashIndex(a.indices, id)]).filter(([, x]) => x);
+  const turn = cover?.turn ? "" : fmtYi(a.turnover_bn);
   const delta = turnDelta(a.turnover_delta_bn);
   const breadth = breadthBlock(a.breadth);
-  const nt = ntBadge(a);
-  const ind = industryList(a.leaders, "领涨行业", "ind-up") + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true });
+  const nt = cover?.nt ? "" : ntBadge(a);
+  const pad = indRows(a.leaders).some((x) => showLead(x, false)) || indRows(a.laggards).some((x) => showLead(x, true));
+  const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true, pad });
   const pol = (Array.isArray(a.policy_highlights) ? a.policy_highlights : []).filter((x) => x && x.title).slice(0, 4);
   if (!idx.length && !turn && !breadth && !ind && !pol.length && !nt) return "";
   const note = ed.data_notes?.ashare;
   const pill = ashPill(a, ed);
   return `<article class="tile brief" id="baro-ashare">
-    <header class="tile-h"><h3>${ashTitle(a, ed)}</h3>${pill ? `<span class="pill num">${esc(pill)}</span>` : ""}</header>
+    <header class="tile-h"><h3>${cover ? "A 股复盘" : ashTitle(a, ed)}</h3>${pill ? `<span class="pill num">${esc(pill)}</span>` : ""}</header>
     ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
-    <div class="ash-top">
+    <div class="ash-top${idx.length ? "" : " is-solo"}">
       ${idx.length ? `<ul class="stocks">${idx.map(([zh, x]) => stockRow(zh, fmtNum(num(x.price), 2), x.change_pct)).join("")}</ul>` : ""}
       ${turn || breadth || nt ? `<div class="ash-stats">
-        ${turn ? `<div class="ash-turn"><span class="ash-k">两市成交额</span><b class="num">${turn}</b>${delta}</div>` : ""}
+        ${turn ? `<div class="ash-turn"><span class="ash-k">两市成交额</span><b class="ash-v"><span class="num">${turn.split(" ")[0]}</span><small>${turn.split(" ")[1] || ""}</small></b>${delta}</div>` : ""}
         ${nt}
         ${breadth}
       </div>` : ""}
@@ -220,6 +229,15 @@ const calRow = (inner, url, done = false) => (url
 const calGroup = (title, rows) => (rows.length
   ? `<section class="cal-g"><h4>${title}<span class="cal-n num">${rows.length}</span></h4><ul>${rows.join("")}</ul></section>` : "");
 
+// 财报一多就把卡片撑得比旁边的 A 股卡长很多：只露前 EARN_SHOW 家，其余收进「其余 N 家」，展开状态由调用方带回
+const EARN_SHOW = 3;
+function earnGroup(rows, open = false) {
+  if (rows.length <= EARN_SHOW + 1) return calGroup("重点美股财报", rows);
+  const rest = rows.slice(EARN_SHOW);
+  return `<section class="cal-g"><h4>重点美股财报<span class="cal-n num">${rows.length}</span></h4><ul>${rows.slice(0, EARN_SHOW).join("")}</ul>
+    <details class="cal-more"${open ? " open" : ""}><summary><span class="cal-more-l">其余 <span class="num">${rest.length}</span> 家</span><span class="cal-less-l">收起</span>${icon("chevD", 14)}</summary><ul>${rest.join("")}</ul></details></section>`;
+}
+
 function calItems(ed) {
   const c = calOf(ed);
   if (!c) return null;
@@ -268,7 +286,7 @@ export function calendarCard(ed, live = LIVE_OFF) {
         ? `<span class="cal-s">${badge}${x.session_zh ? `<i class="tag">${esc(x.session_zh)}</i>` : ""}</span>` : ""}</span>
       ${calRight(rel ? [["实际 EPS", x.eps_actual, "act"], ["预期 EPS", x.eps_forecast]] : [["市值", x.capT], ["预期 EPS", x.eps_forecast]])}`, null, rel);
   });
-  const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + calGroup("重点美股财报", earn);
+  const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + earnGroup(earn, live.earnOpen);
   if (!body) return "";
   const pm = editionKind(ed) === "pm";
   const note = ed.data_notes?.calendar;
@@ -279,8 +297,8 @@ export function calendarCard(ed, live = LIVE_OFF) {
   </article>`;
 }
 
-export function renderBriefing(ed, live = LIVE_OFF) {
-  return ashareCard(ed) + calendarCard(ed, live);
+export function renderBriefing(ed, live = LIVE_OFF, cover = null) {
+  return ashareCard(ed, cover) + calendarCard(ed, live);
 }
 
 /* ---------- 右栏「市场」页签：首屏直达 ---------- */

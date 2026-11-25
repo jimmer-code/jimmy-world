@@ -19,6 +19,7 @@ from .geo import Geo, is_china
 from .llm import LLMClient, LLMError
 from .edition import apply_first_seen, apply_story_status
 from .validate import apply_severity, fact_view
+from .data_notes import build_data_notes
 from . import cluster as local_cluster
 from . import jev as jev_mod
 from .jev import JevClient
@@ -127,9 +128,27 @@ def _parse_iso(value) -> datetime | None:
         return None
 
 
+def published_age_hours(story: dict, generated: str | datetime | None) -> float | None:
+    """最新一篇报道（published_at）距本版生成时刻的小时数；缺时间为 None。"""
+    pub = _parse_iso(story.get("published_at"))
+    gen = generated if isinstance(generated, datetime) else _parse_iso(generated)
+    if pub is None or gen is None:
+        return None
+    return max(0.0, (gen - pub).total_seconds() / 3600)
+
+
+def _published_factor(age_h: float | None) -> float:
+    """真实发布年龄衰减：最新报道已超 24h / 36h 的事件，即使本版 status=new 也要让位给新鲜大事。"""
+    if age_h is None:
+        return 1.0
+    return 0.6 if age_h > 36 else (0.8 if age_h > 24 else 1.0)
+
+
 def apply_staleness_decay(stories: list[dict], generated: str) -> None:
-    """跨版隔日旧闻温和衰减：ongoing 且距 first_seen 超龄时打折 importance；
-    同时按最新报道时间 + first_seen 计算 heat，并重导 imp。"""
+    """旧闻衰减 + heat：
+    ① 真实发布年龄（published_at）超 24h / 36h 打折 importance，与 status 无关；
+    ② ongoing 且距 first_seen 超龄时打折；两者取较强的一个，不叠乘。
+    幂等：每件事每种衰减只打一次（build 在 D 步前后各调用一次）。同时计算 heat 并重导 imp。"""
     gen_dt = _parse_iso(generated) or datetime.now(timezone.utc)
     for story in stories:
         scores = story.get("scores")
@@ -137,10 +156,13 @@ def apply_staleness_decay(stories: list[dict], generated: str) -> None:
             continue
         first_dt = _parse_iso(story.get("first_seen"))
         age_h = max(0.0, (gen_dt - first_dt).total_seconds() / 3600) if first_dt else 0.0
+        applied = float(story.get("_decay_applied") or 1.0)
+        target = _published_factor(published_age_hours(story, gen_dt))
         if story.get("status") == "ongoing":
-            factor = 0.80 if age_h > 36 else (0.88 if age_h > 16 else 1.0)
-            if factor < 1.0:
-                scores["importance"] = round(max(0.0, float(scores.get("importance", 0)) * factor), 1)
+            target = min(target, 0.80 if age_h > 36 else (0.88 if age_h > 16 else 1.0))
+        if target < applied:
+            scores["importance"] = round(max(0.0, float(scores.get("importance", 0)) * target / applied), 1)
+            story["_decay_applied"] = target
         cluster_age = story.get("_min_hours_ago")
         fresh_age = min(age_h, float(cluster_age)) if _is_num(cluster_age) else age_h
         scores["heat"] = compute_heat(
@@ -180,7 +202,8 @@ SYS_C = """你为「今日世界」撰写事件卡片，面向所有关心全球
 - 每条素材标注了北京时间发布时间；标注[旧闻]或[时间未知]的素材只能当背景，绝不能用来解释当日行情、收盘或涨跌，也不要用「今日/当天」描述它。
 - 写行情相关内容（放量缩量、国家队进场、曲线倒挂、汇率涨跌、商品价格）只能引用「确定性事实」与数据原文；没有数据支撑的断言一律不写。确定性事实给出的 text 是已核实的标准表述，优先照抄它的措辞；state=unknown 的项禁止断言（不得写放量/缩量、国家队当日进场、近端倒挂）。
 - 禁止出现「材料未提供」「行情快照」「暂无可用」「根据（提供的）材料」「不在当日范围内」等元语言；market_reaction 没有真实市场反应就写空串""。
-- 股指与市值涨跌必须带交易日和口径：确定性事实里每个指数都注明了「当地 M月D日盘中 / 收盘」，引用时照写（如「纳指 11月24日盘中跌2.02%」「11月23日收盘」）；盘中数据不得写成「收盘」。不同交易日的涨跌（例如前一日收盘大涨与当日盘中下跌）严禁合写成「同日」「当天」，要分开交代先后。
+- 所有时间一律以北京时间为准。股指与市值涨跌必须带时间口径：确定性事实里每个指数都注明了「北京时间M月D日HH:MM盘中 / 收盘」，引用时照写（如「纳指（北京时间11月25日01:06盘中）跌2.02%」「北京时间11月24日05:00收盘涨6.51%」）；盘中数据不得写成「收盘」。不同交易日的涨跌（例如前一日收盘大涨与当日盘中下跌）严禁合写成「同日」「当天」，要分开交代先后。
+- 个股市值的增减（如「市值单日增加近1万亿美元」）必须说清是盘中峰值还是收盘（「盘中一度增加…」「收盘较前日增加…」）；材料分不清就不写这个数字。
 - 同一主线出现早盘 / 盘中 / 收盘或前后两日的反转（如「势将八连跌」与「终结八连跌」），每张卡的 brief 首句必须带明确时间限定（盘初、盘中、收盘、此前、次日等），不能让两张卡看起来互相矛盾。
 - 全文用简体中文：不要把英文术语留在正文里（如 plurilateral→诸边、selloff→抛售）；机构名、指数名、币种代码可用通行写法。
 - 地点、配额、飞地归属、产量这类容易张冠李戴的事实严格忠于多源材料的原表述，不要自行换算或推测。
@@ -189,8 +212,8 @@ SYS_C = """你为「今日世界」撰写事件卡片，面向所有关心全球
 - title：中文标题，18 字以内，直接说清核心事件，不要标题党，不要引号
 - brief：2-3 句讲清核心事实、时间节点与关键主体；不要写「据报道」「外媒称」，直接陈述事实
 - why：为什么重要（1-2 句）：点出背后的博弈逻辑、政策/产业链或宏观影响，禁止写「值得关注」「影响有限」等空话
-- market_reaction：标记为[深度]的事件必填（普通快讯留空串""）——结合材料和当天市场数据写出具体股/债/汇/大宗或板块反应；若事件与市场无直接明显反应就留空串""，严禁硬扯或写「未见明显行情反应」
-- watch_next：标记为[深度]的事件必填（普通快讯留空串""）——接下来盯什么时间点、会议、数据或博弈信号；没有明确看点写空串""
+- market_reaction：标记为[深度]的事件填写（普通快讯留空串""）——结合材料和当天市场数据写出具体股/债/汇/大宗或板块反应；只有事件确实没有直接金融市场反应时才留空串""，严禁硬扯或写「未见明显行情反应」
+- watch_next：标记为[深度]的事件必填、禁止留空（普通快讯留空串""）——写出具体的后续观察节点或催化：时间点、会议、投票、数据发布、谈判期限或博弈信号
 - cat：conflict(冲突战争) politics(政治外交) economy(经济市场) tech(科技AI) disaster(灾害事故) society(社会民生) science(科学健康)
 - place：中文「城市，国家」；country：中文国名
 - iso3：国家三字代码，必须从下面这份真实列表里选，不要自造：
@@ -199,25 +222,30 @@ __ISO_LIST__
 输出 JSON：{"cards":[{"id":事件编号,"title":"","brief":"","why":"","market_reaction":"","watch_next":"","cat":"","place":"","country":"","iso3":"","lat":0,"lng":0}]}
 每件事一张卡，id 必须与输入的事件编号一一对应，一张都不要漏。"""
 
-SYS_D = """你是「今日世界」的总编辑。给你本版的事件卡片（编号、标题、简介、地点）、当天市场与宏观数据、A 股/国内快讯线索，以及上一版的主线和事件标题。
+SYS_D = """你是「今日世界」的总编辑。给你本版的事件卡片（排名、北京时间、状态、标题、简介、地点）、当天市场与宏观数据、A 股/国内快讯线索，以及上一版的主线和事件标题。
+每条事件开头标注了 [#排名]（#1-#5 带「五件大事候选」）、[北京时间 MM-DD HH:MM]（最新一篇报道的发布时间；[时间未知] 表示没有发布时间）、[24h内]/[旧闻>24h]、[新]/[延续上版]，被后续走势反转的旧走势另标 [已被反转]。
 做这几件事：
 1) links：15-30 对真正相关的事件（因果、同一条主线、市场传导、一方回应另一方）。只连真有关系的，不要因为同属经济就连。
    kind 只能取 cause（因果）/same_thread（同一条线）/market（市场传导）/response（回应反制）；reason 一句中文说明怎么连（24 字内）；两端编号必须不同。
 2) headline：40-75 字，本期世界与市场的一句话总述，具体、直白、信息密度高（点到两三件核心大事或市场主线），不要空话套话。
+   headline 必须围绕近期核心大事（优先排名靠前、标 [24h内] 的事件）与「确定性事实」里的行情；严禁把 [旧闻>24h]、[时间未知] 或 [已被反转] 的事件、旧走势写进整版大标题。
 3) threads：本期最主要的 3-6 条主线。id 用稳定的英文小写 slug（例如 us-iran、russia-ukraine、ai-chips）；如果是上一版已有的主线，必须沿用上一版的 id；name 中文 8 字内；ids 是相关事件编号；note 一句话说这条线走到哪了。
+   note 叙述演进必须严格按各事件标注的北京时间先后：先发生的在前、最新进展在后，不得把较早的走势当成最新状态。
    不要把无关事件硬塞进不匹配的主线（例如纯油价、纯美债新闻不要塞进 ai-chips 这类具体事件主线，个案判例、单一科技进展也不要塞进宏观政策主线）。
    主线宁缺毋滥：找不到合适主线的事件不进任何主线，不要为了凑数把不同主题的事件合并成一条大杂烩主线。
    当主线相比上一版发生拆分、或行情/叙事方向大反转（如早报大跌→晚报大涨）：若原主线拆分后不再代表同一叙事，启用新 id；若沿用旧 id，note 必须明确写出转折衔接（如「较早报跌势逆转」）。
 4) prev：把本版和上一版讲同一件事的卡片对上，输出 [{"id":本版编号,"prev":上一版编号}]；没有对应就不写。
-5) ashare_policies：如果提供了 A 股数据或国内政策/财经快讯，提炼 2-4 条当日最影响 A 股的政策、监管或资金要点：[{"title":"18字内标题","impact":"一句话点明对盘面或板块的影响"}]；没有则返回空数组 []。
-6) data_notes：对给你的每一项数据写一句精准解读（key 包含 ashare/calendar/markets/chokepoints/yields/fx/quakes 中实际存在的项）。数据滞后超过 2 天时，严禁把旧数据变化归因于今天突发，必须说明截至日期。
-   所有文案只写简体中文：禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；数据缺失就直接说没有该项数据，不要编造放量/缩量、国家队进场、曲线倒挂等断言；不得残留未翻译的英文术语。
+5) ashare_policies：如果提供了 A 股数据或国内政策/财经快讯，提炼 2-4 条当日最影响 A 股的政策、监管、资金或行业催化要点：[{"title":"18字内标题","impact":"一句话点明对盘面或板块的影响"}]；没有则返回空数组 []。
+   只写线索与确定性事实里有的内容；不得编造期货夜盘、股指期货或个股的具体点位与涨跌数字，不得断言确定性事实未支持的放量/缩量、国家队当日进场。
+6) 所有文案只写简体中文：禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；不得残留未翻译的英文术语。
+7) 时间口径（headline、threads.note、ashare_policies 都适用）：所有时间一律以北京时间为准。写股指涨跌照抄确定性事实括号里的口径（「北京时间M月D日HH:MM盘中 / 收盘」），不同交易日的涨跌不得写成同一天；
+   市值增减要写明「盘中一度」还是「收盘」；「N连跌」「入熊」这类判断若卡片里有盘中反转（早盘终结、尾盘再现），必须带上限定（如「盘中一度终结八连跌、尾盘再入熊」），不能只写光秃秃的「八连跌入熊」；
+   指数点位不加百分号（「美元指数跌0.49%至103.82」）。
 输出 JSON：
 {"headline":"","links":[{"a":1,"b":2,"kind":"cause","reason":""}],
  "threads":[{"id":"","name":"","ids":[],"note":""}],
  "prev":[{"id":1,"prev":3}],
- "ashare_policies":[{"title":"","impact":""}],
- "data_notes":{"ashare":"","calendar":"","markets":"","chokepoints":"","yields":"","fx":"","quakes":""}}"""
+ "ashare_policies":[{"title":"","impact":""}]}"""
 
 
 # ---------------------------------------------------------------- A
@@ -249,6 +277,8 @@ def _precluster_items(items: Sequence[dict]) -> list[tuple[int, dict]]:
     return result
 
 
+_SUPERSEDED_FACTOR = 0.6         # 被反转旧簇的 importance 折扣
+_SUPERSEDED_RANK_PENALTY = 25.0  # 被反转旧簇的预选综合分扣减
 _STALE_HOURS = 24.0  # 早于本版交易日收盘前 24h 的报道只当背景，不得解释当日行情
 _BJ = timezone(timedelta(hours=8))
 
@@ -539,6 +569,71 @@ def normalize_card(card: dict, geo: Geo, plan: str) -> dict | None:
     }
 
 
+SYS_C_DEEP = """
+
+本批全部是[深度]事件：每张卡的 watch_next 必须写出具体的后续观察节点或催化（时间点、会议、投票、数据发布、谈判期限），禁止留空；
+market_reaction 只在事件确实没有直接金融市场反应时才允许留空串""。"""
+
+SYS_FILL = """你为「今日世界」的深度要闻补写缺失字段。给你事件卡片（标题、简介）、原始素材，以及当天市场数据和确定性行情事实。
+只根据给的材料写，不编造事实；所有时间以北京时间为准，股指涨跌照抄确定性事实括号里的口径（盘中 / 收盘），不同交易日的涨跌不得写成同一天。
+- watch_next：必填，禁止留空——接下来盯什么具体时间点、会议、投票、数据发布、谈判期限或博弈信号（1-2 句）
+- market_reaction：结合确定性行情事实写出具体股/债/汇/大宗或板块反应；事件确实与金融市场无直接关联时写空串""，严禁硬扯
+- why：原卡片 why 为空时补 1-2 句为什么重要，否则写空串""
+禁止元语言（「材料未提供」「行情快照」「根据材料」等），只写简体中文。
+输出 JSON：{"cards":[{"id":事件编号,"market_reaction":"","watch_next":"","why":""}]}"""
+
+_FILL_FIELDS = ("market_reaction", "watch_next", "why")
+
+
+def deep_fields_empty(card: dict) -> bool:
+    """深度卡残次：market_reaction 与 watch_next 都为空（契约检查 7 会把它降回 brief）。"""
+    return not norm_text(str(card.get("market_reaction") or "")) and not norm_text(str(card.get("watch_next") or ""))
+
+
+def _market_context(layers: dict | None) -> str:
+    """C 步与深度补写共用的行情上下文：数据摘要 + 确定性事实行。"""
+    if not layers:
+        return ""
+    out = "\n\n当天市场和数据（只能据此写 market_reaction）：\n" + json.dumps(data_summary(layers), ensure_ascii=False)
+    fact_lines = fact_view(layers).get("lines") or []
+    if fact_lines:
+        out += "\n\n确定性事实（已核实，写行情只能据此；state=unknown 的项禁止断言）：\n" + "\n".join(f"- {t}" for t in fact_lines)
+    return out
+
+
+def fill_deep_fields(client, entries: Sequence[tuple[int, str]], layers: dict | None, tag: str = "C-fill") -> dict[int, dict]:
+    """深度字段定向补写：entries = [(事件编号, 事件块)]，每条单独一次调用。
+    返回 {编号: {字段: 非空文字}}；失败或仍为空的编号不出现。"""
+    def one(sid: int, block: str) -> tuple[int, dict]:
+        try:
+            doc = client.chat_json(SYS_FILL, block + _market_context(layers), f"{tag}-{sid}")
+        except Exception as exc:   # 补写是尽力而为，失败不阻断主流程
+            _log(f"  stories: 事件 {sid} 深度字段补写失败（{exc}）")
+            return sid, {}
+        for card in (doc.get("cards") if isinstance(doc, dict) else None) or []:
+            if isinstance(card, dict) and _is_num(card.get("id")) and int(card["id"]) == sid:
+                return sid, {k: v for k in _FILL_FIELDS if (v := norm_text(str(card.get(k) or "")))}
+        return sid, {}
+
+    if not entries:
+        return {}
+    out: dict[int, dict] = {}
+    with cf.ThreadPoolExecutor(max_workers=max(1, int(getattr(client, "concurrency", 1) or 1))) as pool:
+        for sid, fields in pool.map(lambda e: one(*e), entries):
+            if fields.get("market_reaction") or fields.get("watch_next"):
+                out[sid] = fields
+    _log(f"  stories: 深度字段定向补写 {len(entries)} 件，补齐 {len(out)} 件")
+    return out
+
+
+def _apply_fill(card: dict, fields: dict) -> None:
+    for key in ("market_reaction", "watch_next"):
+        if fields.get(key) and not norm_text(str(card.get(key) or "")):
+            card[key] = fields[key]
+    if fields.get("why") and not norm_text(str(card.get("why") or "")):
+        card["why"] = fields["why"]
+
+
 def step_c(
     client: LLMClient,
     geo: Geo,
@@ -554,6 +649,9 @@ def step_c(
     # 只把没命中的送给 LLM。client 没开磁盘缓存（如单测 mock）时整体不启用。
     use_card_cache = bool(getattr(client, "use_cache", False))
     card_dir = Path(config.CARD_CACHE_DIR)
+
+    def is_deep(sid: int) -> bool:
+        return deep_ids is None or sid in deep_ids
 
     def _card_key(sid: int) -> str:
         group = groups[sid]
@@ -579,13 +677,15 @@ def step_c(
                 return None
             data = json.loads(path.read_text(encoding="utf-8"))
             card = data.get("card") if isinstance(data, dict) else None
-            return dict(card) if isinstance(card, dict) else None
+            if not isinstance(card, dict) or (is_deep(sid) and deep_fields_empty(card)):
+                return None   # 残次深度卡视为 miss，重新生成
+            return dict(card)
         except (OSError, ValueError):
             return None
 
     def _write_card(sid: int, card: dict) -> None:
-        if not use_card_cache:
-            return
+        if not use_card_cache or (is_deep(sid) and deep_fields_empty(card)):
+            return   # 空壳深度卡绝不落盘，免得污染 6 小时缓存
         try:
             card_dir.mkdir(parents=True, exist_ok=True)
             path = card_dir / f"{_card_key(sid)}.json"
@@ -613,22 +713,21 @@ def step_c(
             parts.append(f"事件 {sid} {label}（参考概括：{plan}）\n" + "\n".join(lines))
         return "\n\n".join(parts)
 
-    def run(chunk: list[int], tag: str) -> dict[int, dict]:
+    def _render_c_payload(chunk: list[int]) -> str:
+        """首次、拆半、单条重试统一走这里：素材 + 数据摘要 + 确定性事实，一样都不少。"""
+        return render(chunk) + _market_context(layers)
+
+    def run(chunk: list[int], tag: str, deep: bool) -> dict[int, dict]:
+        sys_prompt = system + (SYS_C_DEEP if deep else "")
         try:
-            user = render(chunk)
-            if layers:
-                user += "\n\n当天市场和数据（只能据此写 market_reaction）：\n" + json.dumps(data_summary(layers), ensure_ascii=False)
-                fact_lines = fact_view(layers).get("lines") or []
-                if fact_lines:
-                    user += "\n\n确定性事实（已核实，写行情只能据此；state=unknown 的项禁止断言）：\n" + "\n".join(f"- {t}" for t in fact_lines)
-            doc = client.chat_json(system, user, tag)
+            doc = client.chat_json(sys_prompt, _render_c_payload(chunk), tag)
             cards = {c["id"]: c for c in doc.get("cards", []) if isinstance(c, dict) and isinstance(c.get("id"), (int, float))}
             missing = [sid for sid in chunk if sid not in cards]
             if missing:
                 _log(f"  stories: {tag} 缺少事件 {missing}，拆半重跑")
                 if len(missing) == 1:
                     try:
-                        retry = client.chat_json(system, render(missing), tag + "-retry")
+                        retry = client.chat_json(sys_prompt, _render_c_payload(missing), tag + "-retry")
                         cards.update({c["id"]: c for c in retry.get("cards", []) if isinstance(c, dict) and c.get("id") == missing[0]})
                     except LLMError:
                         pass
@@ -638,15 +737,15 @@ def step_c(
                     # as their own smaller batch, including when all ids were
                     # omitted in the first response.
                     mid = max(1, len(missing) // 2)
-                    cards.update(run(missing[:mid], tag + "-missing-a"))
-                    cards.update(run(missing[mid:], tag + "-missing-b"))
+                    cards.update(run(missing[:mid], tag + "-missing-a", deep))
+                    cards.update(run(missing[mid:], tag + "-missing-b", deep))
             return cards
         except LLMError as exc:
             if len(chunk) <= 1:
                 _log(f"  stories: {tag} 放弃事件 {chunk}（{exc}）")
                 return {}
             mid = len(chunk) // 2
-            return {**run(chunk[:mid], tag + "a"), **run(chunk[mid:], tag + "b")}
+            return {**run(chunk[:mid], tag + "a", deep), **run(chunk[mid:], tag + "b", deep)}
 
     raw_cards: dict[int, dict] = {}
     todo: list[int] = []
@@ -659,11 +758,28 @@ def step_c(
             raw_cards[sid] = hit
     cache_hits = len(raw_cards)
 
-    chunks = [todo[i : i + config.BATCH_C] for i in range(0, len(todo), config.BATCH_C)]
+    # 深度与快讯分批：深度批更小、提示词更严，不再靠行内 [深度]/[快讯] 混在一批里区分
+    deep_todo = [sid for sid in todo if is_deep(sid)]
+    brief_todo = [sid for sid in todo if not is_deep(sid)]
+    deep_size = max(1, config.BATCH_C_DEEP)
+    jobs = [(deep_todo[i : i + deep_size], f"C-deep-{i // deep_size}", True) for i in range(0, len(deep_todo), deep_size)]
+    jobs += [(brief_todo[i : i + config.BATCH_C], f"C-{i // config.BATCH_C}", False)
+             for i in range(0, len(brief_todo), config.BATCH_C)]
     with cf.ThreadPoolExecutor(max_workers=client.concurrency) as pool:
-        futures = [pool.submit(run, chunk, f"C-{i}") for i, chunk in enumerate(chunks)]
+        futures = [pool.submit(run, chunk, tag, deep) for chunk, tag, deep in jobs]
         for future in futures:
             raw_cards.update(future.result())
+
+    # 深度卡返回空壳（market_reaction 与 watch_next 都空）→ 单条定向补写一次
+    hollow = [sid for sid in deep_todo if sid in raw_cards and deep_fields_empty(raw_cards[sid])]
+    if hollow:
+        def fill_block(sid: int) -> str:
+            card = raw_cards[sid]
+            return (render([sid]) + f"\n当前卡片：标题「{norm_text(str(card.get('title') or ''))}」；"
+                    f"简介：{norm_text(str(card.get('brief') or ''))}；why：{norm_text(str(card.get('why') or ''))}")
+
+        for sid, fields in fill_deep_fields(client, [(sid, fill_block(sid)) for sid in hollow], layers).items():
+            _apply_fill(raw_cards[sid], fields)
 
     for sid in todo:
         if sid in raw_cards:
@@ -702,6 +818,8 @@ def step_c(
         ]
         if age:
             story["_min_hours_ago"] = min(age)
+        if any(cands[c].get("superseded") for c in group["cands"]):
+            story["_superseded"] = True   # 被后续反转走势取代的旧簇：不进 top、不进大标题
         if story["sources_unique"] <= 1:
             cap = 45.0 if all(items[i].get("is_opinion") for i in source_ids) else 56.0
             story["scores"]["importance"] = min(float(story["scores"].get("importance", 0)), cap)
@@ -782,6 +900,15 @@ def merge_story(a: dict, b: dict) -> dict:
     stamps = [x for x in (a.get("published_at"), b.get("published_at")) if x]
     merged["published_at"] = max(stamps) if stamps else None
     merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
+    # 深度字段保真：任一方是 deep 或有非空 market_reaction / watch_next / why，不被另一方的空串冲掉
+    for key in ("market_reaction", "watch_next", "why"):
+        if not norm_text(str(merged.get(key) or "")):
+            merged[key] = norm_text(str(drop.get(key) or "")) or merged.get(key) or ""
+    if "deep" in (a.get("tier"), b.get("tier")):
+        merged["tier"] = "deep"
+    # 两边都被反转才算被反转；任一方是最新走势就保留
+    if not (a.get("_superseded") and b.get("_superseded")):
+        merged.pop("_superseded", None)
     return merged
 
 
@@ -789,10 +916,37 @@ def _dedupe_rep(story: dict) -> str:
     return f"{story.get('title', '')} :: {str(story.get('brief') or '')[:160]}"
 
 
+def _core_grams(text: str) -> set[str]:
+    """核心实体近似：中文二元组 + 拉丁词（小写）。"""
+    text = str(text or "").lower()
+    latin = {w for w in re.findall(r"[a-z][a-z0-9]+", text) if len(w) >= 3}
+    chars = "".join(CJK.findall(text))
+    return latin | {chars[i : i + 2] for i in range(max(0, len(chars) - 1))}
+
+
+def slot_overlap(a: dict, b: dict) -> float:
+    """同槽事件的核心实体重叠：标题二元组的重叠系数（|A∩B|/min）与 标题+简介 二元组 Jaccard 取大。"""
+    ta, tb = _core_grams(a.get("title")), _core_grams(b.get("title"))
+    title_cover = len(ta & tb) / min(len(ta), len(tb)) if ta and tb else 0.0
+    fa = _core_grams(f"{a.get('title', '')} {str(a.get('brief') or '')[:160]}")
+    fb = _core_grams(f"{b.get('title', '')} {str(b.get('brief') or '')[:160]}")
+    full = len(fa & fb) / len(fa | fb) if fa and fb else 0.0
+    return max(title_cover, full * 2)
+
+
+_SLOT_HIGH_OVERLAP = 0.5      # 同槽高重合：Jev 合并阈值放宽到 0.62
+_SLOT_FALLBACK_OVERLAP = 0.6  # 无 Jev 时同槽确定性兜底合并（要求标题与正文都高度重合）
+
+
+def _same_slot(a: dict, b: dict) -> bool:
+    return bool(a.get("iso3")) and a.get("iso3") == b.get("iso3") and a.get("cat") == b.get("cat")
+
+
 def dedupe_stories(
     stories: list[dict], threshold: float = 0.6, jev: JevClient | None = None
 ) -> list[dict]:
-    """标题字面重合高的先合并；Jev 可用时再对相似候选对做语义仲裁（>=0.72 合并）。"""
+    """标题字面重合高的先合并；Jev 可用时再对相似候选对做语义仲裁（>=0.72 合并，同槽高重合 >=0.62）；
+    Jev 不可用时对同槽（同 iso3 + 同 cat）且核心实体高度重合的事件确定性兜底合并。"""
     out: list[dict] = []
     for story in sorted(stories, key=lambda s: -_importance_of(s)):
         for position, kept in enumerate(out):
@@ -802,31 +956,40 @@ def dedupe_stories(
                 break
         else:
             out.append(story)
-    if jev is None or not jev.available() or len(out) < 2:
+    if len(out) < 2:
         return out
+    use_jev = jev is not None and jev.available()
 
-    pairs: list[tuple[float, int, int]] = []
+    pairs: list[tuple[bool, float, int, int, float]] = []
     for i in range(len(out)):
         for j in range(i + 1, len(out)):
             a, b = out[i], out[j]
             jac = jaccard(a.get("title"), b.get("title"))
-            same_slot = bool(a.get("iso3")) and a.get("iso3") == b.get("iso3") and a.get("cat") == b.get("cat")
+            same_slot = _same_slot(a, b)
             if jac >= 0.22 or same_slot:
-                pairs.append((jac + (0.3 if same_slot else 0.0), i, j))
-    pairs.sort(key=lambda row: -row[0])
-    jobs = [
-        (i, j, _dedupe_rep(out[i]), _dedupe_rep(out[j]))
-        for _, i, j in pairs[: config.JEV_DEDUP_CAP]
-    ]
-    probs = jev.adjudicate_merges(jobs)
+                overlap = slot_overlap(a, b) if same_slot else 0.0
+                pairs.append((same_slot, jac + (0.3 if same_slot else 0.0) + overlap, i, j, overlap))
+    pairs.sort(key=lambda row: (not row[0], -row[1]))   # 同槽优先进仲裁队列
+    pairs = pairs[: config.JEV_DEDUP_CAP]
+    probs: dict = {}
+    if use_jev:
+        probs = jev.adjudicate_merges([(i, j, _dedupe_rep(out[i]), _dedupe_rep(out[j])) for _, _, i, j, _ in pairs])
     alive = [True] * len(out)
-    for _, i, j in pairs[: config.JEV_DEDUP_CAP]:
+    for same_slot, _, i, j, overlap in pairs:
         if not (alive[i] and alive[j]):
             continue
-        if probs.get((i, j), 0.0) < 0.72:
-            continue
+        if use_jev:
+            need = 0.62 if same_slot and overlap >= _SLOT_HIGH_OVERLAP else 0.72
+            prob = probs.get((i, j), 0.0)
+            if prob < need:
+                continue
+            why = f"{prob:.2f}"
+        else:
+            if not (same_slot and overlap >= _SLOT_FALLBACK_OVERLAP):
+                continue
+            why = f"同槽兜底 重合{overlap:.2f}"
         keep_i, drop_i = (i, j) if _importance_of(out[i]) >= _importance_of(out[j]) else (j, i)
-        _log(f"  stories: 语义合并「{out[keep_i].get('title')}」←「{out[drop_i].get('title')}」（{probs[(i, j)]:.2f}）")
+        _log(f"  stories: 语义合并「{out[keep_i].get('title')}」←「{out[drop_i].get('title')}」（{why}）")
         out[keep_i] = merge_story(out[keep_i], out[drop_i])
         alive[drop_i] = False
     return [story for story, ok in zip(out, alive) if ok]
@@ -850,9 +1013,9 @@ def data_summary(layers: dict) -> dict:
         }
     fx_ = layers.get("fx")
     if fx_:
-        main = ("CNY", "JPY", "EUR", "GBP", "HKD", "KRW")
-        out["fx"] = {"usd_today": fx_.get("usd"), "from": fx_.get("from"), "to": fx_.get("to"),
-                     "change_vs_usd_week": {k: v for k, v in (fx_.get("change") or {}).items() if k in main}}
+        # 只给当日 pairs（国际惯例报价）与 cny（人民币视角），和前端表格同维度；
+        # 不给 fx.usd 原始倒数（GBP 0.7625 之类）和 ECB 一周涨跌，免得被抄成「英镑0.7625」
+        out["fx"] = {"asof": fx_.get("asof"), "pairs": fx_.get("pairs") or [], "cny": fx_.get("cny") or []}
     markets_ = layers.get("markets")
     if markets_:
         out["markets"] = {
@@ -1010,13 +1173,13 @@ def pick_top(stories: Sequence[dict], n: int = 5) -> list[int]:
     for story in pool:
         if len(chosen) >= n:
             break
-        if id(story) in chosen_ids or not _is_multi_source(story):
+        if id(story) in chosen_ids or not _is_multi_source(story) or story.get("_superseded"):
             continue
         take(story)
-    for story in pool:  # 全版多源不足时单源补位
+    for story in pool:  # 全版多源不足时单源补位（被反转的旧走势不补位）
         if len(chosen) >= n:
             break
-        if id(story) not in chosen_ids:
+        if id(story) not in chosen_ids and not story.get("_superseded"):
             take(story)
     return [s["id"] for s in sorted(chosen, key=lambda s: -_importance_of(s))]
 
@@ -1107,6 +1270,39 @@ def ensure_headline(client: LLMClient, headline: str, stories: Sequence[dict]) -
     return headline
 
 
+def _by_rank(stories: Sequence[dict]) -> list[dict]:
+    return sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s), s.get("id", 0)))
+
+
+def _bj_stamp(value) -> str:
+    when = _parse_iso(value)
+    return f"[北京时间 {when.astimezone(_BJ):%m-%d %H:%M}]" if when else "[时间未知]"
+
+
+def _provisional_status(story: dict, prev: dict | None) -> str:
+    """D 步之前还没有 prev 映射（它由 D 步产出）：按标题二元组与上一版是否高度重合给临时状态。"""
+    if story.get("status"):
+        return {"new": "[新]", "developing": "[有进展]", "ongoing": "[延续上版]"}.get(story["status"], "[新]")
+    title = str(story.get("title") or "")
+    for old in (prev or {}).get("stories") or []:
+        if isinstance(old, dict) and local_cluster._bigram_jaccard(title, str(old.get("title") or "")) >= 0.5:
+            return "[延续上版]"
+    return "[新]"
+
+
+def _d_line(story: dict, rank: int, prev: dict | None, generated: str | None) -> str:
+    """D 步每条事件：[#排名/五件大事候选] [北京时间] [新鲜度] [状态] 编号. 标题｜简介｜地点。"""
+    tags = [f"[#{rank}/五件大事候选]" if rank <= 5 and not story.get("_superseded") else f"[#{rank}]",
+            _bj_stamp(story.get("published_at"))]
+    age = published_age_hours(story, generated) if generated else None
+    if age is not None:
+        tags.append("[旧闻>24h]" if age > 24 else "[24h内]")
+    tags.append(_provisional_status(story, prev))
+    if story.get("_superseded"):
+        tags.append("[已被反转]")
+    return f"{story['id']}. {' '.join(tags)} {story['title']}｜{str(story.get('brief') or '')[:120]}｜{story.get('place', '')}"
+
+
 def step_d(
     client: LLMClient,
     stories: Sequence[dict],
@@ -1114,10 +1310,9 @@ def step_d(
     prev: dict | None,
     edition: str | None = None,
     ashare_clues: Sequence[str] = (),
+    generated: str | None = None,
 ) -> dict:
-    lines = "\n".join(
-        f"{s['id']}. {s['title']}｜{s['brief'][:120]}｜{s['place']}" for s in stories
-    )
+    lines = "\n".join(_d_line(s, rank, prev, generated) for rank, s in enumerate(_by_rank(stories), 1))
     context = previous_context(prev)
     edition_type = config.edition_kind(edition)
     edition_hint = (
@@ -1390,6 +1585,9 @@ def build(
         if is_real < 0.35 and cluster.get("sources_n", 1) <= 1 and len(score_pool) > config.STORY_MAX:
             continue
         importance = jev_mod.weighted_importance(dims, china_relevance=china_rel)
+        superseded = bool(cluster.get("superseded"))
+        if superseded:   # 同主题方向相反、已被更新走势反转的旧簇：大幅降权，禁止进 top
+            importance = round(importance * _SUPERSEDED_FACTOR, 1)
         fresh_bonus = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0)
         rank_score = (
             importance
@@ -1398,6 +1596,7 @@ def build(
             + china_rel * 3.0
             + fresh_bonus * 4.0
             - (10.0 if cluster.get("sources_n", 1) <= 1 else 0.0)
+            - (_SUPERSEDED_RANK_PENALTY if superseded else 0.0)
         )
         cands.append({
             "e": items[cluster["rep_idx"]].get("title", ""),
@@ -1415,6 +1614,7 @@ def build(
                 "market": dims["market_impact"],
             },
             "cluster": cluster,
+            "superseded": superseded,
         })
     timings["cluster"] = time.time() - started
     _log(
@@ -1483,10 +1683,13 @@ def build(
     timings["C"] = time.time() - started
 
     stories = dedupe_stories(stories, jev=jev)
+    for story in stories:
+        story["first_seen"] = generated
+    # D 步之前先按真实发布年龄衰减并重排，排名与 headline 候选才反映新鲜度（衰减幂等，D 后不会重复打折）
+    apply_staleness_decay(stories, generated)
     stories = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s)))
     for index, story in enumerate(stories):
         story["id"] = index
-        story["first_seen"] = generated
     _log(f"  stories: 去重后 {len(stories)} 件")
     if len(stories) < config.STORY_MIN:
         _log(f"  stories: 警告：只有 {len(stories)} 件，少于 {config.STORY_MIN}")
@@ -1498,7 +1701,7 @@ def build(
     ][:20]
 
     started = time.time()
-    meta = step_d(client, stories, layers, prev, edition=edition, ashare_clues=ashare_clues)
+    meta = step_d(client, stories, layers, prev, edition=edition, ashare_clues=ashare_clues, generated=generated)
     timings["D"] = time.time() - started
 
     # 将总编提炼的 A 股政策要点写回 layers["ashare"]["policy_highlights"]
@@ -1523,26 +1726,8 @@ def build(
             (t["id"] for t in threads if story["id"] in t["story_ids"]), None
         )
 
-    notes = meta.get("data_notes") or {}
-    data_notes = {key: norm_text(str(notes.get(key) or "")) for key in ("markets", "chokepoints", "yields", "fx", "quakes", "ashare", "calendar")}
-    ashare = layers.get("ashare") or {}
-    if not data_notes["ashare"] and isinstance(ashare, dict):
-        policy = [str(row.get("title") or "") for row in ashare.get("policy_highlights") or [] if isinstance(row, dict)]
-        leaders = [str(row.get("name") or "") for row in ashare.get("leaders") or [] if isinstance(row, dict)]
-        laggards = [str(row.get("name") or "") for row in ashare.get("laggards") or [] if isinstance(row, dict)]
-        fragments = []
-        if policy:
-            fragments.append("政策要点：" + "、".join(policy[:2]))
-        if leaders or laggards:
-            fragments.append("领涨" + ("、".join(leaders[:2]) or "暂无") + "，领跌" + ("、".join(laggards[:2]) or "暂无"))
-        data_notes["ashare"] = "；".join(fragments) or "今天 A 股数据有限"
-    calendar = layers.get("calendar") or {}
-    if not data_notes["calendar"] and isinstance(calendar, dict):
-        events = [str(row.get("title") or row.get("title_en") or "") for row in calendar.get("economic") or [] if isinstance(row, dict)]
-        earnings = [str(row.get("symbol") or "") for row in calendar.get("earnings") or [] if isinstance(row, dict)]
-        data_notes["calendar"] = "；".join(
-            part for part in ("重点数据：" + "、".join(events[:2]) if events else "", "重点财报：" + "、".join(earnings[:3]) if earnings else "") if part
-        ) or "未来 24 小时暂无重点日程"
+    # data_notes 100% 确定性生成（不经 LLM），口径与前端表格一致
+    data_notes = build_data_notes(layers, config.edition_kind(edition), now=_parse_iso(generated))
 
     prev_map = {
         int(row["id"]): int(row["prev"])
@@ -1574,6 +1759,12 @@ def build(
     for story in stories:  # 兜底：进 top 的事件一定是 deep
         if story["id"] in top and story["tier"] != "deep":
             story["tier"] = "deep"
+    # 重排后新晋 deep / top、但卡片是按 brief 写的（两个深度字段都空）→ 定向补写，不留空壳等闸门降级
+    hollow = [s for s in stories if s.get("tier") == "deep" and deep_fields_empty(s)]
+    if hollow:
+        filled = fill_deep_fields(client, [(s["id"], _story_block(s)) for s in hollow], layers, tag="D-fill")
+        for story in hollow:
+            _apply_fill(story, filled.get(story["id"], {}))
     apply_severity(stories)  # 语义化紧急程度，与 imp 解耦，urgent 每版封顶 3 件
     headline = ensure_headline(client, str(meta.get("headline") or ""), stories)
     _log(
@@ -1582,7 +1773,8 @@ def build(
     )
 
     for story in stories:
-        story.pop("_min_hours_ago", None)
+        for key in ("_min_hours_ago", "_superseded", "_decay_applied"):
+            story.pop(key, None)
 
     return {
         "stories": stories,
@@ -1599,6 +1791,15 @@ def build(
         "jev_calls": jev.calls,
         "deep_stories": sum(1 for story in stories if story.get("tier") == "deep"),
     }
+
+
+def _story_block(story: dict) -> str:
+    """已成型 story 的深度补写素材：标题、简介、地点、发布时间与原文标题。"""
+    lines = [f"  - [{src.get('name', '')}] {src.get('title', '')}" for src in (story.get("sources") or [])[:6]
+             if isinstance(src, dict)]
+    return (f"事件 {story['id']} [深度]（{_bj_stamp(story.get('published_at'))}）\n"
+            f"当前卡片：标题「{story.get('title', '')}」；简介：{story.get('brief', '')}；why：{story.get('why', '')}；"
+            f"地点：{story.get('place', '')}\n原始报道标题：\n" + "\n".join(lines))
 
 
 def _text_for_item(item: dict) -> str:

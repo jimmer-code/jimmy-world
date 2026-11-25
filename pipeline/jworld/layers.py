@@ -751,12 +751,61 @@ def _exchange_session(tz: str, now: datetime, trade_date: str | None) -> tuple[s
         return "close", trade_date
     if is_open:
         return "intraday", today.isoformat()
-    if trade_date:
+    # 当天已收盘时 today 才是有效收盘日；盘前（hm < open）或周末数据源提前翻到今天日期（如新浪 09:00 盘前）
+    # 绝不能算今天收盘，否则 _bj_basis 会拼出未来 15:00 收盘时间
+    if trade_date and trade_date == today.isoformat() and weekday and hm >= (ch, cm):
         return "close", trade_date
     day = today if weekday and hm >= (ch, cm) else today - timedelta(days=1)
     while day.weekday() >= 5:
         day -= timedelta(days=1)
     return "close", day.isoformat()
+
+
+_BJ = ZoneInfo("Asia/Shanghai")
+
+
+def _bj_basis(tz: str, session: str | None, trade_date: str | None, now: datetime) -> str | None:
+    """行情口径换成北京时间「YYYY-MM-DD HH:MM」：盘中＝抓取时刻；收盘＝该交易日当地收盘时刻。
+    全站时间以北京时间为准（美股 11/24 收盘＝北京时间 11/25 05:00）。"""
+    if session == "intraday":
+        return now.astimezone(_BJ).strftime("%Y-%m-%d %H:%M")
+    if session != "close" or not trade_date or not re.match(r"^\d{4}-\d{2}-\d{2}$", trade_date):
+        return None
+    try:
+        zone = ZoneInfo(tz)
+    except (ValueError, KeyError):
+        return None
+    _, (ch, cm) = _EXCHANGE_HOURS.get(tz, _EU_HOURS if tz.startswith("Europe/") else ((9, 30), (16, 0)))
+    y, m, d = (int(x) for x in trade_date.split("-"))
+    return datetime(y, m, d, ch, cm, tzinfo=zone).astimezone(_BJ).strftime("%Y-%m-%d %H:%M")
+
+
+def basis_tag(row: dict | None) -> str:
+    """「北京时间11月25日05:00收盘」；缺 bj_time 或 session 时返回空串。"""
+    if not isinstance(row, dict):
+        return ""
+    bj, session = str(row.get("bj_time") or ""), row.get("session")
+    m = re.match(r"^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$", bj)
+    if not m or session not in _SESSION_ZH:
+        return ""
+    return f"北京时间{int(m.group(1))}月{int(m.group(2))}日{m.group(3)}{_SESSION_ZH[session]}"
+
+
+def index_rows_at(markets: dict | None, at: datetime | None) -> list[dict]:
+    """给旧版次补口径：indices 缺 session / bj_time 时按版次生成时刻推算（往期回顾标注用）。"""
+    tz_of = {spec[0]: spec[7] for spec in INDEX_SPECS}
+    out = []
+    for row in ((markets or {}).get("indices") or []):
+        if not isinstance(row, dict) or row.get("id") not in tz_of:
+            continue
+        row = dict(row)
+        if at is not None and (not row.get("session") or not row.get("bj_time")):
+            tz = tz_of[row["id"]]
+            session, day = _exchange_session(tz, at, row.get("trade_date"))
+            row["session"], row["trade_date"] = row.get("session") or session, row.get("trade_date") or day
+            row["bj_time"] = _bj_basis(tz, row["session"], row["trade_date"], at)
+        out.append(row)
+    return out
 
 
 def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
@@ -773,6 +822,7 @@ def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
     tz_of = {spec[0]: spec[7] for spec in INDEX_SPECS}
     for ident, quote in quotes.items():
         quote["session"], quote["trade_date"] = _exchange_session(tz_of[ident], now, quote.get("trade_date"))
+        quote["bj_time"] = _bj_basis(tz_of[ident], quote["session"], quote["trade_date"], now)
     return quotes
 
 
@@ -789,7 +839,8 @@ def _world_from_quotes(quotes: dict) -> list[dict]:
         seen.add(iso)
         out.append({"iso": iso, "label": label, "name": name, "price": quote["price"],
                     "change_pct": quote["change_pct"], "time": quote.get("time"),
-                    "trade_date": quote.get("trade_date"), "session": quote.get("session")})
+                    "trade_date": quote.get("trade_date"), "session": quote.get("session"),
+                    "bj_time": quote.get("bj_time")})
     usa = next((x for x in out if x["iso"] == "USA"), None)
     if usa is not None:
         extras = []
@@ -800,7 +851,8 @@ def _world_from_quotes(quotes: dict) -> list[dict]:
             if quote and quote.get("change_pct") is not None:
                 extras.append({"name": spec[1], "price": quote["price"],
                                "change_pct": quote["change_pct"], "time": quote.get("time"),
-                               "trade_date": quote.get("trade_date"), "session": quote.get("session")})
+                               "trade_date": quote.get("trade_date"), "session": quote.get("session"),
+                    "bj_time": quote.get("bj_time")})
         if extras:
             usa["extra"] = extras
     return out
@@ -849,7 +901,8 @@ def markets(now: datetime | None = None) -> dict | None:
             continue
         indices.append({"id": ident, "name": spec[1], "price": quote["price"],
                         "change_pct": quote["change_pct"], "region": spec[2], "iso": spec[3],
-                        "trade_date": quote.get("trade_date"), "session": quote.get("session")})
+                        "trade_date": quote.get("trade_date"), "session": quote.get("session"),
+                    "bj_time": quote.get("bj_time")})
     world = _world_from_quotes(quotes)
 
     dxy_fields = sina.get("DINIW") or []
@@ -974,6 +1027,8 @@ def _breadth(raw: bytes | str) -> dict | None:
             limit_up += 1
         elif pct <= -9.5:
             limit_down += 1
+    if up == 0 and down == 0:
+        return None
     return {"up": up, "down": down, "flat": flat, "limit_up": limit_up, "limit_down": limit_down}
 
 
@@ -1086,8 +1141,30 @@ def _east_laggard_fill(laggards: list[dict]) -> None:
 def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)
     bj = now.astimezone(timezone(timedelta(hours=8)))
-    trade_date = bj.date().isoformat()
-    session = "prev_close" if (bj.hour, bj.minute) < (9, 30) else "intraday" if (bj.hour, bj.minute) < (15, 0) else "closed"
+    today_str = bj.date().isoformat()
+    pre_open = (bj.hour, bj.minute) < (9, 30)
+    trade_date = today_str
+    session = "prev_close" if pre_open else "intraday" if (bj.hour, bj.minute) < (15, 0) else "closed"
+
+    # 09:30 开盘前新浪/东财常已把日期翻到今天并把成交额、涨跌家数清零：
+    # 上一版已有上一交易日完整收盘快照时直接沿用（仅刷新 asof 与国家队状态），不拿空盘前覆盖昨收
+    if (
+        pre_open
+        and isinstance(prev_ashare, dict)
+        and prev_ashare.get("indices")
+        and str(prev_ashare.get("trade_date") or "")
+        and str(prev_ashare.get("trade_date") or "") < today_str
+        and (prev_ashare.get("turnover_bn") is not None or prev_ashare.get("breadth") is not None)
+    ):
+        reused = dict(prev_ashare)
+        reused["asof"] = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        reused["session"] = "prev_close"
+        reused["policy_highlights"] = []
+        live = _panel_json("nt/live.json")
+        if live is not None:
+            reused["national_team"] = _panel_national_team(live)
+        return reused
+
     url = "https://hq.sinajs.cn/list=sh000001,s_sh000001,s_sz399001,s_sz399006,s_sh000688,s_sh000300"
     try:
         raw = _market_get(url, {"Referer": "https://finance.sina.com.cn/"})
@@ -1095,10 +1172,17 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
         sh_full = fields.get("sh000001") or []
         if len(sh_full) > 30 and re.match(r"^\d{4}-\d{2}-\d{2}$", sh_full[30].strip()):
             trade_date = sh_full[30].strip()
-            if trade_date < bj.date().isoformat():
+            if trade_date < today_str:
                 session = "prev_close"
-            elif len(sh_full) > 31 and sh_full[31].strip() >= "15:00:00":
+            elif not pre_open and len(sh_full) > 31 and sh_full[31].strip() >= "15:00:00":
                 session = "closed"
+        if pre_open and trade_date >= today_str:
+            # 盘前冷启动且数据源已翻到今日日期：回退到上一个工作日，避免错配昨收 panel / live
+            day = bj.date() - timedelta(days=1)
+            while day.weekday() >= 5:
+                day -= timedelta(days=1)
+            trade_date = day.isoformat()
+            session = "prev_close"
         specs = [("s_sh000001", "sse", "上证指数"), ("s_sz399001", "szse", "深证成指"),
                  ("s_sz399006", "chinext", "创业板指"), ("s_sh000688", "star50", "科创50"),
                  ("s_sh000300", "csi300", "沪深300")]
@@ -1492,13 +1576,11 @@ def _fact_indices(markets: dict | None) -> list[dict]:
             continue
         day = str(row.get("trade_date") or "")
         session = row.get("session")
-        tag = ""
-        if re.match(r"^\d{4}-\d{2}-\d{2}$", day):
-            md = f"{int(day[5:7])}月{int(day[8:10])}日"
-            tag = f"（当地 {md}{_SESSION_ZH.get(session, '')}）" if session in _SESSION_ZH else f"（当地 {md}）"
+        tag = basis_tag(row)
+        tag = f"（{tag}）" if tag else ""
         name = str(row.get("name") or row.get("id") or "")
         out.append({"id": row.get("id"), "name": name, "price": row.get("price"), "change_pct": row.get("change_pct"),
-                    "trade_date": day or None, "session": session,
+                    "trade_date": day or None, "session": session, "bj_time": row.get("bj_time"), "basis": tag.strip("（）"),
                     "text": _fact_move_text(name, row.get("change_pct"), row.get("price"), "点") + tag})
     return out
 

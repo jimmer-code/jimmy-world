@@ -275,9 +275,15 @@ def parse_acity(rows) -> list[dict]:
     return out
 
 
-def parse_world_feed(doc, now: datetime | None = None) -> list[dict]:
-    """world-feed.json → 统一新闻条目：真实 published_at、title_en、lead_zh、is_china、topics。"""
+def parse_world_feed(doc, now: datetime | None = None, max_hours: float | None = None) -> list[dict]:
+    """world-feed.json → 统一新闻条目：真实 published_at、title_en、lead_zh、is_china、topics。
+
+    max_hours：发布时间早于 now − max_hours 的条目直接丢弃（world-feed 窗口是 72h，
+    生产路径 fetch_acity 传 NEWS_HOURS + 缓冲，挡住 45h/72h 旧闻）；None 表示不截断。"""
     rows = doc.get("items") if isinstance(doc, dict) else doc
+    cutoff = None
+    if max_hours is not None:
+        cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=float(max_hours))
     out = []
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
@@ -286,6 +292,8 @@ def parse_world_feed(doc, now: datetime | None = None) -> list[dict]:
         published = parse_date(row.get("published_at"))
         if not title or not published:
             continue  # 契约要求必有 published_at；缺时间线的素材不进流水线
+        if cutoff is not None and published < cutoff:
+            continue  # 超出时间窗的旧闻不进流水线
         summary = clean(row.get("lead_zh")) or clean(row.get("summary_zh"))
         source = (row.get("source_name") or row.get("source") or "news.acity.me").strip()
         url = (row.get("url") or row.get("canonical_url") or "").strip()
@@ -315,10 +323,15 @@ def fetch_acity(timeout: float | None = None) -> dict:
     try:
         req = urllib.request.Request(ACITY_FEED_URL, headers={"User-Agent": UA})
         doc = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
-        items = parse_world_feed(doc)
+        raw_rows = doc.get("items") if isinstance(doc, dict) else doc
+        max_h = config.NEWS_HOURS + config.WORLD_FEED_GRACE_HOURS
+        items = parse_world_feed(doc, max_hours=max_h)
         if items:
             _log(f"  news: world-feed.json {len(items)} 条（含发布时间）")
             return {"items": items, "feed": "world-feed"}
+        if isinstance(raw_rows, list) and raw_rows and parse_world_feed(doc):
+            _log(f"  news: world-feed.json 正常但近 {max_h:g}h 无新条目，不回退无时间戳的 search.json")
+            return {"items": [], "feed": "world-feed"}
         _log("  news: world-feed.json 无有效条目，回退 search.json")
     except Exception as exc:
         _log(f"  news: world-feed.json 不可用（{type(exc).__name__}: {exc}），回退 search.json")

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config
@@ -29,6 +29,17 @@ def _is_int(value) -> bool:
 
 def _is_num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+_BJ = timezone(timedelta(hours=8))
+
+
+def _parse_dt(value) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
 def _iso(value) -> bool:
@@ -434,21 +445,50 @@ def validate_file(path: str | Path, geo: Geo | None = None) -> tuple[list[str], 
 
 
 # ---------------------------------------------------------------- severity（语义化紧急程度）
-# 契约：urgent 只给真正的突发高危；cat ∈ conflict/disaster/economy 且 imp ≥ 8 才有资格，每版 0-3 件
-_URGENT_CATS = {"conflict", "disaster", "economy"}
-_URGENT_RE = re.compile(
-    r"核|导弹|空袭|轰炸|大规模袭击|大规模冲突|入侵|开战|宣战|遇袭|恐袭|爆炸|人质|屠杀|政变|戒严|宵禁"
-    r"|死亡|遇难|身亡|丧生|失联|死伤|地震|强震|海啸|台风|飓风|洪水|洪灾|火山|山火|野火|坠机|坠毁|沉船|坍塌"
-    r"|红色预警|紧急状态|熔断|崩盘|闪崩|急贬|主权违约|债务违约|金融危机|货币危机"
-    r"|\b(attack|airstrike|missile|nuclear|invasion|coup|earthquake|tsunami|hurricane|typhoon|"
-    r"flood|wildfire|crash|default|meltdown|emergency)\b",
-    re.I,
-)
+# 契约：urgent 只给真正的突发高危；cat ∈ conflict/disaster/economy 且 imp ≥ 8 才有资格，每版 0-3 件。
+# 按类别分流各用各的词表（不再跨类共享一个大正则）：「核」只认完整短语，东京核心区 / 核心PCE / 核实 / 审核都不算
+_URGENT_BY_CAT = {
+    "conflict": re.compile(
+        r"核武器|核弹|核打击|核威胁|核试验|核泄漏|核设施|核危机|核威慑|拥核"
+        r"|空袭|轰炸|导弹|大规模袭击|大规模冲突|入侵|开战|宣战|遇袭|恐袭|爆炸|人质|屠杀|政变|戒严|宵禁"
+        r"|\b(?:nuclear (?:weapons?|strikes?|threats?|tests?|attacks?)|airstrikes?|air strikes?|missiles?|bombing|"
+        r"invasion|invaded?|declares? war|terror(?:ist)? attacks?|explosions?|hostages?|massacre|coup|martial law|curfew)\b",
+        re.I,
+    ),
+    "disaster": re.compile(
+        r"红色预警|紧急状态|死亡|遇难|身亡|丧生|死伤|失联|地震|强震|海啸|台风|飓风|特大洪水|洪水|洪灾|火山喷发|火山|野火|山火|坠机|坠毁|沉船|坍塌"
+        r"|\b(?:red alert|state of emergency|killed|death toll|dead|missing|tsunami|(?:major )?earthquake|typhoon|hurricane|"
+        r"catastrophic flood(?:ing)?|volcanic eruption|wildfires?|plane crash|crashed|shipwreck|capsized|collapsed?)\b",
+        re.I,
+    ),
+    "economy": re.compile(
+        r"熔断|崩盘|闪崩|主权违约|债务违约|金融危机|货币危机|银行挤兑|流动性危机"
+        r"|\b(?:circuit breakers?|sovereign default|debt default|financial crisis|currency crisis|bank run|"
+        r"liquidity crisis|market crash|meltdown)\b",
+        re.I,
+    ),
+}
+# 经济类另认「单日幅度 ≥5% 的剧烈涨跌」，限市场语境，排除 CPI/GDP 之类宏观同比增速
+_URGENT_MOVE = re.compile(r"(暴跌|暴涨|重挫|大跌|大涨|飙升|跳水|崩跌|下挫|下跌|上涨|跌|涨)(?:幅)?\s*(?:超过|超|逾|达)?\s*(\d+(?:\.\d+)?)\s*[%％]")
+_URGENT_MARKET_CTX = re.compile(r"股|指数|大盘|汇率|货币|币|债|原油|油价|金价|期货|市值")
+_URGENT_MACRO_CTX = re.compile(r"CPI|PPI|GDP|PMI|PCE|通胀|物价|价格指数|同比|环比|增速|增长率|失业率|房价|租金", re.I)
+_URGENT_MOVE_MIN = 5.0
+
+
+def _extreme_move(text: str) -> bool:
+    for clause in re.split(r"[，,。；;！？!?\n]", text):
+        if _URGENT_MACRO_CTX.search(clause) or not _URGENT_MARKET_CTX.search(clause):
+            continue
+        for match in _URGENT_MOVE.finditer(clause):
+            if float(match.group(2)) >= _URGENT_MOVE_MIN:
+                return True
+    return False
 
 
 def urgent_eligible(story: dict) -> bool:
-    """是否具备 urgent 资格：高危类别 + imp≥8 + 文本含突发高危信号。"""
-    if story.get("cat") not in _URGENT_CATS:
+    """是否具备 urgent 资格：高危类别 + imp≥8 + 该类别自己的突发高危信号。"""
+    cat = story.get("cat")
+    if cat not in _URGENT_BY_CAT:
         return False
     try:
         if int(story.get("imp") or 0) < 8:
@@ -456,7 +496,9 @@ def urgent_eligible(story: dict) -> bool:
     except (TypeError, ValueError):
         return False
     text = f"{story.get('title') or ''} {story.get('brief') or ''}"
-    return bool(_URGENT_RE.search(text))
+    if _URGENT_BY_CAT[cat].search(text):
+        return True
+    return cat == "economy" and _extreme_move(text)
 
 
 def severity_of(story: dict) -> str:
@@ -492,6 +534,12 @@ _PAST_MARK = re.compile(r"上周|上个?月|昨[日天]|前[日天]|此前|去�
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
 _INV_SCOPE = re.compile(r"美债|国债|债券|收益率|利率|曲线|近端|远端|长端|短端|期限|中美|利差")
 _FX_LABELS = {"欧元兑美元": "EUR/USD", "英镑兑美元": "GBP/USD"}
+_FX_BARE_PAIRS = {"欧元": "EUR/USD", "英镑": "GBP/USD"}
+# 「英镑0.7625」「欧元报 0.9121」「英镑汇率为0.76」：币名后（不接「兑」「区」）直接跟报价；
+# 后面接 %、元、人民币、美元以外的计价单位都不算（「1欧元合7.30元」「欧元涨0.5%」）
+_FX_BARE = re.compile(
+    r"(欧元|英镑)(?!兑|区)(?:汇率)?\s*(?:报|为|在|至|到|跌至|升至|涨至|=|：|:)?\s*"
+    r"(\d+\.\d+)(?![\d.]|\s*(?:[%％]|元|人民币|日元|港元|韩元|港币))")
 _DIR_DOWN_WORD = re.compile(r"跌|下跌|贬值|走弱|回落|重挫|走低")
 _DIR_UP_WORD = re.compile(r"涨|上涨|升值|走强|反弹|走高|升")
 _NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别)[^。；，]{0,8}$")
@@ -524,6 +572,8 @@ _GATE_SYS = """你是中文事实校对。下面这段给普通读者看的文�
 按给出的「已核实事实」改写：只允许与事实一致的表述，删不掉的就整句删除。
 禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；
 除机构名/指数名/币种/通行缩写外不得残留英文单词；不要新增任何事实。
+时间一律以北京时间为准：股指涨跌照抄已核实事实括号里的口径（如「北京时间11月25日01:06盘中」）；不同交易日的涨跌不得写成「同日」「当天」；
+市值增减、连跌连涨、入熊这类说法分不清盘中还是收盘时，宁可删掉这一说法，也不要猜。
 只输出 JSON：{"text":"改写后的完整文字（可以为空串）"}"""
 
 
@@ -547,6 +597,7 @@ def fact_view(data: dict | None) -> dict:
         add_line(row)
     for row in facts.get("index_facts") or []:
         add_line(row)
+    view["indices"] = index_view(facts.get("index_facts"))
 
     # 量能：derived → ashare.turnover_delta_bn 推导 → ashare 缺层时 None（跳过检查）
     vol = facts.get("ashare_volume_trend")
@@ -628,10 +679,14 @@ def _negated(sentence: str, match: re.Match) -> bool:
     return bool(_NEG_TAIL.search(sentence[: match.start()]))
 
 
-def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
+# 「当日盘面」类检查：标题所属事件本身是旧闻（正文写上周 / 此前，或发布早于当期交易日）时不对标题套用
+SAME_DAY_CHECKS = frozenset({"volume", "team", "oil"})
+
+
+def _check_sentence(sent: str, facts: dict, skip: frozenset = frozenset()) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     # 1. 放量/缩量断言 vs 量能事实（unknown 一律禁止）
-    if _VOL_CTX.search(sent) and facts.get("volume") is not None:
+    if "volume" not in skip and _VOL_CTX.search(sent) and facts.get("volume") is not None:
         state = facts["volume"]
         for match in _VOL_CLAIM.finditer(sent):
             if _negated(sent, match):
@@ -642,7 +697,7 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
                 out.append(("volume", f"「{word}」与两市量能事实不符（state={state}）"))
                 break
     # 2. 国家队当日进场断言（off/unknown 禁止）
-    if _TEAM_WORD.search(sent) and facts.get("team") in ("off", "unknown") and not _PAST_MARK.search(sent):
+    if "team" not in skip and _TEAM_WORD.search(sent) and facts.get("team") in ("off", "unknown") and not _PAST_MARK.search(sent):
         for match in _TEAM_ACT.finditer(sent):
             if _negated(sent, match):
                 continue
@@ -675,6 +730,15 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
             value = float(quote.group(1))
             if (rate > 1) != (value > 1) or abs(value - rate) / abs(rate) > 0.2:
                 out.append(("fx", f"「{label}」报价 {value} 与实际 {rate} 不符"))
+    # 4b. 省略「兑美元」的倒数报价（「英镑0.7625」「欧元报0.9121」= fx.usd 的 1 美元换多少）；人民币计价（…元）不算
+    for match in _FX_BARE.finditer(sent):
+        fact = facts.get("fx", {}).get(_FX_BARE_PAIRS[match.group(1)])
+        rate = (fact or {}).get("rate")
+        if not _is_num(rate) or not rate:
+            continue
+        value = float(match.group(2))
+        if (rate > 1) != (value > 1) or abs(value - rate) / abs(rate) > 0.2:
+            out.append(("fx", f"「{match.group(0).strip()}」像是倒数报价，与{match.group(1)}兑美元实际 {rate} 不符"))
     # 5. 「欧洲天然气」不得配 Henry Hub 价格/涨跌/单位
     if "欧洲天然气" in sent:
         hit = bool(re.search(r"百万英热|mmbtu", sent, re.I))
@@ -690,7 +754,7 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
             out.append(("natgas", "「欧洲天然气」误用美国 Henry Hub 价格/涨跌/单位"))
     # 8. 油价涨跌方向 vs 当期布伦特 / WTI（主线 note 沿用上一版旧方向时会撞上）
     oil = facts.get("oil")
-    if oil and abs(oil["change_pct"]) >= _OIL_MIN_PCT and not _PAST_MARK.search(sent):
+    if "oil" not in skip and oil and abs(oil["change_pct"]) >= _OIL_MIN_PCT and not _PAST_MARK.search(sent):
         for clause in re.split(r"[，,、；;。：:]", sent):
             hit = _OIL_WORD.search(clause)
             if not hit or _OIL_HYPO.search(clause):
@@ -705,6 +769,25 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
             if (down and oil["change_pct"] > 0) or (up and oil["change_pct"] < 0):
                 out.append(("oil", f"油价「{word.group(0)}」与当期{oil['name']} {oil['change_pct']:+.2f}% 方向相反"))
                 break
+    # 9. 股指涨跌口径：涨跌幅对不上本版行情又没写时间（多是沿用旧版次的数字，如「纳指涨6.51%」实为前一日收盘）
+    for hit in _index_moves(sent):
+        fact = (facts.get("indices") or {}).get(hit["id"])
+        if not fact or hit["dated"] or not _is_num(fact.get("change_pct")):
+            continue
+        cp = float(fact["change_pct"])
+        if hit["pct"] is not None and not _pct_close(hit, cp):
+            out.append(("index_basis", f"「{hit['text']}」与本版行情（{fact['name']} {cp:+.2f}%，{fact.get('basis') or '口径未知'}）不符，"
+                                       "沿用旧数字必须写明北京时间交易日与盘中/收盘，否则改成本版数字"))
+        elif hit["pct"] is None and abs(cp) >= 1 and hit["sign"] * cp < 0:
+            out.append(("index_basis", f"「{hit['text']}」方向与本版行情（{fact['name']} {cp:+.2f}%）相反"))
+    # 10. 市值单日增减：必须分清盘中峰值与收盘（同日指数大跌时「单日增加近万亿」会误导）
+    cap = _CAP_DAY.search(sent)
+    if cap and not (_CAP_BASIS.search(_clause_of(sent, cap)) or _DATE_MARK.search(sent)):
+        out.append(("cap_basis", f"「{cap.group(0)}」没交代是盘中峰值还是收盘：写成「盘中一度…」或「收盘…」，分不清就删掉这一说法"))
+    # 11. 连跌 / 入熊这类判断：须带时间限定（盘中一度 / 收盘 / 此前），同一天常有早盘终结、尾盘再现的反转
+    streak = _STREAK.search(sent)
+    if streak and not (_STREAK_BASIS.search(_clause_of(sent, streak)) or _DATE_MARK.search(sent)):
+        out.append(("streak_basis", f"「{streak.group(0)}」没有时间限定：补上「盘中一度」「收盘」「此前」等口径，分不清就删掉这一说法"))
     # 6a. 穿帮词
     meta = GATE_META_RE.search(sent)
     if meta:
@@ -718,11 +801,11 @@ def _check_sentence(sent: str, facts: dict) -> list[tuple[str, str]]:
     return out
 
 
-def find_violations(text: str, facts: dict) -> list[tuple[str, str]]:
-    """对一段文字跑全部确定性检查，返回 [(check, detail)]。"""
+def find_violations(text: str, facts: dict, skip: frozenset = frozenset()) -> list[tuple[str, str]]:
+    """对一段文字跑全部确定性检查，返回 [(check, detail)]；skip 为本段豁免的检查名。"""
     out: list[tuple[str, str]] = []
     for sent in _split_sentences(text):
-        out.extend(_check_sentence(sent, facts))
+        out.extend(_check_sentence(sent, facts, skip))
     return out
 
 
@@ -730,9 +813,9 @@ def _split_sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[。！？；!?;])|\n+", text or "") if s.strip()]
 
 
-def _drop_violating_sentences(text: str, facts: dict) -> str:
+def _drop_violating_sentences(text: str, facts: dict, skip: frozenset = frozenset()) -> str:
     kept = [s for s in re.split(r"(?<=[。！？；!?;])|\n+", text or "")
-            if s.strip() and not _check_sentence(s, facts)]
+            if s.strip() and not _check_sentence(s, facts, skip)]
     return "".join(kept).strip()
 
 
@@ -755,6 +838,100 @@ def _text_targets(doc: dict):
     for link in doc.get("links") or []:
         if isinstance(link, dict):
             yield link, "reason"
+    data = doc.get("data")
+    ashare = data.get("ashare") if isinstance(data, dict) else None
+    for row in (ashare.get("policy_highlights") if isinstance(ashare, dict) else None) or []:
+        if isinstance(row, dict):
+            yield row, "title"
+            yield row, "impact"
+
+
+# ---------- 股指口径（全站以北京时间为准） ----------
+# 本版主要股指的叫法 → indices.id；只认 INDEX_IDS 里有确定性事实的几只
+_INDEX_ALIAS = (
+    ("ndx", r"纳斯达克综合指数|纳斯达克指数|纳斯达克|纳指"),
+    ("spx", r"标普500指数|标普500|标普指数|标普(?!全球)"),
+    ("dji", r"道琼斯工业平均指数|道琼斯指数|道琼斯|道指"),
+    ("sse", r"上证指数|上证综指|沪指"),
+    ("hsi", r"恒生指数|恒指(?!科技)"),
+    ("n225", r"日经225指数|日经225|日经指数|日经"),
+    ("dax", r"德国DAX指数|德国DAX|DAX指数"),
+)
+_IDX_RE = re.compile("|".join(f"(?P<{i}>{pat})" for i, pat in _INDEX_ALIAS))
+_MOVE_RE = re.compile(r"^(?P<gap>[^，,。；;、]{0,6}?)(?P<dir>大涨|大跌|暴涨|暴跌|飙升|飙涨|重挫|上涨|下跌|收涨|收跌|涨|跌)(?:幅)?\s*(?P<pct>\d+(?:\.\d+)?)?\s*(?P<unit>[%％])?")
+# 句子里已有时间口径：北京时间、盘中/收盘、具体日期、前一日等
+_BASIS_MARK = re.compile(r"北京时间|盘中|收盘|盘初|早盘|尾盘|午盘|开盘|一度|\d{1,2}月\d{1,2}日|\d{1,2}日|昨[日天晚夜]?|前一?[日天交]|隔夜|此前|上周|上一交易日|当时")
+# 整句有效的日期类限定（「11月24日美股开盘，…道指跌0.20%」「上周五…已进入熊市」）；盘中 / 一度这类只在同一分句里才算
+_DATE_MARK = re.compile(r"北京时间|\d{1,2}月\d{1,2}日|上周[一二三四五六日末]?|周[一二三四五六日]|昨[日天晚夜]|前一?[日天]|前一交易日|上一交易日|此前|隔夜")
+_CAP_DAY = re.compile(r"市值[^。；;，,]{0,12}?(?:单日|一天|当日|一日|当天)[^。；;，,]{0,8}?(?:增加|增长|暴增|大增|飙升|蒸发|缩水|减少|跌去|增)[^。；;，,]{0,8}")
+_CAP_BASIS = re.compile(r"盘中|一度|峰值|最高|收盘|盘初|早盘|尾盘")
+_STREAK = re.compile(r"(?:[二三四五六七八九十两]|\d{1,2})连(?:跌|涨|阴|阳)|(?:进入|步入|陷入|跌入|入|转)熊(?:市)?|(?:进入|步入|入|转)牛(?:市)?")
+_STREAK_BASIS = re.compile(r"盘中|一度|收盘|盘初|早盘|尾盘|开盘|此前|曾|一度|\d{1,2}月\d{1,2}日|\d{1,2}日|势将|或将|恐将|逼近|濒临|终结|结束|止住")
+
+
+def _clause_of(sent: str, m: re.Match) -> str:
+    """匹配所在的分句（逗号 / 顿号 / 分号之间）：口径限定要写在同一分句里才算数。"""
+    start = max(sent.rfind(c, 0, m.start()) for c in "，,；;、") + 1
+    ends = [i for i in (sent.find(c, m.end()) for c in "，,；;、。") if i >= 0]
+    return sent[start: min(ends) if ends else len(sent)]
+
+
+def _pct_close(hit: dict, cp: float) -> bool:
+    """文字里的幅度与事实一致（允许按文字的小数位四舍五入：写「跌2%」对 -2.02 也算一致）。"""
+    tol = 0.5 * 10 ** -hit["digits"] + 0.011
+    return abs(hit["pct"] * hit["sign"] - cp) <= tol
+
+
+def index_view(index_facts) -> dict:
+    """index_facts → {id: {name, change_pct, basis}}；basis 是「北京时间11月25日05:00收盘」。"""
+    out = {}
+    for row in index_facts or []:
+        if isinstance(row, dict) and row.get("id"):
+            out[str(row["id"])] = {"name": row.get("name") or row["id"], "change_pct": row.get("change_pct"),
+                                   "basis": row.get("basis") or ""}
+    return out
+
+
+def _index_moves(sent: str):
+    """句子里每处「指数 + 涨/跌（+幅度）」：id、带符号的幅度、是否已有时间口径、插入点。"""
+    for m in _IDX_RE.finditer(sent):
+        ident = m.lastgroup
+        move = _MOVE_RE.match(sent[m.end():])
+        if not move:
+            continue
+        word = move.group("dir")
+        sign = -1 if "跌" in word or word == "重挫" else 1
+        pct = float(move.group("pct")) if move.group("pct") and move.group("unit") else None
+        clause_start = max(sent.rfind(c, 0, m.start()) for c in "，,。；;、") + 1
+        clause = sent[clause_start: m.end() + move.end()]
+        # 调用方可能传整段文字：日期类限定只看本句
+        s0 = max(sent.rfind(c, 0, m.start()) for c in "。！？；!?;\n") + 1
+        ends = [i for i in (sent.find(c, m.end()) for c in "。！？；!?;\n") if i >= 0]
+        dated = bool(_BASIS_MARK.search(clause) or _DATE_MARK.search(sent[s0: min(ends) if ends else len(sent)]))
+        yield {"id": ident, "sign": sign, "pct": pct, "dated": dated, "digits": len((move.group("pct") or "").partition(".")[2]),
+               "at": m.end(), "text": sent[m.start(): m.end() + move.end()]}
+
+
+def annotate_index_basis(text: str, index_facts) -> tuple[str, int]:
+    """确定性补口径：「纳指跌2.02%」且幅度与本版行情一致、没写时间 → 「纳指（北京时间11月25日01:06盘中）跌2.02%」。
+    对不上的数字不动（交给闸门检查 9）。返回 (新文字, 补了几处)。"""
+    view = index_view(index_facts) if isinstance(index_facts, list) else (index_facts or {})
+    if not text or not view:
+        return text, 0
+    inserts, seen = [], set()   # 同一句里同一口径只标第一处（「道指（…）涨、纳指跌、标普跌」）
+    for hit in _index_moves(text):
+        fact = view.get(hit["id"])
+        if not fact or hit["dated"] or hit["pct"] is None or not fact.get("basis") or not _is_num(fact.get("change_pct")):
+            continue
+        sent_no = len(re.findall(r"[。！？；!?;\n]", text[:hit["at"]]))
+        if (sent_no, fact["basis"]) in seen:
+            continue
+        if _pct_close(hit, float(fact["change_pct"])):
+            seen.add((sent_no, fact["basis"]))
+            inserts.append((hit["at"], f"（{fact['basis']}）"))
+    for at, tag in sorted(inserts, reverse=True):
+        text = text[:at] + tag + text[at:]
+    return text, len(inserts)
 
 
 # 指数点位误加百分号（「美元指数跌0.49%至103.82%」）：指数名后同一句里（可跨逗号）「至 / 报 / 收于…」紧跟的数字是点位，
@@ -789,12 +966,17 @@ def fix_index_percent(text: str) -> tuple[str, int]:
 _FIELD_MAX = {"title": 24}
 
 
-def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dict, field: str = "") -> str | None:
+def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dict, field: str = "",
+                  context: str = "") -> str | None:
     user = "已核实事实：\n" + "\n".join(f"- {line}" for line in facts.get("lines") or ["（无）"])
     user += "\n\n违规点：\n" + "\n".join(f"- [{check}] {detail}" for check, detail in problems)
     cap = _FIELD_MAX.get(field)
     if cap:
         user += f"\n\n这是事件标题：改写后仍是一句简短标题，不超过 {cap} 字，不要罗列具体价格和百分比。"
+    if context:
+        user += ("\n\n该事件的正文（参考原文）：\n" + context
+                 + "\n改写后的标题必须忠于正文主旨、与正文意思一致；只修掉违规表述，"
+                   "严禁把与本事件无关的「已核实事实」（今日量能、国家队、油价等）塞进标题去改变原事件。")
     user += "\n\n原文：\n" + text
     try:
         doc = client.chat_json(_GATE_SYS, user, "gate-fix")
@@ -804,6 +986,22 @@ def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dic
         return None
 
 
+def _story_is_past(story: dict, doc: dict) -> bool:
+    """事件本身是旧闻：正文带明确过去时间标记，或最新报道早于当期交易日（北京时间）/ 距本版超 24 小时。"""
+    if _PAST_MARK.search(str(story.get("brief") or "")):
+        return True
+    pub = _parse_dt(story.get("published_at"))
+    if pub is None:
+        return False
+    data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
+    ashare = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
+    trade_date = str(ashare.get("trade_date") or "")[:10]
+    if trade_date and pub.astimezone(_BJ).date().isoformat() < trade_date:
+        return True
+    generated = _parse_dt(doc.get("generated"))
+    return bool(generated and (generated - pub).total_seconds() > 24 * 3600)
+
+
 def apply_fact_gate(doc: dict, client=None) -> dict:
     """对 doc 就地执行语义事实闸门，返回报告并写 stats.gate_violations/gate_fixed。"""
     report = {"found": 0, "fixed": 0, "rewrites": 0, "drops": 0, "residual": 0}
@@ -811,13 +1009,9 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         return report
     facts = fact_view(doc.get("data") if isinstance(doc.get("data"), dict) else {})
 
-    # tier 完整性（契约检查 7）与 severity 合法性先走确定性修复
+    # severity 合法性先走确定性修复；tier 完整性（契约检查 7）放在文字闸门之后（删句可能清空深度字段）
     stories = [s for s in doc.get("stories") or [] if isinstance(s, dict)]
-    for story in stories:
-        if story.get("tier") == "deep" and not story.get("market_reaction") and not story.get("watch_next"):
-            story["tier"] = "brief"
-            report["found"] += 1
-            report["fixed"] += 1
+    story_ids = {id(s) for s in stories}
     if stories and any("severity" in s for s in stories):
         before = [s.get("severity") for s in stories]
         apply_severity(stories)
@@ -831,25 +1025,33 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         text = obj.get(field)
         if not isinstance(text, str) or not text.strip():
             continue
+        is_title = field == "title" and id(obj) in story_ids
+        skip = SAME_DAY_CHECKS if is_title and _story_is_past(obj, doc) else frozenset()
+        context = str(obj.get("brief") or "") if is_title else ""
         text, n_pct = fix_index_percent(text)
+        if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
+            text, n_basis = annotate_index_basis(text, facts.get("indices"))
+            n_pct += n_basis
         if n_pct:
             obj[field] = text
             report["found"] += n_pct
             report["fixed"] += n_pct
-        problems = find_violations(text, facts)
+        problems = find_violations(text, facts, skip)
         if not problems:
             continue
         report["found"] += len(problems)
-        fixed_text = _gate_rewrite(client, text, problems, facts, field) if client else None
+        fixed_text = _gate_rewrite(client, text, problems, facts, field, context) if client else None
+        if fixed_text and field != "title":
+            fixed_text = annotate_index_basis(fixed_text, facts.get("indices"))[0]
         cap = _FIELD_MAX.get(field)
         if cap and fixed_text is not None and len(fixed_text.strip()) > cap:
             fixed_text = None   # 超长的改写不算修好（曾把标题改成 49 字的行情罗列）
-        if fixed_text is not None and fixed_text.strip() and not find_violations(fixed_text, facts):   # 空串不算修好
+        if fixed_text is not None and fixed_text.strip() and not find_violations(fixed_text, facts, skip):   # 空串不算修好
             obj[field] = fixed_text
             report["fixed"] += len(problems)
             report["rewrites"] += 1
             continue
-        cleaned = _drop_violating_sentences(text, facts)
+        cleaned = _drop_violating_sentences(text, facts, skip)
         report["drops"] += 1
         report["fixed"] += len(problems)
         if cleaned:
@@ -865,8 +1067,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             bad_links.add(id(obj))
         else:
             obj[field] = ""
-        if find_violations(obj.get(field) or "", facts):
-            report["residual"] += len(find_violations(obj[field], facts))
+        if find_violations(obj.get(field) or "", facts, skip):
+            report["residual"] += len(find_violations(obj[field], facts, skip))
 
     if bad_links:
         doc["links"] = [link for link in doc.get("links") or [] if id(link) not in bad_links]
@@ -874,8 +1076,18 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if isinstance(stats, dict) and isinstance(stats.get("links"), int):
             stats["links"] = len(doc["links"])
 
+    demoted = 0
+    for story in stories:
+        if story.get("tier") == "deep" and not story.get("market_reaction") and not story.get("watch_next"):
+            story["tier"] = "brief"
+            demoted += 1
+    report["found"] += demoted
+    report["fixed"] += demoted
+
     stats = doc.setdefault("stats", {})
     if isinstance(stats, dict):
+        if demoted or "deep_stories" in stats:   # 统计值与实际 stories 严格一致
+            stats["deep_stories"] = sum(1 for s in stories if s.get("tier") == "deep")
         stats["gate_violations"] = int(report["residual"])
         stats["gate_fixed"] = int(report["fixed"])
     if report["found"]:
