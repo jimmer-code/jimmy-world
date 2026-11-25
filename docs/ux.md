@@ -207,14 +207,22 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 
 | 文件 | 职责 |
 |---|---|
-| `main.js` | 入口：加载数据、状态、右栏与抽屉、全局点击委托、版次翻页与往期弹层、快轨与实时大盘轮询、舞台高度 `fitStage()`、URL |
-| `map.js` | 地球引擎：投影与 3D / 平面变形、拖动惯性、缩放、自转、飞行、国家件数标签与大事标题卡、标签碰撞、连线、专题图层、悬停小卡、国家拾取 |
+| `main.js` | 薄入口：数据启动 `boot()`、整版渲染 `renderAll()`、脉搏条跑马灯、快跳药丸、声明式 `ACTIONS` 点击路由与 Umami 埋点 |
+| `drawer.js` | 三容器详情控制器：桌面右栏 `rail`、宽阅读抽屉 `reader`、手机底部抽屉 `sheet`（含拖动手势、返回栈 `stack`、键盘导航与 960px 断点交接） |
+| `live-sync.js` | 双快轨轮询控制器：协调 `calendar-live.json` 与 `market-live.json` 拉取、`visibilitychange` 恢复与往期隔离 |
+| `archive.js` | 版次翻页、往期归档弹层渲染与按需载入 |
+| `map.js` | 地球引擎薄门面：`createMap`、调色板 `MutationObserver`、`rAF` 调度、可见性/尺寸监听与 `globalThis.__jwMap` |
+| `map/projection.js` | 3D 正射 / 平面自然地球 900ms 变形插值、经纬投影 `P()`、晨昏线与国家拾取 |
+| `map/camera.js` | 拖动惯性、滚轮/双指缩放、自动旋转、大圆飞行、移动端双态触摸锁与 `jw:regionchange` 派发 |
+| `map/layout.js` | **零 DOM 纯几何布局引擎**：Beam-search 五件大事标题卡避让、通用标签碰撞 `placeLabels` 与线段-矩形求交（接入 Node 回归测试） |
+| `map/tooltip.js` | 毛玻璃悬停 / 钉住小卡定位与各专题浮卡模板 |
+| `map/themes/` | 两阶段绘制策略：`index.js` 编排光照层序 + `news.js` / `shipping.js` / `stocks.js`（光照层下国家着色 + 光照层上覆盖物与标签） |
 | `lanes.js` | 9 条全球主要航运干道航点与关联咽喉定义 |
 | `detail.js` | 四段式详情、列表、五件大事卡片、`.meta` |
 | `panels.js` | 右栏页签、主线页签与主线进展卡、全部要闻筛选 |
 | `barometer.js` | 脉搏条、右栏「市场」页、收盘与今晚双栏大卡（含与实时大盘去重）、全球数据各卡 |
-| `livecal.js` | 日程快轨 `calendar-live.json` 拉取、与版次日程按 `id` 合并及轮询调度 |
-| `marketlive.js` | 大盘走势 / 实时大盘 `market-live.json` 拉取、分时走势、收盘确定性概要与国家队柱图渲染 |
+| `livecal.js` | 日程快轨 `calendar-live.json` 纯函数合并与轮询计划 |
+| `marketlive.js` | 大盘走势 / 实时大盘 `market-live.json` 纯函数分时走势、收盘概要与国家队柱图渲染 |
 | `theme.js` | 主题切换与记忆 |
 | `util.js` | 字典、类别、SVG 图标、格式化、早晚两期筛选 `publicEditions`、旧版次兼容推算、URL 状态 |
 

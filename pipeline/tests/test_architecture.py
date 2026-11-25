@@ -1,9 +1,10 @@
-"""架构适应度测试：用 AST 守住几条只能靠纪律维持的边界。
+"""架构适应度测试：用 AST 守住只能靠纪律维持的跨层边界与模块规模。
 
 不引入任何新依赖，只读源码做静态检查：
-- 常驻快轨脚本必须只用标准库（tencent 上它们是单文件拷贝，跑在没装依赖的 python3 里）；
-- validation 包不得反向依赖业务编排模块（stories / edition / layers / data_notes）；
-- 拆分后的文件不得再长回单体。
+- 常驻快轨脚本（calendar_live.py / market_live.py）只用 Python 标准库；
+- validation / layers / stories 三大包严格单向依赖，不反向耦合、不产生循环引用；
+- 纯确定性内核（layers/facts.py、layers/basis.py）零网络与零 LLM 依赖；
+- 已拆分后的前后端模块单文件受行数上限守护，防止再次膨胀回单体。
 """
 
 from __future__ import annotations
@@ -14,11 +15,18 @@ import sys
 from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1]
+REPO = PIPELINE.parent
 JWORLD = PIPELINE / "jworld"
 VALIDATION = JWORLD / "validation"
+LAYERS = JWORLD / "layers"
+STORIES = JWORLD / "stories"
+WEB_JS = REPO / "web" / "js"
 
 LIVE_POLLERS = ("calendar_live.py", "market_live.py")
 FORBIDDEN_VALIDATION_DEPS = ("stories", "edition", "layers", "data_notes")
+FORBIDDEN_LAYERS_DEPS = ("stories", "edition", "validate", "validation", "data_notes")
+FORBIDDEN_STORIES_DEPS = ("layers",)
+FORBIDDEN_PURE_IMPORTS = ("urllib", "http", "requests", "httpx", "socket")
 FILE_LINE_CAP = 460
 FACADE_LINE_CAP = 120
 
@@ -37,9 +45,8 @@ def _imports(path: Path):
             yield node.module or "", node.level
 
 
-def _resolved_targets(path: Path):
+def _resolved_targets(path: Path, package: list[str]):
     """把 import 解析成绝对模块路径；from X import y 连 y 一起给出。"""
-    package = ["jworld", "validation"]   # 这些文件都在 jworld/validation/ 下
     for node in ast.walk(_parse(path)):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -81,7 +88,7 @@ def test_validation_layer_boundaries():
     assert files, "validation 包为空"
 
     for path in files:
-        for target in _resolved_targets(path):
+        for target in _resolved_targets(path, ["jworld", "validation"]):
             parts = [p for p in target.split(".") if p]
             if len(parts) < 2 or parts[0] != "jworld":
                 continue
@@ -90,9 +97,54 @@ def test_validation_layer_boundaries():
             )
 
 
-def test_validation_file_size_cap():
-    """拆分后的每个文件都保持在可读尺寸内。"""
-    for path in sorted(VALIDATION.glob("*.py")) + [JWORLD / "validate.py"]:
+def test_layers_package_boundaries_and_pure_core():
+    """layers 包不反向依赖 stories/edition/validation；facts.py 与 basis.py 零网络、零 LLM。"""
+    files = sorted(LAYERS.glob("*.py"))
+    assert files, "layers 包为空"
+
+    for path in files:
+        for target in _resolved_targets(path, ["jworld", "layers"]):
+            parts = [p for p in target.split(".") if p]
+            if len(parts) >= 2 and parts[0] == "jworld":
+                assert parts[1] not in FORBIDDEN_LAYERS_DEPS, (
+                    f"layers/{path.name} 反向依赖了 {target!r}"
+                )
+
+    for pure_name in ("facts.py", "basis.py"):
+        path = LAYERS / pure_name
+        assert path.exists(), f"缺少纯事实模块 {path}"
+        for target in _resolved_targets(path, ["jworld", "layers"]):
+            parts = [p for p in target.split(".") if p]
+            assert parts and parts[0] not in FORBIDDEN_PURE_IMPORTS, (
+                f"layers/{pure_name} 不应引入网络库 {target!r}"
+            )
+            if len(parts) >= 2 and parts[0] == "jworld":
+                assert parts[1] != "llm", f"layers/{pure_name} 不应引入 LLM 模块 {target!r}"
+
+
+def test_stories_package_boundaries():
+    """stories 包不直接 import layers（数据层通过 build() 参数注入，保持解耦）。"""
+    files = sorted(STORIES.glob("*.py"))
+    assert files, "stories 包为空"
+
+    for path in files:
+        for target in _resolved_targets(path, ["jworld", "stories"]):
+            parts = [p for p in target.split(".") if p]
+            if len(parts) >= 2 and parts[0] == "jworld":
+                assert parts[1] not in FORBIDDEN_STORIES_DEPS, (
+                    f"stories/{path.name} 直接依赖了 {target!r}"
+                )
+
+
+def test_refactored_packages_file_size_caps():
+    """已拆分的三大 Python 包与 validate 门面保持在可读尺寸内。"""
+    targets = (
+        sorted(VALIDATION.glob("*.py"))
+        + [JWORLD / "validate.py"]
+        + sorted(LAYERS.glob("*.py"))
+        + sorted(STORIES.glob("*.py"))
+    )
+    for path in targets:
         lines = _line_count(path)
         assert lines <= FILE_LINE_CAP, f"{path} 有 {lines} 行，超过 {FILE_LINE_CAP} 行上限"
 
@@ -113,8 +165,9 @@ def test_validate_facade_stays_thin():
     )
 
 
-def test_validation_modules_import_independently():
-    """包的每个模块都能独立 import（没有隐式的前后顺序依赖）。"""
-    for path in sorted(VALIDATION.glob("*.py")):
-        module = "jworld.validation" if path.stem == "__init__" else f"jworld.validation.{path.stem}"
-        importlib.import_module(module)
+def test_refactored_modules_import_independently():
+    """已拆分三大包的每个子模块都能独立 import（无循环初始化顺序依赖）。"""
+    for pkg_name, pkg_dir in (("validation", VALIDATION), ("layers", LAYERS), ("stories", STORIES)):
+        for path in sorted(pkg_dir.glob("*.py")):
+            module = f"jworld.{pkg_name}" if path.stem == "__init__" else f"jworld.{pkg_name}.{path.stem}"
+            importlib.import_module(module)
