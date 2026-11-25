@@ -27,7 +27,8 @@ def wscn_item(id_, when, title, importance=2, actual="", forecast="", previous="
 
 
 WSCN_DOC = {"code": 20000, "data": {"items": [
-    wscn_item(15840, datetime(2026, 11, 24, 15, 0, tzinfo=UTC), "11月谘商会消费者信心指数", 2, "103.3", "92.1", "91.7"),
+    wscn_item(15840, datetime(2026, 11, 24, 15, 0, tzinfo=UTC), "11月谘商会消费者信心指数", 3, "103.3", "92.1", "91.7"),
+    wscn_item(15841, datetime(2026, 11, 24, 15, 0, tzinfo=UTC), "10月个人收入环比", 2, "0.4", "0.3", "0.2", unit="%"),   # 有高影响时不拿中影响凑数
     wscn_item(15901, datetime(2026, 11, 25, 13, 30, tzinfo=UTC), "10月核心PCE物价指数环比", 4, "", "0.3", "0.3", unit="%"),
     wscn_item(15902, datetime(2026, 11, 25, 13, 30, tzinfo=UTC), "11月21日当周首次申请失业救济人数(万人)", 3, "", "20", "20.3", unit="万人"),
     wscn_item(1, datetime(2026, 11, 24, 14, 0, tzinfo=UTC), "华为发布会", 4, ctype="FE", country="CN"),       # 事件不是数据
@@ -88,21 +89,24 @@ def test_parse_wscn_filters_and_builds_rows():
     assert cb["status"] == "released" and cb["actual"] == "103.3"
     assert cb["surprise"] == "beat" and cb["surprise_zh"] == "高于预期"
     assert cb["time_bj"] == "2026-11-24 23:00" and cb["release_at"] == "2026-11-24T15:00:00Z"
-    assert cb["impact"] == "medium" and cb["country_zh"] == "美国" and cb["source"] == "wscn"
+    assert cb["impact"] == "high" and cb["country_zh"] == "美国" and cb["source"] == "wscn"
     assert pce["status"] == "upcoming" and pce["impact"] == "high"
     assert pce["forecast"] == "0.3%" and pce["actual"] is None and pce["surprise"] is None
     assert claims["forecast"] == "20"  # 单位已写在标题里，不重复加
     assert not any(k.startswith("_") for r in rows for k in r)
 
 
-def test_select_economic_keeps_highs_and_fills_nearest_medium():
+def test_select_economic_prefers_high_only_and_falls_back_when_no_high():
     base = datetime(2026, 11, 25, 13, 30, tzinfo=UTC)
     items = [wscn_item(100 + i, base, f"高{i}", 3, forecast="1") for i in range(3)]
-    items += [wscn_item(200 + i, NOW + timedelta(hours=i + 1), f"中{i}", 2, forecast="1") for i in range(20)]
+    items += [wscn_item(200 + i, NOW + timedelta(hours=i + 1), f"中{i}", 2, forecast="1") for i in range(10)]
     rows = cl.select_economic(cl.parse_wscn({"data": {"items": items}}, NOW), NOW, limit=6)
-    ids = {r["id"] for r in rows}
-    assert {"wscn-100", "wscn-101", "wscn-102"} <= ids
-    assert {"wscn-200", "wscn-201", "wscn-202"} <= ids and len(rows) == 6  # 离现在最近的 3 条中影响
+    # 有高影响时不拿中影响硬凑条数
+    assert [r["id"] for r in rows] == ["wscn-100", "wscn-101", "wscn-102"]
+    # 完全没有高影响时，最多兜底 ECO_FALLBACK_MEDIUM 条离现在最近的中影响
+    med_only = [wscn_item(200 + i, NOW + timedelta(hours=i + 1), f"中{i}", 2, forecast="1") for i in range(10)]
+    fallback = cl.select_economic(cl.parse_wscn({"data": {"items": med_only}}, NOW), NOW, limit=6)
+    assert [r["id"] for r in fallback] == ["wscn-200", "wscn-201"]
 
 
 def test_fetch_economic_prefers_wscn():
@@ -215,6 +219,25 @@ def test_fetch_earnings_unknown_session_and_window():
     assert rows[0]["time_bj"] is None and rows[0]["session_zh"] == "待定"
     assert rows[0]["release_at"] == "2026-11-24T21:05:00Z"  # 内部按盘后 16:05 估算
     assert cl.fetch_earnings(now, fetcher({})) is None
+
+
+def test_fetch_earnings_filters_midcaps_and_keeps_megacaps_and_watchlist():
+    now = datetime(2026, 11, 24, 14, 30, tzinfo=UTC)
+    mid = {**DELL, "symbol": "ADSK", "name": "Autodesk", "marketCap": "$53,000,000,000"}
+    watch = {**DELL, "symbol": "LI", "name": "Li Auto Inc.", "marketCap": "$10,460,000,000"}
+    fetch = fetcher({"calendar/earnings?date=2026-11-24": nasdaq_cal(DELL, mid, watch), "calendar/earnings": nasdaq_cal()})
+    rows = cl.fetch_earnings(now, fetch)
+    assert [r["symbol"] for r in rows] == ["DELL", "LI"]
+
+
+def test_fed_filter_drops_supervision_noise_keeps_monetary_policy():
+    assert not layers._is_relevant_fed_event(
+        "Vice Chair for Supervision Bowman",
+        "Speech - Vice Chair for Supervision Bowman",
+        "Modernizing Bank Supervision: A Shared Agenda",
+    )
+    assert layers._is_relevant_fed_event("Governor Waller", "Speech - Governor Waller", "Economic Outlook")
+    assert layers._is_relevant_fed_event("Chair Powell", "FOMC Press Conference", "Monetary Policy")
 
 
 # ---------------------------------------------------------------- 调度
