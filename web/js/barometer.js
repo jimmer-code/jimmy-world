@@ -164,11 +164,9 @@ export function ashareCard(ed, cover = null) {
   const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, "领跌行业", "ind-down", { dropUpLead: true, pad });
   const pol = (Array.isArray(a.policy_highlights) ? a.policy_highlights : []).filter((x) => x && x.title).slice(0, 4);
   if (!idx.length && !turn && !breadth && !ind && !pol.length && !nt) return "";
-  const note = ed.data_notes?.ashare;
   const pill = ashPill(a, ed);
   return `<article class="tile brief" id="baro-ashare">
     <header class="tile-h"><h3>${cover ? "A 股复盘" : ashTitle(a, ed)}</h3>${pill ? `<span class="pill num">${esc(pill)}</span>` : ""}</header>
-    ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
     <div class="ash-top${idx.length ? "" : " is-solo"}">
       ${idx.length ? `<ul class="stocks">${idx.map(([zh, x]) => stockRow(zh, fmtNum(num(x.price), 2), x.change_pct)).join("")}</ul>` : ""}
       ${turn || breadth || nt ? `<div class="ash-stats">
@@ -289,10 +287,8 @@ export function calendarCard(ed, live = LIVE_OFF) {
   const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + earnGroup(earn, live.earnOpen);
   if (!body) return "";
   const pm = editionKind(ed) === "pm";
-  const note = ed.data_notes?.calendar;
   return `<article class="tile brief" id="baro-calendar">
     <header class="tile-h"><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header>
-    ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
     <div class="cal">${body}</div>
   </article>`;
 }
@@ -467,10 +463,9 @@ export function renderPulse(ed, geo) {
 }
 
 /* ---------- 全球数据 Bento ---------- */
-function tile(id, title, chip, body, { cls = "", note = "", sub = "", tools = "" } = {}) {
+function tile(id, title, chip, body, { cls = "", sub = "", tools = "" } = {}) {
   return `<article class="tile ${cls}" id="${id}">
     <header class="tile-h"><h3>${title}</h3>${tools}${chip ? `<span class="pill num">${chip}</span>` : ""}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</header>
-    ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
     ${body}
   </article>`;
 }
@@ -479,7 +474,7 @@ function tile(id, title, chip, body, { cls = "", note = "", sub = "", tools = ""
 const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"];
 const idxRank = (x) => { const i = IDX_RANK.indexOf(String(x?.id || "").toLowerCase()); return i < 0 ? IDX_RANK.length : i; };
 
-function marketsTile(m, note, today = "") {
+function marketsTile(m, today = "") {
   if (!m || typeof m !== "object") return "";
   const q = (x, unit) => stockRow(x.name || x.id, fmtNum(x.price), x.change_pct, unit || "");
   const groups = [];
@@ -492,7 +487,7 @@ function marketsTile(m, note, today = "") {
   if (!groups.length) return "";
   const asof = m.asof ? `${fmtDay(m.asof)} ${fmtClock(m.asof)}` : "";
   return tile("baro-markets", "市场与商品", asof, `<div class="mk-groups">${groups.map(([t, rows]) =>
-    `<section><h4>${t}</h4><ul class="stocks">${rows.join("")}</ul></section>`).join("")}</div>`, { cls: "t-markets", note });
+    `<section><h4>${t}</h4><ul class="stocks">${rows.join("")}</ul></section>`).join("")}</div>`, { cls: "t-markets" });
 }
 
 // 汇率：默认人民币视角（fx.cny 当日数据；旧版次用 cny_rates / rate 换算兜底）。
@@ -500,7 +495,7 @@ function marketsTile(m, note, today = "") {
 export const FX_KEY = "jworld.fx";
 const fxBasis = () => { try { return localStorage.getItem(FX_KEY) === "usd" ? "usd" : "cny"; } catch { return "cny"; } };
 
-function fxTile(fx, markets, note) {
+function fxTile(fx, markets) {
   if (!fx || typeof fx !== "object") return "";
   const cny = cnyRows(fx), pair = pairRows(fx);
   if (!cny && !pair) return "";
@@ -524,18 +519,26 @@ function fxTile(fx, markets, note) {
     <p class="fx-base">${esc(head)}</p>
     <ul class="cny">${view.rows.map((x) => row(esc(x.label), fmtNum(x.rate, dec(x)), x.unit, x.chg)).join("")}</ul>
     <p class="fx-foot">${esc(foot)}</p>`, {
-    cls: "t-fx", note,
+    cls: "t-fx",
     tools: both ? `<span class="seg seg-sm fx-seg" role="group" aria-label="汇率基准">
       <button type="button" data-fx="cny" aria-pressed="${cnyView}">人民币</button>
       <button type="button" data-fx="usd" aria-pressed="${!cnyView}">美元基准</button></span>` : "",
   });
 }
 
-function yieldsTile(ed, note) {
+function yieldsTile(ed) {
   const ys = yieldEntries(ed);
   if (!ys.length) return "";
   const cell = (x) => (x == null ? `<td class="num">—</td>` : `<td class="num">${fmtNum(x, 2)}</td>`);
-  return tile("baro-yields", "国债收益率", "", `${yieldChart(ys)}
+  const yc = ed?.data?.derived_facts?.us_yield_curve;
+  const us = ed?.data?.yields?.US, cn = ed?.data?.yields?.CN;
+  const us2 = tenor(us, "2Y"), us10 = tenor(us, "10Y"), cn10 = tenor(cn, "10Y");
+  const s210 = num(yc?.spread_2s10s_bp) ?? (us2 != null && us10 != null ? Math.round((us10 - us2) * 100) : null);
+  const sCnUs = num(yc?.cn_us_10y_bp) ?? (cn10 != null && us10 != null ? Math.round((cn10 - us10) * 100) : null);
+  const bp = (v) => `${v > 0 ? "+" : ""}${Math.round(v)}bp`;
+  const chip = s210 != null ? `美2–10Y ${bp(s210)}` : "";
+  const sub = sCnUs != null ? `中美10Y ${bp(sCnUs)}` : "";
+  return tile("baro-yields", "国债收益率", chip, `${yieldChart(ys)}
     <table class="ytab">
       <thead><tr><th>国家</th><th>2年</th><th>10年</th><th>30年</th><th></th></tr></thead>
       <tbody>${ys.map(([k, val]) => {
@@ -543,10 +546,10 @@ function yieldsTile(ed, note) {
         return `<tr class="y-${k}"><th><i class="ydot"></i>${YZH[k]}<small class="num">${dateMD(val.date)}</small></th>${cell(tenor(val, "2Y"))}${cell(tenor(val, "10Y"))}${cell(tenor(val, "30Y"))}<td><span class="ystate ${s.cls}">${s.zh}</span></td></tr>`;
       }).join("")}</tbody>
     </table>
-    <p class="fx-foot">单位 %，圆点是 10 年期；日期是各国最近一个交易日</p>`, { cls: "t-yields", note });
+    <p class="fx-foot">单位 %，圆点是 10 年期；日期是各国最近一个交易日</p>`, { cls: "t-yields", sub });
 }
 
-function shipsTile(ed, note) {
+function shipsTile(ed) {
   const cps = (ed.data?.chokepoints || []).filter((c) => Number.isFinite(c.week));
   if (!cps.length) return "";
   const asof = cps.map((c) => c.asof).filter(Boolean).sort().pop();
@@ -566,10 +569,10 @@ function shipsTile(ed, note) {
       <span class="cp-v num">${fmtNum(c.week, 1)}<small>艘/天</small></span>
       ${shipPct(p)}
     </button></li>`;
-  }).join("")}</ul>${sorted.length > core ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${sorted.length} 条通道</button>` : ""}`, { cls: "t-ships", note, sub: lag ? `数据滞后 ${lag} 天` : "" });
+  }).join("")}</ul>${sorted.length > core ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${sorted.length} 条通道</button>` : ""}`, { cls: "t-ships", sub: lag ? `数据滞后 ${lag} 天` : "" });
 }
 
-function quakesTile(ed, geo, note) {
+function quakesTile(ed, geo) {
   // 视觉顺序按严重程度：橙 / 红色预警 → 5.5 级以上强震 → 有地名的绿色关注 → 其余地震（多了折叠）。
   // 没有国家 / 海域、只有机器编号的绿色关注项直接不显示
   const qs = [...(ed.data?.quakes || [])].map((q, i) => ({ q, i })).filter(({ q }) => Number.isFinite(q?.mag)).sort((a, b) => b.q.mag - a.q.mag);
@@ -580,6 +583,8 @@ function quakesTile(ed, geo, note) {
   const alerts = ds.filter(({ z }) => z.rank >= 2), watch = ds.filter(({ z }) => z.rank < 2);
   const strong = qs.filter(({ q }) => q.mag >= 5.5), minor = qs.filter(({ q }) => q.mag < 5.5);
   const showMinor = minor.length - 4 >= 3 ? 4 : minor.length;
+  const chip = qs.length ? `最强 ${qs[0].q.mag.toFixed(1)} 级` : "";
+  const sub = alerts.length ? `${alerts.length} 项高危预警` : qs.length ? `共 ${qs.length} 次地震` : "";
   const dzList = (rows) => rows.length ? `<ul class="dzs">${rows.map(({ d, i, z }) => `<li><button type="button" class="dzrow" data-dz="${i}">
       <span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span>
       <span class="dz-n">${esc(z.name)}</span><span class="dz-t">${esc(z.type)}</span></button></li>`).join("")}</ul>` : "";
@@ -587,19 +592,18 @@ function quakesTile(ed, geo, note) {
       <span class="qk-m num">${q.mag.toFixed(1)}</span>
       <span class="qk-p">${esc(quakePlace(q, geo))}</span>
       <span class="qk-t num">${fmtDay(q.time)} ${fmtClock(q.time)}</span></button></li>`).join("")}</ul>` : "";
-  return tile("baro-quakes", "地震与灾害", "", `
+  return tile("baro-quakes", "地震与灾害", chip, `
     ${dzList(alerts)}${qkList(strong)}${dzList(watch)}${qkList(minor, showMinor)}
-    ${minor.length - showMinor >= 3 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${qs.length} 次地震</button>` : ""}`, { cls: "t-quakes", note });
+    ${minor.length - showMinor >= 3 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${qs.length} 次地震</button>` : ""}`, { cls: "t-quakes", sub });
 }
 
 export function renderBarometer(ed, geo) {
-  const n = ed?.data_notes || {};
   const d = ed?.data || {};
   return [
-    marketsTile(d.markets, n.markets, bjDateStr(ed?.generated)),
-    fxTile(d.fx, d.markets, n.fx),
-    shipsTile(ed, n.chokepoints),
-    yieldsTile(ed, n.yields),
-    quakesTile(ed, geo, n.quakes),
+    marketsTile(d.markets, bjDateStr(ed?.generated)),
+    fxTile(d.fx, d.markets),
+    shipsTile(ed),
+    yieldsTile(ed),
+    quakesTile(ed, geo),
   ].filter(Boolean).join("");
 }
