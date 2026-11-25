@@ -126,6 +126,7 @@ export function createProjection(rc) {
   function countryAt(x, y) {
     const ll = lngLatAt(x, y);
     if (!ll) return null;
+    if (!rc.bboxes) rc.bboxes = rc.feats.map((f) => d3.geoBounds(f));
     for (let i = 0; i < rc.feats.length; i++) {
       const [[w0, s0], [e0, n0]] = rc.bboxes[i];
       if (ll[1] < s0 - 0.5 || ll[1] > n0 + 0.5) continue;

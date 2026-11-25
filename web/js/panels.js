@@ -175,7 +175,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
   }
 
   return {
-    setContext(c) {
+    setContext(c, { deferBelowFold = false } = {}) {
       ctx = c;
       sorted = [...c.stories].sort((a, b) => {
         const ra = c.topRank.has(a.id) ? c.topRank.get(a.id) : 99;
@@ -185,6 +185,13 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
       rankView = "top";
       region = "global";
       Object.assign(catF, { china: false, cat: "all", region: "all", q: "", all: false, sort: "imp" });
+      if (!deferBelowFold) {
+        renderThreads();
+        renderCatalog();
+      }
+    },
+    renderBelowFold() {
+      if (!ctx) return;
       renderThreads();
       renderCatalog();
     },

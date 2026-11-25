@@ -8,11 +8,36 @@
 <meta name="description" content="今日世界要闻：可拖动旋转的交互式地球、五件大事、A 股复盘、今晚美股日程与全球数据。">
 <title>今日世界</title>
 <script>try{if(localStorage.getItem("jworld.theme")==="dark"){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#07090e"}}catch(e){}</script>
-<link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/jetbrains-mono-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="data/countries.json" as="fetch" crossorigin fetchpriority="high">
+<link rel="preload" href="data/latest.json" as="fetch" crossorigin fetchpriority="high">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%230071e3'/%3E%3Cpath d='M3.6 12h16.8M12 3.4c2.4 2.3 3.6 5.2 3.6 8.6s-1.2 6.3-3.6 8.6M12 3.4C9.6 5.7 8.4 8.6 8.4 12s1.2 6.3 3.6 8.6' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
-<!-- 访问统计：ops-hub 自建 Umami（jimmy-world 站点），只在线上域名计数；auto-track 关闭，改由 main.js 每次真实加载手动记一次，站内 hash 导航不计 pageview -->
-<script defer src="https://analytics.kangupiao.cn/script.js" data-website-id="30452539-fdf1-4d05-b36a-9c8cf6c20124" data-domains="world.acity.me" data-auto-track="false"></script>
+<!-- dev-modulepreload:start -->
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/data-cache.js">
+<link rel="modulepreload" href="js/map.js">
+<link rel="modulepreload" href="js/map/projection.js">
+<link rel="modulepreload" href="js/map/camera.js">
+<link rel="modulepreload" href="js/map/layout.js">
+<link rel="modulepreload" href="js/map/tooltip.js">
+<link rel="modulepreload" href="js/map/themes/index.js">
+<link rel="modulepreload" href="js/map/themes/news.js">
+<link rel="modulepreload" href="js/map/themes/shipping.js">
+<link rel="modulepreload" href="js/map/themes/stocks.js">
+<link rel="modulepreload" href="js/panels.js">
+<link rel="modulepreload" href="js/barometer.js">
+<link rel="modulepreload" href="js/drawer.js">
+<link rel="modulepreload" href="js/detail.js">
+<link rel="modulepreload" href="js/live-sync.js">
+<link rel="modulepreload" href="js/livecal.js">
+<link rel="modulepreload" href="js/marketlive.js">
+<link rel="modulepreload" href="js/archive.js">
+<link rel="modulepreload" href="js/mobile-tabs.js">
+<!-- dev-modulepreload:end -->
+<script defer src="vendor/d3-geo.min.js" fetchpriority="high"></script>
+<script type="module" src="js/main.js" fetchpriority="high"></script>
 </head>
 <body>
 <header class="top">
@@ -153,7 +178,7 @@
 </dialog>
 
 <noscript><p class="noscript">请启用 JavaScript 以显示地球与要闻。</p></noscript>
-<script src="vendor/d3.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<!-- 访问统计：移至 body 末尾并低优先级异步加载，不与首屏核心资源争抢带宽 -->
+<script defer fetchpriority="low" src="https://analytics.kangupiao.cn/script.js" data-website-id="30452539-fdf1-4d05-b36a-9c8cf6c20124" data-domains="world.acity.me" data-auto-track="false"></script>
 </body>
 </html>

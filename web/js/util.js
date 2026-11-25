@@ -392,10 +392,11 @@ export function sparkPath(vals, w, h, pad = 2) {
   return vs.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
 }
 
-// 国家查询：坐标 → 中文国名（灾害 / 地震的地点兜底）
+// 国家查询：坐标 → 中文国名（灾害 / 地震的地点兜底）；质心延迟到首次查询才算，不阻塞首屏挂载
 export function makeGeo(countries) {
   const feats = (countries?.features || []).filter((f) => f.properties?.zh);
-  const cents = feats.map((f) => ({ zh: f.properties.zh, c: d3.geoCentroid(f), f }));
+  let cents = null;
+  const getCents = () => (cents ??= feats.map((f) => ({ zh: f.properties.zh, c: d3.geoCentroid(f), f })));
   const byIso = new Map(feats.map((f) => [f.properties.iso, f.properties]));
   return {
     byIso,
@@ -405,7 +406,7 @@ export function makeGeo(countries) {
       if (hit) return { zh: hit.properties.zh, sea: false };
       let best = null;
       let bd = Infinity;
-      for (const x of cents) {
+      for (const x of getCents()) {
         const dd = d3.geoDistance(x.c, [lng, lat]);
         if (dd < bd) { bd = dd; best = x; }
       }
@@ -469,8 +470,11 @@ export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const isDesktop = () => matchMedia("(min-width: 960px)").matches;
 
-export async function getJSON(url) {
-  const res = await fetch(url, { cache: "no-store" });
+export async function getJSON(url, { revalidate = true, priority } = {}) {
+  const init = {};
+  if (revalidate) init.cache = "no-cache";
+  if (priority) init.priority = priority;
+  const res = await fetch(url, init);
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.json();
 }

@@ -1,6 +1,9 @@
 // 入口：加载数据，串起地球、抽屉控制器、下方 Bento、快轨与往期；全局点击走声明式路由。
 // 入口：加载数据，串起地球、右侧栏 / 手机抽屉、下方 Bento 各区；版次前后翻页与往期弹窗；维护 URL 状态。
-import { getJSON, parseHash, editionSortKey, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, icon, hotIds } from "./util.js";
+import { parseHash, editionSortKey, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, icon, hotIds, makeGeo } from "./util.js";
+import { bootEdition, registerSW, trackUmami, yieldToMain } from "./data-cache.js";
+import { LIVE_URL } from "./livecal.js";
+import { MARKET_LIVE_URL } from "./marketlive.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { createPanels, TABS } from "./panels.js";
@@ -15,8 +18,9 @@ const $ = (id) => document.getElementById(id);
 const railEl = $("rail"), sheetEl = $("sheet"), sheetBody = $("sheetBody"), scrim = $("scrim");
 const readerEl = $("reader"), readerBody = $("readerBody"), readerScrim = $("readerScrim");
 const pulseWrap = $("pulseWrap"), pulseEl = $("pulse"), jumpPill = $("jumpPill"), archiveModal = $("archiveModal");
+const countriesUrl = () => document.documentElement.dataset.countriesSrc || "data/countries.json";
 const state = {
-  index: [], countries: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
+  index: [], countries: null, geo: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
   // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
   view: { kind: "tabs" }, stack: [], tab: "news", sel: null, seq: [], marketHtml: "", reader: { open: false, stash: null, trigger: null },
 }; initTheme(document.body); initChangelog({ getEl: $ });
@@ -47,7 +51,7 @@ const archive = createArchive({
     drawer.sheetClose({ silent: true }); drawer.closeReader({ silent: true });
     if (keepE) { liveSync.live.doc = null; liveSync.mkt.doc = null; }  // 往期版次：丢掉快轨，严格隔离
   },
-  onRender: () => { renderAll(); liveSync.liveSync(); liveSync.mktFetch(); },
+  onRender: (prefetched) => { renderAll(); liveSync.liveSync({ prefetched: prefetched?.calP }); liveSync.mktFetch({ prefetched: prefetched?.mktP }); },
 });
 
 const MODES = [["news", "要闻", () => true], ["ships", "航运", (d) => d.chokepoints?.length], ["stocks", "股市", (d) => d.markets?.world?.length]];
@@ -262,36 +266,45 @@ function pillCheck() {
 }
 addEventListener("scroll", pillCheck, { passive: true });
 
-/* ---------- 渲染整版 ---------- */
+/* ---------- 渲染整版（首屏优先，首屏以下让出一帧再构建） ---------- */
+let renderSeq = 0;
+function syncIndexUi() {
+  if (!state.ed) return;
+  const pub = archive.pubList(); const key = editionSortKey(state.ed.id);
+  $("edLabel").textContent = archive.edLabel(state.ed.id); $("edPick").disabled = pub.length < 2;
+  $("edPrev").disabled = !pub.some((x) => editionSortKey(x.id) < key); $("edNext").disabled = !pub.some((x) => editionSortKey(x.id) > key);
+}
 function renderAll() {
-  const ed = state.ed; const stories = (ed.stories || []).filter((s) => s && s.id != null);
-  const byId = new Map(stories.map((s) => [s.id, s])); const top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5);
-  state.ctx = {
-    stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])), hot: hotIds(ed),
-    links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed),
-  }; Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], sel: null, seq: [] });
+  const seq = ++renderSeq, ed = state.ed, stories = (ed.stories || []).filter((s) => s && s.id != null);
+  const byId = new Map(stories.map((s) => [s.id, s])), top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5), d = ed.data || {}, p = bjParts(ed.generated);
+  state.ctx = { stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])), hot: hotIds(ed), links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed) };
+  Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], sel: null, seq: [] });
   if (!TABS.some(([id]) => id === state.tab)) state.tab = "news";
 
-  const pub = archive.pubList(); $("edLabel").textContent = archive.edLabel(ed.id); $("edPick").disabled = pub.length < 2;
-  // 版次名已在中间的版次按钮里（早报 / 晚报 / 最新），品牌旁的时段徽章不再重复显示
-  // 旧链接打开的非早晚版次不在列表里：按时间先后找左右邻居
-  $("editionBadge").hidden = true; const key = editionSortKey(ed.id); $("edPrev").disabled = !pub.some((x) => editionSortKey(x.id) < key);
-  $("edNext").disabled = !pub.some((x) => editionSortKey(x.id) > key); const p = bjParts(ed.generated);
-  // 顶栏右侧更新时间：桌面完整「15:00 更新」，手机上 .upd-short 只留「15:00」（样式里切换）
+  // 顶栏 + 首屏控件在 map.mount 前一次性落定，避免首屏重复 drawScene 与多次回流
+  syncIndexUi(); $("editionBadge").hidden = true;
   $("edTime").innerHTML = p ? `<span class="upd-full"><span class="num">${p.hh}:${p.mm}</span> 更新</span><span class="upd-short num">${p.hh}:${p.mm}</span>` : "";
-  renderHeadline($("headline"), ed.headline); $("mapSkeleton").hidden = true; setPulse(renderPulse(ed, null)); fitStage();
-  map.mount(ed, state.countries); const geo = map.geo(); setPulse(renderPulse(ed, geo)); renderModes(); renderRegions(); setMode("news");
-  renderView();
+  renderHeadline($("headline"), ed.headline); $("mapSkeleton").hidden = true;
+  if (!state.geo && state.countries) state.geo = makeGeo(state.countries);
+  setPulse(renderPulse(ed, state.geo)); renderModes(); renderRegions(); $("mapCap").hidden = true; $("mapCap").innerHTML = ""; renderLegend();
+  fitStage(); map.mount(ed, state.countries); renderView();
 
-  // 市场焦点：首屏正下方的双栏大卡（早报晚报都放这里，标题随早晚报变化）；日程在最新版次叠加快轨
-  const opt = liveSync.liveOpt(); const calView = liveSync.liveEd(); liveSync.mkt.coverKey = JSON.stringify(liveSync.mktCover());
-  const briefing = renderBriefing(calView, opt, liveSync.mktCover()); $("briefing").innerHTML = liveSync.marketLiveHtml() + briefing;
-  $("sec-briefing").hidden = !$("briefing").children.length; $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
-  state.marketHtml = marketTab(calView, { hasBriefing: !!briefing, live: opt });
-
-  panels.setContext(state.ctx); drawer.renderRail(); const baro = renderBarometer(ed, geo); $("baro").innerHTML = baro;
-  $("sec-baro").hidden = !baro; renderJump(); mobileTabs.resetForEdition(); requestAnimationFrame(syncPulse);
+  const hasBrief = !!(d.ashare || d.calendar || liveSync.marketLiveHtml());
+  const hasBaro = !!(d.markets || d.fx || d.chokepoints?.length || d.yields || d.quakes?.length || d.disasters?.length);
+  $("sec-briefing").hidden = !hasBrief; $("sec-threads").hidden = !state.ctx.threads.length; $("sec-baro").hidden = !hasBaro; $("sec-all").hidden = !stories.length;
+  state.marketHtml = marketTab(liveSync.liveEd(), { hasBriefing: hasBrief, live: liveSync.liveOpt() });
+  panels.setContext(state.ctx, { deferBelowFold: true }); drawer.renderRail(); mobileTabs.resetForEdition();
   $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
+
+  yieldToMain().then(() => {
+    if (seq !== renderSeq || state.ed !== ed) return;
+    liveSync.mkt.coverKey = JSON.stringify(liveSync.mktCover());
+    const briefing = renderBriefing(liveSync.liveEd(), liveSync.liveOpt(), liveSync.mktCover());
+    $("briefing").innerHTML = liveSync.marketLiveHtml() + briefing; $("sec-briefing").hidden = !$("briefing").children.length;
+    $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
+    panels.renderBelowFold(); const baro = renderBarometer(ed, map.geo() || state.geo);
+    $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; renderJump(); mobileTabs.syncBar(); syncPulse();
+  });
 }
 function fail(err) {
   console.error(err); $("bootError").hidden = false; $("stage").hidden = true; renderHeadline($("headline"), ""); setPulse("");
@@ -299,15 +312,16 @@ function fail(err) {
 async function boot() {
   $("bootError").hidden = true; $("stage").hidden = false; const h = parseHash();
   try {
-    const [index, countries] = await Promise.all([
-      getJSON("data/index.json").catch(() => []),
-      state.countries ? Promise.resolve(state.countries) : getJSON("data/countries.json"),
-    ]);
-    state.index = (Array.isArray(index) ? index : []).slice()
-      .sort((a, b) => editionSortKey(b?.id) - editionSortKey(a?.id) || String(b?.id).localeCompare(String(a?.id)));
-    state.countries = countries; const latest = state.index[0]?.id; const ed = await archive.loadEdition(h.e, latest);
-    archive.applyEdition(ed, { keepE: !!h.e && ed.id === h.e && ed.id !== latest });
-    if (h.s != null && state.ctx.byId.has(h.s)) drawer.openStory(h.s);
+    await bootEdition({
+      hash: h, countries: state.countries, countriesUrl: countriesUrl(), sortKey: editionSortKey,
+      marketUrl: MARKET_LIVE_URL, calendarUrl: LIVE_URL, loadEdition: archive.loadEdition, isStaleView: () => state.keepE,
+      onIndex: (sorted, opts) => { if (!opts?.fromSnap || !state.index.length) { state.index = sorted; syncIndexUi(); } },
+      onPaint: ({ countries, ed, keepE, mktSnap, calSnap, prefetched, initial }) => {
+        state.countries = countries; if (mktSnap) liveSync.mkt.doc = mktSnap; if (calSnap) liveSync.live.doc = calSnap;
+        archive.applyEdition(ed, { keepE, prefetched });
+        if (initial && h.s != null && state.ctx.byId.has(h.s)) drawer.openStory(h.s);
+      },
+    });
   } catch (err) { fail(err); }
 }
 $("retryBtn").addEventListener("click", boot);
@@ -315,12 +329,4 @@ window.addEventListener("hashchange", () => {
   const h = parseHash(); if (!state.ed) return;
   if (h.e && h.e !== state.ed.id) { archive.loadAndApply(h.e); return; }
   if (h.s != null && h.s !== state.sel && state.ctx.byId.has(h.s)) drawer.openStory(h.s);
-}); boot();
-
-// Umami 手动埋点（script 标签 data-auto-track="false"）：一次真实加载只记一个 pageview，站内 hash 导航不计数
-(function trackUmami() {
-  let n = 0;
-  const tryTrack = () => {
-    if (window.umami?.track) window.umami.track(); else if (++n < 20) setTimeout(tryTrack, 500);
-  }; tryTrack();
-})();
+}); boot(); registerSW(); trackUmami();

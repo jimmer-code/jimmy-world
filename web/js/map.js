@@ -176,7 +176,7 @@ export function createMap({ el, on }) {
       rc.lanes = (edition.data?.chokepoints || []).length ? buildLanes(edition.data.chokepoints) : []; rc.st.focusQ = null;
       if (countries !== rc.mountedCountries) {
         rc.feats = (countries?.features || []).filter((f) => f.properties?.iso);
-        rc.LAND = { type: "FeatureCollection", features: rc.feats }; rc.bboxes = rc.feats.map((f) => d3.geoBounds(f));
+        rc.LAND = { type: "FeatureCollection", features: rc.feats }; rc.bboxes = null;
         rc.geo = makeGeo(countries); rc.mountedCountries = countries;
       }
       rc.themes.news.buildCountryMarks();

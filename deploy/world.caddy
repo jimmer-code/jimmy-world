@@ -3,8 +3,11 @@
 
 world.acity.me {
     root * /var/www/world
-    encode gzip zstd
-    file_server
+    # 优先提供构建期最高压缩比预压缩文件（.zst/.br/.gz，零运行时 CPU）；未命中再按 zstd → gzip 实时压缩
+    encode zstd gzip
+    file_server {
+        precompressed zstd br gzip
+    }
 
     header {
         X-Robots-Tag "noindex, nofollow"
@@ -17,15 +20,25 @@ world.acity.me {
         respond "ok" 200
     }
 
-    # 版次数据、日程快轨、实时大盘随时刷新：不缓存，保证打开就是最新一版
+    # 第 1 层（严格不可变）：内容指纹静态资源（JS/CSS/d3-geo/字体/countries），一年强缓存，零网络请求
+    @immutable path /assets/*
+    header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+    # 第 2 层（历史归档不可变）：往期版次生成后不再修改，一年强缓存
+    @editions path /data/editions/*
+    header @editions Cache-Control "public, max-age=31536000, immutable"
+
+    # 第 3 层（可变入口与实时数据）：no-cache（保留 ETag 304 零字节校验与 bfcache，绝不用 no-store）
+    @entry path / /index.html /sw.js
+    header @entry Cache-Control "no-cache"
+
     @data path /data/latest.json /data/index.json /data/calendar-live.json /data/market-live.json
     header @data Cache-Control "no-cache"
 
-    # 历史版次不会再变
-    @editions path /data/editions/*
-    header @editions Cache-Control "public, max-age=86400"
+    # 兜底路径（兼容旧链接或未指纹化静态路径）
+    @countries path /data/countries.json
+    header @countries Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
 
-    # 代码和字体：短缓存，改版后最多 10 分钟生效
-    @assets path /js/* /css/* /vendor/* /fonts/*
-    header @assets Cache-Control "public, max-age=600"
+    @legacy_assets path /js/* /css/* /vendor/* /fonts/*
+    header @legacy_assets Cache-Control "public, max-age=600, stale-while-revalidate=86400"
 }
