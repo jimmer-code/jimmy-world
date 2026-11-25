@@ -100,7 +100,7 @@ site/data/
                      "commodities":[{"id":"brent","name":"布伦特原油","price":86.53,"change_pct":-0.17,"unit":"美元/桶","trade_date":"2026-11-24"}],
                      // 股指（indices / world / world[].extra）另带 session："intraday"（当地常规交易时段内、行情是当地今天的）或 "close"。
                      // 由 layers._exchange_session 按交易所当地时区与开收盘时间确定性判定（不建节假日表：trade_date 早于当地今天即 close）；
-                     // trade_date 缺失时补成当地最近一个已开盘的交易日，股指的 trade_date 不再为 null
+                     // 当地尚未开盘或周末时，即使数据源提前翻到今天日期也回退到上一个工作日（绝不产生未来收盘时间）；trade_date 缺失时同上补齐，股指 trade_date 不再为 null
                      // bj_time：口径对应的北京时间「YYYY-MM-DD HH:MM」——盘中＝抓取时刻，收盘＝该交易日当地收盘时刻（美股 11/24 收盘＝"2026-11-25 05:00"）。
                      // 全站给人看的时间以北京时间为准：前端与文案写口径一律用 bj_time，trade_date 只作当地交易日内部判断
                      "indices":[{"id":"ndx","name":"纳斯达克","price":23603.2,"change_pct":-2.02,"region":"americas","iso":"USA","trade_date":"2026-11-24","session":"intraday","bj_time":"2026-11-25 01:06"}],
@@ -116,7 +116,7 @@ site/data/
 
     "ashare": {                                   // 可选：A 股盘面复盘（抓不到为 null）
       "asof": "2026-11-24T07:05:00Z",
-      "trade_date": "2026-11-24",                 // YYYY-MM-DD
+      "trade_date": "2026-11-24",                 // YYYY-MM-DD（09:30 开盘前优先沿用上一交易日完整收盘快照，不拿全零盘前数据覆盖昨收）
       "session": "closed",                        // closed|intraday|prev_close
       "indices": [
         { "id": "sse", "name": "上证指数", "price": 3555.49, "change_pct": 0.47, "amount_bn": 5121.3 }
@@ -255,7 +255,7 @@ D 步喂给 LLM 的数据摘要（`stories.data_summary`）里 `fx` 也只含 `a
 判定按 `cat` 分流，各用各的词表，不跨类共享：
 
 - `conflict`：完整的核威胁短语（核武器 / 核弹 / 核打击 / 核威胁 / 核试验 / 核泄漏 / 核设施 / 核危机 / 核威慑 / 拥核，**不认单字「核」**）与空袭、轰炸、导弹、大规模袭击 / 冲突、入侵、开战、宣战、遇袭、恐袭、爆炸、人质、屠杀、政变、戒严、宵禁及对应英文。
-- `disaster`：红色预警、紧急状态、遇难、身亡、丧生、死伤、失联、强震、海啸、特大洪水、洪灾、火山喷发、野火、山火、坠机、坠毁、沉船、坍塌及对应英文。
+- `disaster`：红色预警、紧急状态、死亡、遇难、身亡、丧生、死伤、失联、地震、强震、海啸、台风、飓风、特大洪水、洪水、洪灾、火山喷发、火山、野火、山火、坠机、坠毁、沉船、坍塌及对应英文。
 - `economy`：熔断、崩盘、闪崩、主权 / 债务违约、金融 / 货币 / 流动性危机、银行挤兑，或市场语境下单日涨跌幅 ≥ 5%（CPI / GDP / 同比等宏观增速不算）。
 
 「东京核心区」「核心 PCE」「核实 / 审核」都不会命中。
@@ -264,7 +264,7 @@ D 步喂给 LLM 的数据摘要（`stories.data_summary`）里 `fx` 也只含 `a
 
 ## 日程快轨 `data/calendar-live.json`
 
-慢轨是版次里的 `data.calendar`，每天两版、写死不变。快轨是 tencent 上常驻的采集器（`deploy/calendar-live/`，`jworld/calendar_live.py`，只用标准库）独立刷新的侧挂文件，只管「这条数据出没出、出了多少」：
+慢轨是版次里的 `data.calendar`（随每档版次写死不变，流水线每天 7 档，前端公开早晚两期）。快轨是 tencent 上常驻的采集器（`deploy/calendar-live/`，`jworld/calendar_live.py`，只用标准库）独立刷新的侧挂文件，只管「这条数据出没出、出了多少」：
 
 ```jsonc
 {
@@ -382,7 +382,7 @@ tencent 上常驻的采集器（`deploy/market-live/`，`jworld/market_live.py`�
 }
 ```
 
-按 `published_at` 倒序。`/search.json` 与原有 Astro 页面不变。jimmy-world 优先读 `world-feed.json`，失败回退 `search.json`（此时 `time` 为 null，按上文「时间线」规则不得作为当日行情依据）。
+按 `published_at` 倒序。`/search.json` 与原有 Astro 页面不变。jimmy-world 优先读 `world-feed.json`（接口正常但时间窗内无新条目时返回空列表，不回退无时间戳的 `search.json`），仅接口失败或为空时回退 `search.json`（此时 `time` 为 null，按上文「时间线」规则不得作为当日行情依据）。
 
 ### `https://panel.kangupiao.cn/nt/live.json`（panel 提供，交易日实时、收盘后定格）
 
