@@ -1,0 +1,283 @@
+// 专题策略编排与场景绘制：国家色批严格位于晨昏线 / 球体光照下，标记、引线、标签与浮层严格位于光照上。
+import { catOf, clipText, quakePlace, disasterZh, reducedMotion } from "../../util.js";
+import { placeLabels } from "../layout.js";
+import { TAU, NE_Y } from "../projection.js";
+import { createNewsTheme } from "./news.js";
+import { createShippingTheme } from "./shipping.js";
+import { createStocksTheme } from "./stocks.js";
+
+export function createThemes(rc) {
+  const news = createNewsTheme(rc);
+  const shipping = createShippingTheme(rc);
+  const stocks = createStocksTheme(rc);
+  const byMode = { news, ships: shipping, stocks };
+  const active = () => byMode[rc.st.mode] || news;
+
+  function groups() {
+    if (rc.groupsCache) return rc.groupsCache;
+    const m = new Map();
+    const add = (key, fill, line, f) => {
+      if (!fill) return;
+      if (!m.has(key)) m.set(key, { fill, line, list: [] });
+      m.get(key).list.push(f);
+    };
+    active().countryGroups?.(rc, add);
+    const order = ["h0", "h1", "h2", "h3", "h4", "dim", "thread", "nd", "d1", "d2", "d3", "d4", "u1", "u2", "u3", "u4", "sel"];
+    rc.groupsCache = order.filter((k) => m.has(k)).map((k) => {
+      const g = m.get(k);
+      return { fill: g.fill, line: g.line, fc: { type: "FeatureCollection", features: g.list } };
+    });
+    return rc.groupsCache;
+  }
+
+  function drawDisaster(now, obstacles, items) {
+    const f = rc.st.focusQ;
+    const { ctx, pal } = rc;
+    for (const q of f.mag != null ? [f] : []) {
+      const p = rc.projection.P(q.lng, q.lat);
+      if (!p) continue;
+      const r = 4 + Math.max(q.mag - 4, 0) ** 1.5 * 5;
+      const strong = q.mag >= 5.5;
+      ctx.globalAlpha = p.a * 0.16;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, TAU);
+      ctx.fillStyle = pal.qk;
+      ctx.fill();
+      ctx.globalAlpha = p.a;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pal.qk;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.2, 0, TAU);
+      ctx.fill();
+      if (strong && !reducedMotion()) {
+        const ph = (now % 2600) / 2600;
+        ctx.globalAlpha = p.a * (1 - ph) * 0.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + ph * 18, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = p.a;
+      }
+      rc.hits.push({ x: p.x, y: p.y, r: Math.max(r, 13), type: "qk", q });
+      if (strong) items.push({ key: `q-${q.time}-${q.lng}`, x: p.x, y: p.y, r: r + 2, a: p.a, fs: 12, wt: 500, parts: [{ t: `${q.mag.toFixed(1)}级 ${clipText(quakePlace(q, rc.geo), 8)}` }], prio: q.mag * 10 });
+    }
+    (f.mag == null ? [f] : []).forEach((d) => {
+      const p = rc.projection.P(d.lng, d.lat);
+      if (!p) return;
+      const z = disasterZh(d, rc.geo);
+      const lv = String(d.level || "Green").toLowerCase();
+      ctx.globalAlpha = p.a;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 10);
+      ctx.lineTo(p.x + 9, p.y + 6);
+      ctx.lineTo(p.x - 9, p.y + 6);
+      ctx.closePath();
+      ctx.fillStyle = pal.lv[lv] || pal.lv.green;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pal.ring;
+      ctx.stroke();
+      rc.hits.push({ x: p.x, y: p.y - 1, r: 14, type: "dz", d });
+      obstacles.push({ x: p.x - 10, y: p.y - 11, w: 20, h: 18 });
+      if (z.rank >= 2) items.push({ key: `d-${d.lng}-${d.lat}`, x: p.x, y: p.y, r: 11, a: p.a, fs: 12, wt: 500, parts: [{ t: clipText(z.name, 10) }], prio: 60 + z.rank });
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawLabels(list) {
+    const { ctx, pal } = rc;
+    for (const L of list) {
+      if (!L.forced && (L.a ?? 1) < 0.45) continue;
+      ctx.globalAlpha = Math.max(L.a ?? 1, 0.88);
+      ctx.save();
+      ctx.shadowColor = pal.labelShadow;
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 3;
+      rc.rr(L.x, L.y, L.w, L.h, L.h / 2);
+      ctx.fillStyle = pal.labelBg;
+      ctx.fill();
+      ctx.restore();
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = pal.labelLine;
+      rc.rr(L.x + 0.25, L.y + 0.25, L.w - 0.5, L.h - 0.5, L.h / 2);
+      ctx.stroke();
+      let x = L.x + 10;
+      const cy = L.y + L.h / 2;
+      if (L.cat) {
+        ctx.beginPath();
+        ctx.arc(x + 3, cy, 3.5, 0, TAU);
+        ctx.fillStyle = pal.cat[catOf(L.cat)].c;
+        ctx.fill();
+        x += 11;
+      }
+      ctx.font = L.font;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const p of L.parts) {
+        ctx.fillStyle = p.c || pal.labelInk;
+        ctx.fillText(p.t, x, cy + 0.5);
+        x += rc.measure(p.t, L.font);
+      }
+      if (L.id != null) rc.hits.push({ rect: L, type: "story", id: L.id });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawScene(now) {
+    if (!rc.ed || !rc.LAND || !rc.pal) return;
+    rc.updateBlocks(now);
+    rc.projection.setup();
+    const t = rc.morph;
+    const gl = 1 - t;
+    const R = rc.proj.scale();
+    const [cx, cy] = rc.proj.translate();
+    const { ctx, pal, path } = rc;
+    ctx.setTransform(rc.dpr, 0, 0, rc.dpr, 0, 0);
+    ctx.clearRect(0, 0, rc.w, rc.h);
+    ctx.globalAlpha = 1;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    if (pal.stars) {
+      ctx.fillStyle = pal.star;
+      for (const s of rc.stars) {
+        ctx.globalAlpha = s.a;
+        ctx.beginPath();
+        ctx.arc(s.x * rc.w, s.y * rc.h, s.r, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (gl > 0.01) {
+      ctx.globalAlpha = gl;
+      if (pal.shadow) {
+        ctx.save();
+        const rx = R * 0.8;
+        ctx.translate(cx, cy + R * 0.97);
+        ctx.scale(1, 0.13);
+        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+        gr.addColorStop(0, pal.shadow);
+        gr.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = gr;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      const ga = ctx.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.17);
+      ga.addColorStop(0, pal.atmo);
+      ga.addColorStop(0.32, pal.atmoMid);
+      ga.addColorStop(1, pal.atmo0);
+      ctx.fillStyle = ga;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.17, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.beginPath();
+    path(rc.SPHERE);
+    if (t < 0.5) {
+      const go = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.04, cx, cy, R * 1.02);
+      go.addColorStop(0, pal.oceanHi);
+      go.addColorStop(0.58, pal.oceanMid);
+      go.addColorStop(1, pal.oceanLo);
+      ctx.fillStyle = go;
+    } else {
+      const ext = NE_Y * R;
+      const go = ctx.createLinearGradient(0, cy - ext, 0, cy + ext);
+      go.addColorStop(0, pal.oceanMid);
+      go.addColorStop(0.5, pal.oceanHi);
+      go.addColorStop(1, pal.oceanMid);
+      ctx.fillStyle = go;
+    }
+    ctx.fill();
+    ctx.beginPath();
+    path(rc.GRAT);
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = pal.grat;
+    ctx.stroke();
+    ctx.beginPath();
+    path(rc.LAND);
+    ctx.fillStyle = pal.land;
+    ctx.fill();
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = pal.border;
+    ctx.stroke();
+
+    // 第一阶段：专题国家色批（要闻热度 / 股市涨跌与无数据斜纹）必须在夜影与球体光照之下。
+    for (const g of groups()) {
+      ctx.beginPath();
+      path(g.fc);
+      ctx.fillStyle = g.fill;
+      ctx.fill();
+      if (g.line) { ctx.lineWidth = 0.8; ctx.strokeStyle = g.line; ctx.stroke(); }
+    }
+    if (rc.st.hoverIso) {
+      const f = rc.feats.find((x) => x.properties.iso === rc.st.hoverIso);
+      if (f) { ctx.beginPath(); path(f); ctx.fillStyle = pal.hover; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = pal.selLine; ctx.stroke(); }
+    }
+    if (pal.nightA > 0) {
+      ctx.fillStyle = pal.night;
+      ctx.globalAlpha = pal.nightA / 4;
+      for (const ring of rc.projection.nightPaths()) { ctx.beginPath(); path(ring); ctx.fill(); }
+      ctx.globalAlpha = 1;
+    }
+    if (gl > 0.01) {
+      ctx.save();
+      ctx.beginPath();
+      path(rc.SPHERE);
+      ctx.clip();
+      ctx.globalAlpha = gl * gl;
+      let gr = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R);
+      gr.addColorStop(0, "rgba(0,0,0,0)");
+      gr.addColorStop(1, pal.shade);
+      ctx.fillStyle = gr;
+      ctx.fillRect(Math.max(0, cx - R), Math.max(0, cy - R), Math.min(rc.w, 2 * R), Math.min(rc.h, 2 * R));
+      const sx = cx - R * 0.42;
+      const sy = cy - R * 0.5;
+      gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.95);
+      gr.addColorStop(0, pal.spec);
+      gr.addColorStop(1, pal.spec0);
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, rc.w, rc.h);
+      ctx.restore();
+      ctx.globalAlpha = gl;
+      ctx.beginPath();
+      path(rc.SPHERE);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = pal.rim;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (t > 0.5) {
+      ctx.beginPath();
+      path(rc.SPHERE);
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = pal.outline;
+      ctx.stroke();
+    }
+
+    // 第二阶段：航线、关联弧、标记、国家标签、标题卡、灾害 pin 与一般标签必须在光照之上。
+    rc.hits = [];
+    rc.pinPos.clear();
+    const obstacles = [];
+    const modeItems = [];
+    const settled = t === 0 || t === 1;
+    if (rc.st.mode === "news" && rc.st.focusQ) drawDisaster(now, obstacles, modeItems);
+    active().drawOverlay(rc, now, obstacles, modeItems);
+    if (rc.st.mode !== "news" && rc.st.focusQ) drawDisaster(now, obstacles, modeItems);
+    if (settled) {
+      const sorted = modeItems.sort((a, b) => (b.forced ? 1 : 0) - (a.forced ? 1 : 0) || (b.prio || 0) - (a.prio || 0));
+      drawLabels(placeLabels(sorted, obstacles, {
+        bounds: { x0: 8, y0: 8, x1: rc.w - rc.inset - 8, y1: rc.h - 8 },
+        blocks: rc.blocks,
+        measure: rc.measure,
+        fontOf: rc.fontOf,
+      }));
+    }
+    ctx.globalAlpha = 1;
+    rc.tt.placeTip();
+  }
+
+  return { news, shipping, stocks, active, groups, drawDisaster, drawLabels, drawScene };
+}
