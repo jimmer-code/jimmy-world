@@ -85,6 +85,8 @@ def _direction(item: dict) -> int:
 
 # 方向相反且时间差超过这个小时数 → 认定跨过转折点，硬拆两簇
 _DIR_TURN_GAP_H = 12.0
+# 方向冲突簇对的相似度达到这个值才认定「同一主题被反转」，较旧簇打 superseded
+_REVERSAL_SIM = 0.62
 
 
 def _bigram_jaccard(a: str, b: str) -> float:
@@ -494,7 +496,18 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
     groups = [groups[i] for i in keep]
     group_hours = [group_hours[i] for i in keep]
     group_dirs = [group_dirs[i] for i in keep]
+    group_entities = [group_entities[i] for i in keep]
     centroids = [centroids[i] for i in keep]
+    superseded: set[int] = set()
+
+    def note_reversal(a: int, b: int, sim: float) -> None:
+        """同主题方向相反、跨转折点的簇对：保留较新簇，较旧簇标记为「已被反转」。"""
+        if sim < _REVERSAL_SIM:
+            return
+        ents_a, ents_b = group_entities[a], group_entities[b]
+        if ents_a and ents_b and not (ents_a & ents_b):
+            return   # 实体互不重叠，不是同一主题
+        superseded.add(a if group_hours[a] > group_hours[b] else b)
 
     # 灰区簇对：只比较质心，用矩阵乘法极速定位 [0.58, max(threshold, 0.84)) 交由 Jev 仲裁
     gray_hi = max(threshold, 0.84)
@@ -507,9 +520,12 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
                 sim = float(pair_mat[a, b])
                 if sim < 0.58:
                     continue
+                raw_sim = sim   # 反转判定用未经时间衰减的相似度：跨转折点本来就隔着时间
                 delta = abs(group_hours[a] - group_hours[b])
                 if delta > 18:
                     sim -= min(0.22, (delta - 18) / 48 * 0.22)
+                if _pair_conflict(a, b):
+                    note_reversal(a, b, raw_sim)
                 if 0.58 <= sim < gray_hi:
                     pair = {"a": a, "b": b, "similarity": round(sim, 4)}
                     if _pair_conflict(a, b):
@@ -524,9 +540,12 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
                     sim = sum(x * y for x, y in zip(va, vb)) / den
                 else:
                     sim = _sparse_cosine(centroids[a], centroids[b])
+                raw_sim = sim
                 delta = abs(group_hours[a] - group_hours[b])
                 if delta > 18:
                     sim -= min(0.22, (delta - 18) / 48 * 0.22)
+                if _pair_conflict(a, b):
+                    note_reversal(a, b, raw_sim)
                 if 0.58 <= sim < gray_hi:
                     pair = {"a": a, "b": b, "similarity": round(sim, 4)}
                     if _pair_conflict(a, b):
@@ -558,5 +577,6 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
             "is_china_hint": any(_is_china_item(items[i]) for i in ids),
             "has_zh": any(items[i].get("zh") for i in ids),
             "tightness": round(sum(sims) / len(sims), 4),
+            "superseded": pos in superseded,
         })
     return {"clusters": result, "gray_pairs": gray_pairs[:100], "vectors": vectors}
