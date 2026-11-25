@@ -49,6 +49,7 @@ def fact_view(data: dict | None) -> dict:
 
     for key in ("ashare_volume_trend", "ashare_national_team", "us_yield_curve"):
         add_line(facts.get(key))
+    add_line(facts.get("fed_rates"))
     for row in facts.get("fx_facts") or []:
         add_line(row)
     for row in facts.get("commodity_facts") or []:

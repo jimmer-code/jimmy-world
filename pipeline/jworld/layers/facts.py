@@ -204,6 +204,84 @@ def _fact_macro_releases(cal: dict | None, limit: int = 6) -> list[dict]:
     return out[:limit]
 
 
+def _bj_md_hm(value) -> str:
+    """「YYYY-MM-DD HH:MM」（北京时间字符串）→「M月D日 HH:MM」。"""
+    try:
+        day, hm = str(value or "").strip().split(" ", 1)
+        _year, month, date = [int(x) for x in day.split("-")]
+        return f"{month}月{date}日 {hm[:5]}"
+    except (ValueError, TypeError):
+        return ""
+
+
+def _fed_range_text(rng) -> str:
+    return f"{rng[0]:.2f}%–{rng[1]:.2f}%" if isinstance(rng, list) and len(rng) == 2 else ""
+
+
+def _fed_target_phrase(consensus: dict) -> str:
+    target = None
+    low, high = consensus.get("target_low"), consensus.get("target_high")
+    if low is not None and high is not None:
+        target = [low, high]
+    if not target:
+        return ""
+    bp = consensus.get("bp")
+    if bp == 50:
+        return f"升至 {target[0]:.2f}% 以上"
+    if bp == -50:
+        return f"降至 {target[1]:.2f}% 以下"
+    rng = _fed_range_text(target)
+    if bp == 0:
+        return f"维持 {rng}"
+    return f"{'升至' if isinstance(bp, (int, float)) and bp > 0 else '降至'} {rng}"
+
+
+def _fact_fed_rates(fed_rates: dict | None) -> dict:
+    """美联储利率预期事实句：现行区间、下次会议、主流预期、鹰鸽尾部与上次决议对比。"""
+    fed = fed_rates if isinstance(fed_rates, dict) else None
+    meeting = (fed or {}).get("next_meeting")
+    if not isinstance(meeting, dict):
+        return {"state": "unknown", "text": ""}
+    parts = []
+    current = fed.get("current") if isinstance(fed.get("current"), dict) else {}
+    low, high, effr = (_number(current.get(k)) for k in ("low", "high", "effr"))
+    if low is not None and high is not None:
+        effr_txt = f"，EFFR 为 {effr:.2f}%" if effr is not None else ""
+        parts.append(f"现行联邦基金目标区间为 {low:.2f}%–{high:.2f}%{effr_txt}")
+    when = _bj_md_hm(meeting.get("time_bj"))
+    if when:
+        sep = "，本场含点阵图" if meeting.get("has_sep") else ""
+        parts.append(f"下次 FOMC 决议将于北京时间 {when} 公布{sep}")
+    consensus = meeting.get("consensus") if isinstance(meeting.get("consensus"), dict) else {}
+    if consensus.get("label") and _number(consensus.get("prob")) is not None:
+        delta = _number(consensus.get("delta_1d"))
+        move = f"，较昨日 {delta:+.1f} 个百分点" if delta not in (None, 0) else ""
+        target = _fed_target_phrase(consensus)
+        target_txt = f"，对应利率{target}" if target else ""
+        parts.append(f"市场预期{consensus['label']} 的概率为 {consensus['prob']:.1f}%{move}{target_txt}")
+    scenarios = meeting.get("scenarios") if isinstance(meeting.get("scenarios"), dict) else {}
+    hawk, dove = scenarios.get("hawkish") or {}, scenarios.get("dovish") or {}
+    if hawk.get("label") and dove.get("label"):
+        parts.append(f"高于预期（偏鹰）概率 {_number(hawk.get('prob')) or 0:.1f}%，低于预期（偏鸽）概率 {_number(dove.get('prob')) or 0:.1f}%")
+    last = fed.get("last_decision") if isinstance(fed.get("last_decision"), dict) else {}
+    if last.get("actual_label") and last.get("surprise_zh"):
+        day = _bj_md_hm(last.get("time_bj")).split(" ", 1)[0]
+        exp = f"（会前预期{last.get('expected_label')} {_number(last.get('expected_prob')) or 0:.1f}%）" if last.get("expected_label") else ""
+        parts.append(f"上次{day}决议{last['actual_label']}，{last['surprise_zh']}{exp}")
+    dot_plot = fed.get("dot_plot") if isinstance(fed.get("dot_plot"), dict) else {}
+    cols = [c for c in dot_plot.get("columns") or [] if isinstance(c, dict) and _number(c.get("median")) is not None]
+    if cols:
+        meds = "、".join(f"{c.get('label') or c.get('key')} {c['median']:.2f}%" for c in cols[:3])
+        lr = next((c for c in cols if c.get("key") == "longer_run"), None)
+        if lr and lr not in cols[:3]:
+            meds += f"、长期 {lr['median']:.2f}%"
+        label = f"{dot_plot['label']} " if dot_plot.get("label") else ""
+        parts.append(f"{label}SEP 点阵图中位数：{meds}")
+    return {"state": "ready", "consensus_key": consensus.get("key"), "consensus_prob": consensus.get("prob"),
+            "hawkish_prob": hawk.get("prob"), "dovish_prob": dove.get("prob"),
+            "text": "；".join(parts) + ("。" if parts else "")}
+
+
 def compute_derived_facts(data: dict | None) -> dict:
     """从一整份数据层 dict 算出 derived_facts（data 即 fetch_layers 的返回）。"""
     data = data or {}
@@ -215,4 +293,5 @@ def compute_derived_facts(data: dict | None) -> dict:
         "commodity_facts": _fact_commodities(data.get("markets")),
         "index_facts": _fact_indices(data.get("markets")),
         "macro_releases": _fact_macro_releases(data.get("calendar")),
+        "fed_rates": _fact_fed_rates(data.get("fed_rates")),
     }

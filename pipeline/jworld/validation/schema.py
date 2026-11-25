@@ -378,6 +378,32 @@ def validate_edition(
         for key in ("economic", "fed_speakers", "earnings"):
             if calendar.get(key) is not None and not isinstance(calendar[key], list):
                 err(f"data.calendar.{key} 必须是数组")
+    fed_rates = data.get("fed_rates")
+    if fed_rates is not None:
+        if not isinstance(fed_rates, dict): err("data.fed_rates 必须是对象或 null")
+        else:
+            if fed_rates.get("current") is not None and not isinstance(fed_rates["current"], dict): err("data.fed_rates.current 必须是对象或 null")
+            next_meeting = fed_rates.get("next_meeting")
+            if not isinstance(next_meeting, dict): err("data.fed_rates.next_meeting 必须是对象")
+            else:
+                missing = [key for key in ("id", "date", "release_at", "time_bj") if not isinstance(next_meeting.get(key), str) or not next_meeting[key]]
+                if missing: err("data.fed_rates.next_meeting 缺少非空字符串字段：" + ",".join(missing))
+                outcomes = next_meeting.get("outcomes")
+                if not isinstance(outcomes, list) or not outcomes: err("data.fed_rates.next_meeting.outcomes 必须是非空数组")
+                else:
+                    for index, row in enumerate(outcomes):
+                        where = f"data.fed_rates.next_meeting.outcomes[{index}]"
+                        if not isinstance(row, dict) or not isinstance(row.get("key"), str): err(f"{where} 缺少 key")
+                        elif not _is_num(row.get("prob")) or not 0 <= row["prob"] <= 100: err(f"{where}.prob 必须是 0-100 的数字")
+                        elif row.get("bp") not in (-50, -25, 0, 25, 50): err(f"{where}.bp 必须是 -50/-25/0/25/50")
+                if not isinstance(next_meeting.get("consensus"), dict): err("data.fed_rates.next_meeting.consensus 必须是对象")
+            meetings = fed_rates.get("meetings")
+            if not isinstance(meetings, list): err("data.fed_rates.meetings 必须是数组")
+            else:
+                for index, row in enumerate(meetings):
+                    if not isinstance(row, dict) or not row.get("id") or not row.get("date"): err(f"data.fed_rates.meetings[{index}] 缺少 id/date")
+                    elif row.get("consensus_prob") is not None and not _is_num(row["consensus_prob"]): err(f"data.fed_rates.meetings[{index}].consensus_prob 必须是数字或 null")
+            if any(fed_rates.get(k) is not None and not isinstance(fed_rates[k], dict) for k in ("last_decision", "dot_plot")): err("data.fed_rates.last_decision/dot_plot 必须是对象或 null")
     markets = data.get("markets")
     if isinstance(markets, dict):
         for key in ("commodities", "indices", "crypto", "world"):

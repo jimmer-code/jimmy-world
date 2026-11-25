@@ -179,6 +179,64 @@ site/data/
       ]
     },
 
+    "fed_rates": {                              // 可选：美联储利率预期与 FOMC（抓不到为 null）。概率主源 Polymarket，故障自动回退 Kalshi；全部概率与鹰鸽拆解由 pipeline 确定性算好
+      "asof": "2026-11-26T00:40:00Z",
+      "source": "polymarket",                   // polymarket | kalshi
+      "source_label": "Polymarket",
+      "dashboard_url": "https://polymarket.com/zh/dashboards/fed-rates",
+      "current": {                              // 纽约联储 EFFR 与现行目标区间；拿不到为 null
+        "low": 3.75, "high": 4.00, "effr": 3.88, "asof": "2026-11-24", "source": "nyfed"
+      },
+      "next_meeting": {
+        "id": "2026-12", "date": "2026-12-09",   // 美东决议日
+        "release_at": "2026-12-09T19:00:00Z",   // 决议公布时刻 UTC（美东 14:00，ZoneInfo 自动处理夏令时）
+        "time_bj": "2026-12-10 03:00",          // 北京时间 YYYY-MM-DD HH:MM
+        "has_sep": true,                        // 是否含点阵图 / 经济预测 SEP（美联储官网日期带 *）
+        "volume_usd": 60787385,                 // Polymarket 美元成交额；Kalshi 回退或拿不到为 null
+        "url": "https://polymarket.com/event/fed-decision-in-december",  // 可为 null
+        "outcomes": [                           // 固定 5 档顺序；prob 为归一化后的 0-100（1 位小数），delta_1d 为 24h 概率变动（百分点）
+                          // range = 现行区间 + bp/100，current 缺失为 null；±50bp 档语义为「以上 / 以下」
+          { "key": "cut_50p", "bp": -50, "label": "降息 ≥50bp", "prob": 0.2, "delta_1d": 0.0, "range": [3.25, 3.50] },
+          { "key": "cut_25", "bp": -25, "label": "降息 25bp", "prob": 0.3, "delta_1d": 0.0, "range": [3.50, 3.75] },
+          { "key": "hold", "bp": 0, "label": "维持不变", "prob": 5.7, "delta_1d": 1.5, "range": [3.75, 4.00] },
+          { "key": "hike_25", "bp": 25, "label": "加息 25bp", "prob": 91.5, "delta_1d": -2.0, "range": [4.00, 4.25] },
+          { "key": "hike_50p", "bp": 50, "label": "加息 ≥50bp", "prob": 2.4, "delta_1d": -0.1, "range": [4.25, 4.50] }
+        ],
+        "consensus": {                          // 概率最高档；target_low/high 取自该档 range，current 缺失为 null
+          "key": "hike_25", "bp": 25, "label": "加息 25bp", "prob": 91.5, "delta_1d": -2.0,
+          "target_low": 4.00, "target_high": 4.25
+        },
+        "scenarios": {                          // 相对 consensus.bp 的确定性拆解：hawkish=更高档概率和，dovish=更低档概率和
+                                                // 文案随主流档位变化；主流已在 ±50bp 极值时对应外侧为 prob=0,label=null,target_note=null
+          "hawkish": { "prob": 2.4, "label": "加息 ≥50bp", "target_note": "升至 4.25% 以上" },
+          "dovish": { "prob": 6.2, "label": "维持不变或降息", "target_note": "维持 3.75%–4.00% 或更低" }
+        },
+        "kalshi_consensus": {                   // 仅主源为 Polymarket 且 Kalshi 也匹配到同一会议时给出；否则 null
+          "key": "hike_25", "label": "加息 25bp", "prob": 91.5
+        }
+      },
+      "meetings": [                             // 未来最多 4 场有市场定价的会议（含 next_meeting，按日期升序）
+        { "id": "2026-12", "date": "2026-12-09", "release_at": "2026-12-09T19:00:00Z", "time_bj": "2026-12-10 03:00",
+          "has_sep": true, "consensus_key": "hike_25", "consensus_label": "加息 25bp", "consensus_prob": 91.5,
+          "hike_prob": 93.9, "hold_prob": 5.7, "cut_prob": 0.5, "delta_1d": -2.0 }
+      ],
+      "last_decision": {                        // 最近已落地决议（Kalshi settled），拿不到为 null
+        "id": "2026-10", "date": "2026-10-28", "time_bj": "2026-10-29 02:00",
+        "actual_key": "hold", "actual_bp": 0, "actual_label": "维持不变",
+        "expected_key": "hold", "expected_bp": 0, "expected_label": "维持不变", "expected_prob": 97.0,
+        "surprise": "inline", "surprise_zh": "符合预期", "source": "kalshi"
+                                                // surprise 确定性比较 actual_bp 与 expected_bp：高=hawkish（偏鹰），低=dovish（偏鸽），等=inline
+      },
+      "dot_plot": {                             // 美联储最新官方 SEP 点阵图（federalreserve.gov fomcprojtabl*.htm），拿不到为 null
+        "meeting_date": "2026-09-16", "label": "2026年9月", "prev_label": "6月",
+        "url": "https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20260916.htm",
+        "participants": 18,
+        "columns": [                            // 横轴各年 + 长期（key="longer_run"）；median 由真实点阵精确算得，prev_median 取自上期 SEP 对照
+          { "key": "2026", "label": "2026", "median": 4.125, "prev_median": 3.8, "dots": [[3.875, 2], [4.125, 12], [4.375, 4]] }
+        ]
+      }
+    },
+
     // 新：确定性事实层。全部由 layers.compute_derived_facts(data) 用纯 Python 从上面的数据算出，LLM 只能引用、不许自己推。
     // 每项都有 text：可以直接写进正文的中文陈述；数据缺失时 state="unknown"，text 写明「缺失：禁止判断…」，web 不展示 derived_facts
     "derived_facts": {
@@ -202,7 +260,10 @@ site/data/
                              "text": "美国 Henry Hub 天然气上涨 2.27% 至 3.603 美元/百万英热" } ],      // markets.commodities 每项一条
       "index_facts": [ { "id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "trade_date": "2026-11-24", "session": "intraday",
                          "bj_time": "2026-11-25 01:06", "basis": "北京时间11月25日01:06盘中",
-                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（北京时间11月25日01:06盘中）" } ]      // markets.indices 每项一条；写稿引用涨跌必须照带括号里的北京时间口径
+                         "text": "纳斯达克下跌 2.02% 至 23603.2 点（北京时间11月25日01:06盘中）" } ],     // markets.indices 每项一条；写稿引用涨跌必须照带括号里的北京时间口径
+      "fed_rates": { "state": "ready", "consensus_key": "hike_25", "consensus_prob": 91.5, "hawkish_prob": 2.4, "dovish_prob": 6.2,
+                     "text": "现行联邦基金目标区间为 3.75%–4.00%；下次 FOMC 决议将于北京时间 12月10日 03:00 公布；…" }
+                                                // fed_rates 数据缺失时 state="unknown", text=""（不输出禁止判断噪声）
     }
   },
   // 七个数据卡导语，全部由 data_notes.build_data_notes(data, edition_type) 用纯 Python 从 data 与 derived_facts 确定性拼出，不经 LLM（见下文「data_notes」）
@@ -223,11 +284,11 @@ site/data/
 - 生成模型默认直连 OpenCode Go：`deepseek-v4.1-flash`（key 取 `OPENCODE_API_KEY`）；key 缺失时回退 Magpie 网关 `opencode-go/deepseek-v4.1-flash`（`MAGPIE_API_KEY`）。`model` 字段如实记录实际所用，`JW_LLM_PROVIDER=magpie|opencode` 可强制指定。
 - 所有给人看的文字都是简体中文。原标题（`sources[].title`、`calendar.*.title_en`）保留原文。
 - 任何字段拿不到就给 `null` 或空数组，不要编。`data` 里某一项抓取失败时，pipeline 可回退使用上一版有效缓存（保留原 `asof` 日期），否则输出 `null`，web 要能隐藏对应图层和面板。
-- 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next` / `scores` / `sources_unique` / `pinned`、顶层 `hot`、`data.markets.world[].extra`、`data.ashare`、`data.calendar`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
+- 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next` / `scores` / `sources_unique` / `pinned`、顶层 `hot`、`data.markets.world[].extra`、`data.ashare`、`data.calendar`、`data.fed_rates`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
-- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session` / `bj_time`、`derived_facts.index_facts`（含 `basis`）是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
+- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session` / `bj_time`、`data.fed_rates` / `derived_facts.fed_rates`、`derived_facts.index_facts`（含 `basis`）是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
 
 ## data_notes（确定性生成）
 
@@ -237,13 +298,13 @@ site/data/
 |---|---|
 | `markets` | `derived_facts.index_facts`（每只股指自带北京时间盘中 / 收盘口径）+ `commodity_facts`（天然气写「美国 Henry Hub」）+ `crypto` 第一项 + `dxy`；不写任何未核实的夜盘 / 期货数字 |
 | `ashare` | `ashare.trade_date` + `session` + 主要指数 + `ashare_volume_trend`（`unknown` 不写放缩量）+ `breadth` + 领涨 / 领跌前 3 行业 + `ashare_national_team` + `national_team.confirm`（最近份额确认日净申购） |
-| `calendar` | `economic` 已公布（实际 / 预期 / 惊喜）与待公布高影响项、`fed_speakers`、`earnings`，时间一律北京时间 |
+| `calendar` | `economic` 已公布（实际 / 预期 / 惊喜）与待公布高影响项、`fed_speakers`、`earnings`；有 `fed_rates` 时末尾追加一句美联储利率预期（现行区间、下次决议北京时间、主流预期与概率），时间一律北京时间 |
 | `fx` | 只用当日 `fx.pairs` 与 `fx.cny`，与前端表格同维度；不读 `fx.usd` 原始倒数（如 `GBP 0.7625`），不混 ECB 一周涨跌 |
 | `yields` | `us_yield_curve` 的形态 / 利差 + 各国 2Y/10Y/30Y，每国写截至日期，滞后 >2 天注明滞后天数 |
 | `chokepoints` | 按「近 7 天日均 vs 前 4 周日均」偏离幅度取前 5，必写截至日期与滞后天数 |
 | `quakes` | 按震级降序取前 5 条有 `place_zh` 的地震（不输出英文地名） |
 
-D 步喂给 LLM 的数据摘要（`stories.data_summary`）里 `fx` 也只含 `asof` / `pairs` / `cny`。
+D 步喂给 LLM 的数据摘要（`stories.data_summary`）里 `fx` 也只含 `asof` / `pairs` / `cny`；有 `fed_rates` 时另给精简版 `fed_rates`（来源、现行区间、下次会议主流预期 / 鹰鸽情景、未来路径与上次决议）。
 
 ## severity（语义化紧急程度）
 

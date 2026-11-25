@@ -51,6 +51,22 @@ def data_summary(layers: dict) -> dict:
         out["ashare"] = layers.get("ashare")
     if layers.get("calendar") is not None:
         out["calendar"] = layers.get("calendar")
+    fed_rates = layers.get("fed_rates")
+    if isinstance(fed_rates, dict):
+        meeting = fed_rates.get("next_meeting") or {}
+        consensus = meeting.get("consensus") or {}
+        scenarios = meeting.get("scenarios") or {}
+        out["fed_rates"] = {
+            "source": fed_rates.get("source_label"),
+            "current": fed_rates.get("current"),
+            "next_meeting": {
+                "date": meeting.get("date"), "time_bj": meeting.get("time_bj"), "has_sep": meeting.get("has_sep"),
+                "consensus": consensus,
+                "hawkish": scenarios.get("hawkish"), "dovish": scenarios.get("dovish"),
+            },
+            "meetings": fed_rates.get("meetings") or [],
+            "last_decision": fed_rates.get("last_decision"),
+        }
     fact_lines = fact_view(layers).get("lines") or []
     if fact_lines:
         out["derived_facts"] = fact_lines

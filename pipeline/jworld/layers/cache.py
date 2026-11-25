@@ -79,7 +79,7 @@ def _layer_cache_write(cache_dir: Path | None, name: str, data, now: datetime) -
 def _valid_previous(name: str, value) -> bool:
     if not value:
         return False
-    if name not in {"quakes", "disasters", "calendar"}:
+    if name not in {"quakes", "disasters", "calendar", "fed_rates"}:
         return True
     stamp = value.get("asof") if isinstance(value, dict) else None
     if not stamp and isinstance(value, list) and value:

@@ -18,6 +18,7 @@ from .cache import (
 from .calendar import calendar
 from .chokepoints import chokepoints
 from .facts import compute_derived_facts
+from .fed_rates import fed_rates
 from .fx import fx
 from .hazards import disasters, quakes
 from .markets import markets
@@ -39,6 +40,7 @@ LAYERS = [
     LayerSpec("markets", markets, "dict"),
     LayerSpec("ashare", ashare, "dict"),
     LayerSpec("calendar", calendar, "dict"),
+    LayerSpec("fed_rates", fed_rates, "dict"),
 ]
 
 

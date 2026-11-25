@@ -289,7 +289,7 @@ function renderAll() {
   setPulse(renderPulse(ed, state.geo)); renderModes(); renderRegions(); $("mapCap").hidden = true; $("mapCap").innerHTML = ""; renderLegend();
   fitStage(); map.mount(ed, state.countries); renderView();
 
-  const hasBrief = !!(d.ashare || d.calendar || liveSync.marketLiveHtml());
+  const hasBrief = !!(d.ashare || d.calendar || d.fed_rates || liveSync.marketLiveHtml());
   const hasBaro = !!(d.markets || d.fx || d.chokepoints?.length || d.yields || d.quakes?.length || d.disasters?.length);
   $("sec-briefing").hidden = !hasBrief; $("sec-threads").hidden = !state.ctx.threads.length; $("sec-baro").hidden = !hasBaro; $("sec-all").hidden = !stories.length;
   state.marketHtml = marketTab(liveSync.liveEd(), { hasBriefing: hasBrief, live: liveSync.liveOpt() });
