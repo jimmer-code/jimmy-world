@@ -8,6 +8,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
   const linksOf = (id) => (state.ed.links || []).filter((l) => l.a === id || l.b === id).map((l) => [id, l.a === id ? l.b : l.a]);
   const threadById = (tid) => (state.ed.threads || []).find((t) => t.id === tid);
   const threadIds = (t) => (t?.story_ids || []).filter((id) => state.ctx.byId.has(id));
+  /* ---------- 工具 ---------- */
   function sortIds(ids) {
     const { byId, topRank } = state.ctx;
     return [...ids].sort((a, b) => {
@@ -16,6 +17,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
       return ra - rb || (byId.get(b)?.imp || 0) - (byId.get(a)?.imp || 0);
     });
   }
+  // 主线弧线：主线内部的关联；主线内没有关联时，从最重要的那件连到其余各件
   function threadArcs(ids) {
     const set = new Set(ids);
     const arcs = (state.ed.links || []).filter((l) => set.has(l.a) && set.has(l.b)).map((l) => [l.a, l.b]);
@@ -24,6 +26,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
     return rest.map((id) => [lead, id]);
   }
 
+  /* ---------- 右侧栏 / 抽屉 ---------- */
   function renderRail() {
     const v = isDesktop() ? state.view : { kind: "tabs" };
     let html;
@@ -35,6 +38,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
     railEl.dataset.pane = v.kind;
     railEl.innerHTML = html;
     railEl.querySelector(".v-body")?.scrollTo?.(0, 0);
+    // 跨模块契约：右栏进入详情暂停自转，回到页签恢复（map.js 未实现时安全跳过）
     map.holdAuto?.(isDesktop() && v.kind === "detail");
   }
   function seqPos(id) {
@@ -96,6 +100,9 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
     handle.addEventListener("pointercancel", end);
   })();
 
+  /* ---------- 宽阅读抽屉（桌面，首屏以下点开详情） ----------
+     从右侧滑出 520–600px 玻璃抽屉；打开时暂存右栏视图与栈，关闭原样归还。
+     背景用 overflow:hidden 锁滚动（scrollY 不动），关闭后焦点还给触发元素。 */
   function renderReader() {
     const v = state.view;
     let html = "";
@@ -109,12 +116,13 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
   function openReader(id, trigger) {
     const s = state.ctx.byId.get(id);
     if (!s || !isDesktop()) return;
+    // 契约：打开时记录 scrollY 与触发元素（body overflow:hidden 不改 scrollY，这里留档供核对与兜底）
     state.reader.stash = { view: state.view, stack: state.stack, sel: state.sel, y: scrollY };
     state.reader.trigger = trigger || document.activeElement;
     state.stack = [];
     state.view = { kind: "detail", id, container: "reader" };
     state.sel = id;
-    map.select(id, linksOf(id), { fly: false });
+    map.select(id, linksOf(id), { fly: false });  // 标出位置但地球不飞
     state.reader.open = true;
     readerBody.innerHTML = "";
     readerScrim.hidden = false;
@@ -163,6 +171,8 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
     writeHash({ e: state.keepE ? state.ed.id : null });
   }
 
+  /* ---------- 打开事件 / 列表 / 主线 ---------- */
+  // via：stage＝首屏舞台内（右栏原位切换，地球飞过去）；page＝首屏以下（桌面弹宽抽屉、手机弹底部抽屉，页面不滚动）
   function openStory(id, { seq = null, via = "stage", trigger = null } = {}) {
     const s = state.ctx.byId.get(id);
     if (!s) return;
@@ -172,13 +182,14 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
     else if (!state.seq.includes(id)) state.seq = state.ctx.topRank.has(id) ? state.ctx.top : panels.sortedIds();
     if (isDesktop()) {
       if (state.reader.open) {
+      // 已在宽抽屉里：压栈、详情原地替换，地球不飞
         state.sel = id;
         map.select(id, linksOf(id), { fly: false });
         if (state.view.kind !== "detail") state.stack.push(state.view);
         state.view = { kind: "detail", id, container: "reader" };
         renderReader();
       } else if (via === "page") {
-        openReader(id, trigger);
+        openReader(id, trigger);  // sel / 栈在 openReader 里处理（先暂存再改）
         return;
       } else {
         state.sel = id;
@@ -223,6 +234,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
   }
 
   function back() {
+    // 宽抽屉里返回：弹一层；栈空就关抽屉、还回右栏
     if (state.reader.open && !state.stack.length) { closeReader(); return; }
     const leaving = state.view;
     state.view = state.stack.pop() || { kind: "tabs" };
@@ -256,6 +268,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
       if (nowDesk === wasDesk || !state.ed) return;
       wasDesk = nowDesk;
       if (state.reader.open && !nowDesk) {
+        // 桌面缩成窄屏：宽抽屉换算成底部抽屉
         const v = state.view;
         closeReader({ silent: true });
         if (v.kind === "detail") {

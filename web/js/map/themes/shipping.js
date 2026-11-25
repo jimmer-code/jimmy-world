@@ -4,8 +4,11 @@ import { laneAt } from "../../lanes.js";
 import { box } from "../layout.js";
 import { TAU } from "../projection.js";
 
+// 航运主干道（权重 ×3，恒标名字）；其余咽喉按 权重 × |偏离| 竞争标签位
 export const CP_MAJOR = new Set(["Strait of Hormuz", "Suez Canal", "Bab el-Mandeb Strait", "Malacca Strait", "Panama Canal", "Taiwan Strait", "Bosporus Strait", "Cape of Good Hope"]);
-const SHIP_SPEED = 0.00005;
+/* ---------- 专题图层 ---------- */
+// 航线：底线 + 沿线移动的船点（带短尾迹）；受阻航线画虚线、船更少更慢
+const SHIP_SPEED = 0.00005; // 弧度 / 毫秒
 
 export function createShippingTheme(rc) {
   function drawLanes(now) {
@@ -73,6 +76,7 @@ export function createShippingTheme(rc) {
       if (!p) continue;
       const pct = cpPct(cp);
       const major = CP_MAJOR.has(cp.name);
+      // 航运语义色：只有「下降」才是警示（≤-15% 橙 / ≤-35% 红），回升与正常都是中性蓝灰
       const warn = pct != null && pct <= -15;
       const danger = pct != null && pct <= -35;
       const col = danger ? pal.shipDanger : warn ? pal.shipWarn : pal.shipOk;
@@ -86,6 +90,7 @@ export function createShippingTheme(rc) {
         ctx.fillStyle = col;
         ctx.fill();
         ctx.globalAlpha = p.a;
+        // 锐减脉冲：base < 15 艘/天的小海峡不画脉冲光圈，免得基数小反而抢镜（主干道除外）
         if (danger && (base >= 15 || major) && !reducedMotion()) {
           const ph = (now % 2400) / 2400;
           ctx.globalAlpha = p.a * (1 - ph) * 0.5;
@@ -110,6 +115,7 @@ export function createShippingTheme(rc) {
       ctx.stroke();
       rc.hits.push({ x: p.x, y: p.y, r: 14, type: "cp", cp });
       obstacles.push(box(p.x, p.y, s + 2));
+      // 标签：主干道（权重 3）恒标名字；其余只标受阻的，偏离按 base<15 → ×base/15 阻尼后竞争
       if ((major || warn) && p.a >= 0.45) {
         const damped = Math.abs(pct ?? 0) * (base < 15 ? base / 15 : 1);
         const ar = pct == null || Math.abs(pct) < 0.5 ? "" : pct > 0 ? "▲" : "▼";

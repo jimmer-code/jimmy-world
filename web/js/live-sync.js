@@ -5,18 +5,23 @@ import { MARKET_LIVE_URL, marketPlan, marketLiveCard, cnCover } from "./marketli
 import { calendarCard, marketTab, ashareCard } from "./barometer.js";
 
 export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdated }) {
+  /* ---------- 日程快轨（data/calendar-live.json，只叠加到最新版次） ---------- */
   const live = { doc: null, timer: 0, lastFetch: 0, busy: false };
+  /* ---------- 实时大盘（data/market-live.json，只叠加到最新版次） ---------- */
   const mkt = { doc: null, timer: 0, busy: false, coverKey: "null" };
   const isLatest = () => !!state.ed && !state.keepE;
   const liveOpt = () => ({ latest: isLatest(), nowMs: Date.now() });
+  // 往期版次 mergeCalendar 原样返回，严格不读快轨
   function liveEd() {
     const ed = state.ed;
     const cal = ed?.data?.calendar;
     const merged = mergeCalendar(cal, live.doc, liveOpt());
     return merged === cal ? ed : { ...ed, data: { ...ed.data, calendar: merged } };
   }
+  // 实时卡与版次 A 股数据是同一交易日时，A 股复盘卡去掉重复的指数 / 成交额 / 国家队
   const mktCover = () => (isLatest() ? cnCover(mkt.doc, Date.now(), state.ed?.data?.ashare?.trade_date) : null);
 
+  // 局部重渲染：只换日程卡和右栏「市场」页，不动地球和其它卡
   function renderCalendar() {
     if (!state.ed) return;
     const ed = liveEd();
@@ -42,6 +47,7 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
     live.busy = false;
     if (isLatest()) renderCalendar();
   }
+  // 60 秒一拍：有待公布或 5 分钟内到点的条目就拉快轨；1 小时内有条目就本地刷新倒计时；否则 10 分钟兜底拉一次
   function liveTick() {
     if (!isLatest() || document.hidden) return;
     const plan = pollPlan(liveEd().data?.calendar, liveOpt());
@@ -58,6 +64,7 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
   }
 
   const marketLiveHtml = () => (isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "");
+  // 局部重渲染：只换 #mkt-live，不动其它卡；卡出现 / 消失时连带「今日市场」整段显隐
   function renderMarketLive() {
     const html = marketLiveHtml();
     const card = getEl("mkt-live");
@@ -83,7 +90,7 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && live.timer) fetchLive();
+    if (!document.hidden && live.timer) fetchLive();  // 切回页面立即拉一次
     if (!document.hidden && isLatest()) mktFetch();
   });
 

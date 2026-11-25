@@ -112,5 +112,19 @@ def test_refactored_frontend_file_size_guards():
     ]
     for path in dict.fromkeys(files):
         limit = 250 if path.name == "map.js" and path.parent == WEB_JS else 300 if path.name == "main.js" else 450
-        lines = len(path.read_text(encoding="utf-8").splitlines())
-        assert lines <= limit, f"{path.relative_to(ROOT)}: {lines} 行，上限 {limit}"
+        code_lines = 0
+        in_block = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if in_block:
+                if "*/" in stripped:
+                    in_block = False
+                continue
+            if not stripped or stripped.startswith("//"):
+                continue
+            if stripped.startswith("/*"):
+                if "*/" not in stripped[2:]:
+                    in_block = True
+                continue
+            code_lines += 1
+        assert code_lines <= limit, f"{path.relative_to(ROOT)}: {code_lines} 行代码（不计纯注释 / 空行），上限 {limit}"

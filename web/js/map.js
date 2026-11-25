@@ -1,4 +1,10 @@
 // 交互式地球门面：装配投影、相机、专题策略与浮卡；对外 API 与跨模块契约保持不变。
+// 交互式地球：HiDPI canvas + 本地 d3 v7。
+// 两种视角共用一套视野状态 {lng, lat, zoom}：
+//   3D 地球 = d3.geoOrthographic，平面图 = d3.geoNaturalEarth1；切换时用 geoProjectionMutator 把两种投影逐帧插值，地球平滑摊开成平面。
+// 画面：星空 / 球底投影 / 大气光晕 / 径向渐变海洋 / 经纬网 / 陆地与国界 / 晨昏线 / 球体明暗与边缘光，颜色全部读 CSS 变量（--g-*）。
+// 交互：拖拽旋转带惯性、滚轮与双指缩放（有阻尼和上下限）、闲置极缓自转、沿球面大圆飞行、悬停毛玻璃浮卡、点国家开该国事件列表。
+// 标记：只画正面可见的点并在球缘渐隐；五件大事编号图钉、同城聚合气泡、防碰撞标签、拱起的大圆关联弧线与光流、专题图层。
 import { clamp, isDesktop, reducedMotion, CAT_KEYS, makeGeo, REGION_BOX } from "./util.js";
 import { buildLanes } from "./lanes.js";
 import { HOME, FLAT_LNG, ZOOM, NE_X, antisolar, makeStars, createProjection } from "./map/projection.js";
@@ -18,17 +24,22 @@ export function createMap({ el, on }) {
   const viewMode0 = store.get(VIEW_KEY) === "flat" ? "flat" : "globe";
   const rc = {
     el, on, canvas, ctx: canvas.getContext("2d"), tipEl: el.querySelector("#maptip"),
+    // 右侧悬浮栏压住的宽度：球心、缩放、标签都只用左边这块
     w: 1, h: 1, inset: 0, dpr: 1, baseR: 1, baseF: 1,
     v: { lng: HOME.lng, lat: HOME.lat, zoom: 1 }, zoomTarget: 1, viewMode: viewMode0, morph: viewMode0 === "flat" ? 1 : 0,
     morphAnim: null, flight: null, inertia: null, drag: null, pinch: null, pointers: new Map(), hovering: false,
+    // main.js 通过 holdAuto() 在右栏详情期间按住自转
     autoHold: false, lastInteract: 0, autoOn: store.get(AUTO_KEY) ? store.get(AUTO_KEY) === "on" : !reducedMotion(), autoSpeed: 0, autoTimer: 0,
     raf: 0, settleTimer: 0, last: 0, lastDraw: 0, inView: true, pal: null, stars: makeStars(240), anti: antisolar(), nightRings: null,
     blocks: [], blocksAt: 0, dbgLayout: null, hits: [], pinPos: new Map(), tip: null, lastScroll: 0, textCache: new Map(),
     ed: null, stories: [], byId: new Map(), topRank: new Map(), feats: [], LAND: null, bboxes: [], storyIso: new Map(), threadIso: new Set(),
+    // countryMarks：[{iso, zh, n, lng, lat, region}]
+    // cardIds：本帧画了标题卡的事件
     lanes: [], geo: null, mountedCountries: null, groupsCache: null, countryMarks: [], cardIds: new Set(),
     st: { focusQ: null, mode: "news", region: "global", thread: null, sel: null, hover: null, arcs: [], country: null, hoverIso: null },
   }; const { ctx } = rc;
 
+  /* ---------- 绘制 ---------- */
   function rr(x, y, ww, hh, r) {
     ctx.beginPath();
     if (ctx.roundRect) { ctx.roundRect(x, y, ww, hh, r); return; }
@@ -49,6 +60,8 @@ export function createMap({ el, on }) {
   }
   Object.assign(rc, { rr, measure, fontOf, updateBlocks, invalidate, kick });
 
+  /* ---------- 调色板（CSS 变量） ---------- */
+  // 细斜纹（股市专题无数据国家底色）：8px 对角线平铺
   function hatch(color) {
     const c = document.createElement("canvas"); c.width = c.height = 8; const g2 = c.getContext("2d"); g2.strokeStyle = color;
     g2.lineWidth = 1; g2.beginPath(); g2.moveTo(-2, 10); g2.lineTo(10, -2); g2.stroke(); return ctx.createPattern(c, "repeat");
@@ -71,6 +84,7 @@ export function createMap({ el, on }) {
       up: g("--up-mk"), down: g("--down-mk"), flatMk: g("--flat-mk"), upT: g("--up"), downT: g("--down"),
       fx: { up: [1, 2, 3, 4].map((i) => g(`--fx-up-${i}`)), down: [1, 2, 3, 4].map((i) => g(`--fx-down-${i}`)) },
       lane: g("--g-lane", "#0071e3"), ship: g("--g-ship", "#0071e3"),
+      // 航运警示色（--g-ship-*）与股市无数据底（--g-nodata）由 app.css 提供；缺失时用内置兜底，不报错
       shipOk: g("--g-ship-ok", dark ? "#8198b3" : "#7487a0"), shipWarn: g("--g-ship-warn", dark ? "#ff9f0a" : "#ff9500"), shipDanger: g("--g-ship-danger", dark ? "#ff453a" : "#ff3b30"),
       nodata: g("--g-nodata", dark ? "rgba(255,255,255,0.07)" : "rgba(110,110,115,0.10)"),
       lv: { red: g("--lv-red"), orange: g("--lv-orange"), green: g("--lv-green") }, qk: g("--qk"),
@@ -82,11 +96,14 @@ export function createMap({ el, on }) {
   readPalette();
   new MutationObserver(() => { readPalette(); invalidate(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
+  /* ---------- 动画循环 ---------- */
   function invalidate() { kick(); }
   function kick() {
     if (rc.raf) return; rc.last = performance.now(); rc.raf = requestAnimationFrame(frame);
   }
   function refreshAfterSettle() {
+    // 投影变形刚结束时再补一帧：平面图没有自转兜底，控件/字体布局若在末帧后稳定，
+    // 不能把这帧的碰撞结果冻住；下一帧重算障碍物后空闲仍会自动停画。
     clearTimeout(rc.settleTimer); rc.blocksAt = 0;
     rc.settleTimer = setTimeout(() => { rc.blocksAt = 0; rc.groupsCache = null; invalidate(); }, 80);
   }
@@ -112,13 +129,14 @@ export function createMap({ el, on }) {
     }
     if (rc.camera.dampenZoom(dt)) busy = true;
     const want = rc.camera.autoWanted(now) ? AUTO_SPEED : 0;
-    rc.autoSpeed += (want - rc.autoSpeed) * (1 - Math.exp(-dt / (want ? 650 : 240)));
+    rc.autoSpeed += (want - rc.autoSpeed) * (1 - Math.exp(-dt / (want ? 650 : 240)));  // 停转 240ms 内平稳减速到 0，恢复则缓一些
     if (rc.autoSpeed > 0.00002) { rc.v.lng -= rc.autoSpeed * dt; busy = true; } else if (!want) rc.autoSpeed = 0;
     rc.projection.clampView(); const ambient = hasAmbient();
     if (busy || !ambient || now - rc.lastDraw > 30) { rc.themes.drawScene(now); rc.lastDraw = now; }
     if (busy || ambient) rc.raf = requestAnimationFrame(frame);
   }
 
+  /* ---------- 尺寸 / 可见性 ---------- */
   function resize() {
     const r = el.getBoundingClientRect(); const nw = Math.max(1, Math.round(r.width)); const nh = Math.max(1, Math.round(r.height));
     const nd = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -126,6 +144,7 @@ export function createMap({ el, on }) {
       rc.w = nw; rc.h = nh; rc.dpr = nd; canvas.width = Math.round(rc.w * rc.dpr); canvas.height = Math.round(rc.h * rc.dpr);
       canvas.style.width = `${rc.w}px`; canvas.style.height = `${rc.h}px`;
     }
+    // data-inset 指向的元素若悬浮压在地球右侧（桌面端的右栏），把它压住的宽度扣掉
     const ov = el.dataset.inset ? document.querySelector(el.dataset.inset) : null;
     rc.inset = ov && getComputedStyle(ov).position === "absolute" ? clamp(Math.round(r.right - ov.getBoundingClientRect().left), 0, rc.w * 0.6) : 0;
     rc.baseR = Math.min(rc.w - rc.inset, rc.h) * (isDesktop() ? 0.425 : 0.45); rc.baseF = ((rc.w - rc.inset) * 0.96) / (2 * NE_X);
@@ -156,6 +175,8 @@ export function createMap({ el, on }) {
     },
     geo: () => rc.geo,
     setMode(m) { rc.st.mode = m; rc.st.focusQ = null; rc.st.hoverIso = null; rc.groupsCache = null; rc.tt.hideTip(true); rc.blocksAt = 0; invalidate(); },
+    // 地区状态以 main.js 为准：fly:false 也同步 rc.st.region（以前主线等处只改 main，地图留在旧地区）。
+    // 不再对同地区短路：已放大或选中国家后再点同一地区（尤其「全球」）要能飞回该地区默认视角。
     setRegion(id, { fly = true } = {}) {
       const region = REGION_BOX[id] ? id : "global"; rc.st.region = region; rc.groupsCache = null;
       if (region === "global") { rc.st.country = null; rc.st.hoverIso = null; rc.st.focusQ = null; rc.tt.hideTip(true); }
@@ -187,6 +208,7 @@ export function createMap({ el, on }) {
     hover(id) { rc.camera.setHover(id); },
     flyTo(lng, lat, zoomMul = 2) { rc.camera.flyTo({ lng, lat, zoom: Math.max(rc.v.zoom * zoomMul, 2) }); },
     zoomBy(f) { rc.flight = null; rc.zoomTarget = clamp(rc.zoomTarget * f, ...ZOOM[rc.viewMode]); rc.camera.interacted(); kick(); },
+    // 回到全球默认视角（zoom 1 + 默认中心）：清国家高亮、悬停与固定提示；选中 / 主线由 main.js 清
     home() {
       Object.assign(rc.st, { region: "global", country: null, hoverIso: null, focusQ: null }); rc.groupsCache = null; rc.tt.hideTip(true);
       rc.camera.flyTo(rc.camera.regionTarget("global")); rc.camera.interacted(); invalidate(); dispatchRegion("global", "reset");
@@ -206,16 +228,18 @@ export function createMap({ el, on }) {
       store.set(VIEW_KEY, next); rc.flight = null; rc.inertia = null; rc.tt.hideTip(true); const [z0, z1] = ZOOM[next];
       rc.v.zoom = rc.zoomTarget = clamp(rc.v.zoom, z0, z1); const to = next === "flat" ? 1 : 0;
       if (reducedMotion()) { rc.morph = to; rc.morphAnim = null; refreshAfterSettle(); } else rc.morphAnim = { from: rc.morph, to, start: performance.now(), dur: MORPH_MS };
+      // 全球视野下切换：平面图转到东经 150°，地球转回亚洲
       if (rc.st.region === "global" && rc.st.sel == null && !rc.st.country && !rc.st.thread) rc.camera.flyTo(rc.camera.regionTarget("global"));
       rc.groupsCache = null; rc.camera.interacted(); kick();
     },
     view: () => rc.viewMode,
     setAuto(onOff) { rc.autoOn = !!onOff; store.set(AUTO_KEY, rc.autoOn ? "on" : "off"); if (rc.autoOn) rc.lastInteract = 0; kick(); },
     autoOn: () => rc.autoOn,
-    holdAuto(onOff) { rc.autoHold = !!onOff; kick(); },
+    holdAuto(onOff) { rc.autoHold = !!onOff; kick(); },  // main.js 在右栏详情期间按住自转
     refresh() { rc.blocksAt = 0; invalidate(); },
+    // 仅调试用：本帧标题卡矩形与引线段，供验收脚本检查交叉 / 穿透
     _debugLayout: () => rc.dbgLayout,
     _debugState: () => ({ zoom: rc.v.zoom, zoomTarget: rc.zoomTarget, lng: rc.v.lng, lat: rc.v.lat, region: rc.st.region, country: rc.st.country, thread: !!rc.st.thread, sel: rc.st.sel, view: rc.viewMode, morph: rc.morph, flying: !!rc.flight }),
     resize,
-  }; globalThis.__jwMap = api; return api;
+  }; globalThis.__jwMap = api; return api;  // 验收脚本用：_debugLayout() 等调试口
 }

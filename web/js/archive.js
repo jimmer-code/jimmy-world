@@ -4,18 +4,22 @@ import {
   dateMD, esc, editionKind, fmtClock, writeHash,
 } from "./util.js";
 
+/* ---------- 版次翻页与往期 ---------- */
 const WEEK = "日一二三四五六";
 const bjToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
 
 export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
   const archiveModal = getEl("archiveModal");
+  // 窄屏顶栏放不下「11月24日 15:00 收盘」，换成紧凑的「11/24 收盘」
   const narrow = matchMedia("(max-width: 420px)");
+  // 观众只看每天早报 / 晚报两期（加最新一版）：翻页、往期弹层都走这份列表
   const pubList = () => publicEditions(state.index.length ? state.index : state.ed ? [{ id: state.ed.id }] : []);
   const latestId = () => state.index[0]?.id ?? state.ed?.id;
   const edLabel = (id) => publicLabel(id, latestId(), { compact: narrow.matches });
   narrow.addEventListener("change", () => { if (state.ed) getEl("edLabel").textContent = edLabel(state.ed.id); });
 
   function renderArchive() {
+    // 弹层说明写在 index.html 的静态文案里，按现行 7 档排期就地纠正
     const entries = pubList();
     if (state.ed?.id && !entries.some((x) => x.id === state.ed.id)) {
       entries.push({ id: state.ed.id, generated: state.ed.generated, headline: state.ed.headline, stories: state.ed.stats?.stories ?? state.ed.stories?.length });
@@ -56,12 +60,14 @@ export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
   }
   archiveModal.addEventListener("close", () => document.body.classList.remove("modal-on"));
 
+  // step = 1 往更早，-1 往更新；只在早晚两期（+最新）之间翻
   function switchEditionBy(step) {
     const key = editionSortKey(state.ed?.id);
     const pub = pubList();
     const next = step > 0 ? pub.find((x) => editionSortKey(x.id) < key) : [...pub].reverse().find((x) => editionSortKey(x.id) > key);
     if (next) loadAndApply(next.id);
   }
+  // 切到某一版：最新版不写 #e=，往期写 #e=<id> 方便分享
   async function loadAndApply(id) {
     const latest = state.index[0]?.id;
     try {
@@ -72,6 +78,7 @@ export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
       closeArchive();
     } catch (err) { onFail(err); }
   }
+  /* ---------- 载入 ---------- */
   async function loadEdition(id, latest) {
     if (!id || (latest && id === latest)) return getJSON("data/latest.json");
     try { return await getJSON(`data/editions/${encodeURIComponent(id)}.json`); }
@@ -89,6 +96,7 @@ export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
     const nav = t.closest("[data-ed-nav]");
     if (nav) { switchEditionBy(nav.dataset.edNav === "prev" ? 1 : -1); return; }
     if (t.closest("#edPick")) { openArchive(); return; }
+    // 点遮罩（dialog 自身，内容区之外）或关闭键收起
     if (t === archiveModal || t.closest("#archiveClose")) { closeArchive(); return; }
     const item = t.closest("[data-archive-id]");
     if (item) {
