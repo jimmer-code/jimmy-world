@@ -8,6 +8,8 @@ import { renderPulse, renderBarometer, renderBriefing, marketTab, FX_KEY } from 
 import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
+import { initChangelog } from "./changelog.js";
+import { createMobileTabs } from "./mobile-tabs.js";
 
 const $ = (id) => document.getElementById(id);
 const railEl = $("rail"), sheetEl = $("sheet"), sheetBody = $("sheetBody"), scrim = $("scrim");
@@ -17,7 +19,7 @@ const state = {
   index: [], countries: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
   // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
   view: { kind: "tabs" }, stack: [], tab: "news", sel: null, seq: [], marketHtml: "", reader: { open: false, stash: null, trigger: null },
-}; initTheme(document.body);
+}; initTheme(document.body); initChangelog({ getEl: $ });
 
 const map = createMap({ el: $("map"), on: {
   story: (id) => drawer.openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
@@ -28,7 +30,16 @@ const drawer = createDrawer({
   onThreadClear: (opts) => setThread(null, opts), onModeNews: () => setMode("news"),
 }); drawer.bindResponsiveHandoff(); const { sortIds, linksOf, threadById, threadIds, threadArcs } = drawer;
 const liveSync = createLiveSync({
-  state, getEl: $, onCalendarUpdated: () => { if (state.view.kind === "tabs" && state.tab === "market") drawer.renderRail(); },
+  state, getEl: $,
+  onCalendarUpdated: () => { if (state.view.kind === "tabs" && state.tab === "market") drawer.renderRail(); },
+  onMarketUpdated: () => mobileTabs.syncBar(),
+});
+const mobileTabs = createMobileTabs({
+  state, getEl: $, map, drawer,
+  onResetGlobal: () => resetGlobal(),
+  onSyncPulse: () => syncPulse(),
+  onFitStage: () => fitStage(),
+  onPillCheck: () => pillCheck(),
 });
 const archive = createArchive({
   state, getEl: $, onFail: fail,
@@ -41,10 +52,10 @@ const archive = createArchive({
 
 const MODES = [["news", "要闻", () => true], ["ships", "航运", (d) => d.chokepoints?.length], ["stocks", "股市", (d) => d.markets?.world?.length]];
 function scrollToStage() {
+  if (!isDesktop()) { mobileTabs.ensureGlobe(); return; }
   const r = $("stage").getBoundingClientRect();
   if (r.top < -40 || r.top > innerHeight * 0.4) $("stage").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
 }
-const smoothTo = (el) => el?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
 
 function setThread(tid, { keepView = false, scroll = false } = {}) {
   const t = tid ? threadById(tid) : null; state.thread = t ? t.id : null;
@@ -58,7 +69,7 @@ function setThread(tid, { keepView = false, scroll = false } = {}) {
     map.setThread(null, state.sel != null ? linksOf(state.sel) : []); if (!keepView && state.sel == null) map.home();
     if (!keepView && state.view.kind === "list" && state.view.thread) { state.view = state.stack.pop() || { kind: "tabs" }; drawer.renderRail(); }
   }
-  renderCap();
+  renderCap(); mobileTabs.renderPeek();
 }
 
 /* ---------- 专题 / 视角 / 地区 / 图例 ---------- */
@@ -117,7 +128,7 @@ function setRegion(id, { fly = true, source = "button" } = {}) {
   // fly:false 也同步地图的地区状态，避免主线等处改了 main 而地图没跟上
   if (!REGION_ZH[id]) id = "global"; const changed = id !== state.region; state.region = id; map.setRegion(id, { fly });
   // 右栏榜单只列本地区（tabs 视图出现筛选条）
-  panels.setRegion(id); renderRegions(); drawer.renderRail();
+  panels.setRegion(id); renderRegions(); drawer.renderRail(); mobileTabs.renderPeek();
   if (changed) document.dispatchEvent(new CustomEvent("jw:regionchange", { bubbles: true, detail: { region: id, source } }));
 }
 // 「全球」按钮、右栏「回到全球」、右下角靶心统一走这里：清选中 / 国家 / 主线，右栏退回全球榜单，地图强制飞回全球默认视角
@@ -158,13 +169,16 @@ const RULES = [
     else if (el.closest(".th-chips")) seq = sortIds(threadIds(threadById(el.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
     else if (state.view.kind === "list" && el.closest(".rows")) seq = state.view.ids; drawer.openStory(id, { seq, via, trigger: el });
   }],
-  ["[data-thread]", (el) => setThread(el.dataset.thread, { scroll: !!el.closest(".sec") })],
+  ["[data-thread]", (el) => {
+    const onGlobeBtn = !isDesktop() && !!el.closest(".th-h");
+    setThread(el.dataset.thread, { scroll: !!el.closest(".sec"), keepView: onGlobeBtn });
+  }],
   ["[data-mode]", (el) => { setMode(el.dataset.mode); if (state.region !== "global") setRegion("global"); }],
   ["button[data-view]", (el) => { map.setView(el.dataset.view); renderView(); }],
   ["#autoBtn", () => { map.setAuto(!map.autoOn()); renderView(); }],
   ["[data-region]", (el) => { if (el.dataset.region === "global") resetGlobal(); else setRegion(el.dataset.region); }],
   ["[data-zoom]", (el) => { const z = el.dataset.zoom; if (z === "reset") resetGlobal(); else map.zoomBy(z === "in" ? 1.6 : 1 / 1.6); }],
-  ["[data-jump]", (el) => { drawer.sheetClose({ silent: true }); smoothTo($(el.dataset.jump)); }],
+  ["[data-jump]", (el) => mobileTabs.jumpTo(el.dataset.jump)],
   ["[data-cp]", (el) => { setMode("ships"); scrollToStage(); map.focusChoke(el.dataset.cp); }],
   ["[data-qk]", (el) => { setMode("news"); scrollToStage(); map.focusQuake(state.ed.data.quakes[Number(el.dataset.qk)]); }],
   ["[data-dz]", (el) => { setMode("news"); scrollToStage(); map.focusQuake(state.ed.data.disasters[Number(el.dataset.dz)]); }],
@@ -243,7 +257,7 @@ function renderJump() {
 }
 let pillOn = null;
 function pillCheck() {
-  const on = scrollY > innerHeight * 0.9;
+  const on = isDesktop() && scrollY > innerHeight * 0.9;
   if (on !== pillOn) { pillOn = on; jumpPill.hidden = !on; }
 }
 addEventListener("scroll", pillCheck, { passive: true });
@@ -276,7 +290,7 @@ function renderAll() {
   state.marketHtml = marketTab(calView, { hasBriefing: !!briefing, live: opt });
 
   panels.setContext(state.ctx); drawer.renderRail(); const baro = renderBarometer(ed, geo); $("baro").innerHTML = baro;
-  $("sec-baro").hidden = !baro; renderJump(); requestAnimationFrame(syncPulse);
+  $("sec-baro").hidden = !baro; renderJump(); mobileTabs.resetForEdition(); requestAnimationFrame(syncPulse);
   $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
 }
 function fail(err) {

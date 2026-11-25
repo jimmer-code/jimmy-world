@@ -105,9 +105,46 @@ def test_layout_geometry_and_beam_search_invariants():
     assert out["labelObstacleOverlap"] == []
 
 
+def test_mobile_tabs_target_routing():
+    mod = WEB_JS / "mobile-tabs.js"
+    out = json.loads(run_node(
+        """
+        const m = await import(process.argv[1]);
+        const cases = {
+          stage: m.tabForTarget("stage"),
+          map: m.tabForTarget("map"),
+          rail: m.tabForTarget("rail"),
+          secAll: m.tabForTarget("sec-all"),
+          briefing: m.tabForTarget("sec-briefing"),
+          mktLive: m.tabForTarget("mkt-live"),
+          ashare: m.tabForTarget("baro-ashare"),
+          calendar: m.tabForTarget("baro-calendar"),
+          threads: m.tabForTarget("sec-threads"),
+          baro: m.tabForTarget("sec-baro"),
+          fx: m.tabForTarget("baro-fx"),
+          ships: m.tabForTarget("baro-ships"),
+          quakes: m.tabForTarget("baro-quakes"),
+          unknown: m.tabForTarget(""),
+        };
+        console.log(JSON.stringify({ ids: m.MOBILE_TABS.map((t) => t.id), cases }));
+        """,
+        mod.as_uri(),
+    ))
+    assert out["ids"] == ["globe", "news", "market", "threads", "data"]
+    assert out["cases"] == {
+        "stage": "globe", "map": "globe",
+        "rail": "news", "secAll": "news",
+        "briefing": "market", "mktLive": "market", "ashare": "market", "calendar": "market",
+        "threads": "threads",
+        "baro": "data", "fx": "data", "ships": "data", "quakes": "data",
+        "unknown": "globe",
+    }
+
+
 def test_refactored_frontend_file_size_guards():
     files = [
-        WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js", WEB_JS / "archive.js",
+        WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js",
+        WEB_JS / "archive.js", WEB_JS / "changelog.js", WEB_JS / "mobile-tabs.js",
         *sorted((WEB_JS / "map").rglob("*.js")),
     ]
     for path in dict.fromkeys(files):

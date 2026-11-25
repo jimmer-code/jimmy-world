@@ -498,6 +498,9 @@ const ICONS = {
   external: '<path d="M13.5 5.5h5v5M18.5 5.5l-7.5 7.5M17.5 14v3.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V8.5A1.5 1.5 0 0 1 7 7h3.5"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
   layers: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
+  news: '<rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
+  trend: '<path d="M4 16.5 9.5 11l3.5 3.5 7-7"/><path d="M15.5 7.5H20V12"/>',
+  branch: '<circle cx="6.5" cy="6.5" r="2.2"/><circle cx="17.5" cy="8.5" r="2.2"/><circle cx="10.5" cy="17.5" r="2.2"/><path d="M8.5 7.2 15.3 8.2M7.6 8.5l2.1 6.8M15.9 10.2l-4 5.7"/>',
 };
 export function icon(name, size = 16, cls = "") {
   return `<svg class="ic${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;

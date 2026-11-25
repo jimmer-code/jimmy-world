@@ -60,8 +60,8 @@ export function relatedOf(s, links, byId) {
     .filter((r) => r.other);
 }
 
-function bar(host, right = "") {
-  const back = host === "rail" || host === "reader"
+function bar(host, right = "", hasBack = false) {
+  const back = host === "rail" || host === "reader" || (host === "sheet" && hasBack)
     ? `<button type="button" class="back" data-act="back">${icon("chevL", 18)}<span>返回</span></button>` : "<span></span>";
   // 右栏详情给「展开阅读」，把当前事件移到宽抽屉里看（main.js 只在桌面响应）
   const expand = host === "rail" ? `<button type="button" class="d-expand" data-act="expand">展开阅读</button>` : "";
@@ -69,7 +69,7 @@ function bar(host, right = "") {
 }
 
 export function renderDetail(s, ctx) {
-  const { byId, links, threads, status, pos, host, topRank } = ctx;
+  const { byId, links, threads, status, pos, host, topRank, hasBack = false } = ctx;
   const related = relatedOf(s, links, byId);
   const thread = (threads || []).find((t) => t.id === s.thread);
   // 四段式：核心事实 → 为什么重要 → 市场怎么反应 → 后续看点；后三段空或套话就不出
@@ -86,7 +86,7 @@ export function renderDetail(s, ctx) {
       <button type="button" class="ib" data-act="next" aria-label="下一件"${pos.i >= pos.n - 1 ? " disabled" : ""}>${icon("chevR", 18)}</button>
     </div>` : "";
 
-  return `${bar(host, nav)}
+  return `${bar(host, nav, hasBack)}
   <article class="v-body detail ${ccls(s.cat)}">
     ${badges(s, status)}
     <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}<span>${esc(s.title)}</span></h2>
@@ -130,9 +130,9 @@ export function storyRow(s, { status, topRank, cls = "" } = {}) {
 }
 
 export function renderList(view, ctx) {
-  const { byId, status, topRank, host } = ctx;
+  const { byId, status, topRank, host, hasBack = false } = ctx;
   const items = view.ids.map((id) => byId.get(id)).filter(Boolean);
-  return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "")}
+  return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", hasBack)}
   <div class="v-body">
     <h2 class="l-title">${esc(view.title)}<span class="l-n num">${items.length} 件</span></h2>
     ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""}

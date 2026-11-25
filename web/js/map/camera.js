@@ -1,5 +1,5 @@
-// 相机与手势：拖拽惯性、双指 / 滚轮缩放、自转节奏、飞行拟合与移动端两态触摸锁。
-import { clamp, reducedMotion, REGION_BOX } from "../util.js";
+// 相机与手势：拖拽惯性、双指 / 滚轮缩放、自转节奏、飞行拟合与触屏手势适配。
+import { clamp, isDesktop, reducedMotion, REGION_BOX } from "../util.js";
 import { ZOOM, REGION_VIEW, FLAT_LNG, RAD, wrap } from "./projection.js";
 
 export const AUTO_SPEED = 0.0011;  // 自转：度 / 毫秒，约 5.5 分钟一圈
@@ -121,13 +121,15 @@ export function createCamera(rc) {
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
-    canvas.setPointerCapture?.(e.pointerId);
+    const passiveTouch = touchMode === "passive" && e.pointerType !== "mouse";
+    // 平板横屏等可滚长页的被动态不提前 capture，避免劫持页面竖滑
+    if (!passiveTouch) canvas.setPointerCapture?.(e.pointerId);
     const p = local(e);
     rc.pointers.set(e.pointerId, p);
     rc.flight = null;
     rc.inertia = null;
     interacted();
-    if (rc.pointers.size === 1) rc.drag = { x0: p.x, y0: p.y, x: p.x, y: p.y, t: e.timeStamp, moved: false, vx: 0, vy: 0, touch: e.pointerType !== "mouse" };
+    if (rc.pointers.size === 1) rc.drag = { x0: p.x, y0: p.y, x: p.x, y: p.y, t: e.timeStamp, moved: false, vx: 0, vy: 0, touch: e.pointerType !== "mouse", passive: passiveTouch };
     else if (rc.pointers.size === 2) {
       const [a, b] = [...rc.pointers.values()];
       rc.pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: rc.v.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
@@ -155,7 +157,15 @@ export function createCamera(rc) {
     if (rc.drag && rc.pointers.has(e.pointerId)) {
       const dx = p.x - rc.drag.x;
       const dy = p.y - rc.drag.y;
-      if (!rc.drag.moved && Math.hypot(p.x - rc.drag.x0, p.y - rc.drag.y0) > (rc.drag.touch ? 7 : 3)) {
+      const tx = p.x - rc.drag.x0;
+      const ty = p.y - rc.drag.y0;
+      if (!rc.drag.moved && Math.hypot(tx, ty) > (rc.drag.touch ? 7 : 3)) {
+        // 被动态遇竖向主导滑动立即放手给页面滚动，绝不让地球抖动
+        if (rc.drag.passive && Math.abs(ty) >= Math.abs(tx)) {
+          rc.drag = null;
+          rc.pointers.delete(e.pointerId);
+          return;
+        }
         rc.drag.moved = true;
         tt().hideTip();
         setHover(null);
@@ -164,9 +174,10 @@ export function createCamera(rc) {
       if (rc.drag.moved) {
         const dt = Math.max(1, e.timeStamp - rc.drag.t);
         const dpp = pr().degPerPx();
-        rotateBy(dx, dy);
+        const effDy = rc.drag.passive ? 0 : dy;
+        rotateBy(dx, effDy);
         rc.drag.vx = rc.drag.vx * 0.55 + ((dx * dpp) / dt) * 0.45;
-        rc.drag.vy = rc.drag.vy * 0.55 + ((dy * dpp) / dt) * 0.45;
+        rc.drag.vy = rc.drag.passive ? 0 : rc.drag.vy * 0.55 + ((effDy * dpp) / dt) * 0.45;
         rc.drag.t = e.timeStamp;
         interacted();
         rc.kick();
@@ -193,9 +204,7 @@ export function createCamera(rc) {
     canvas.classList.remove("is-drag");
     if (!d) return;
     if (!d.moved && e.type === "pointerup") {
-      // 触屏被动态：无位移的 tap 只是激活地图，不触发点击；激活态恢复正常点击
-      if (touchMode === "passive" && e.pointerType === "touch") setTouchMode("active");
-      else clickAt(d.x, d.y);
+      clickAt(d.x, d.y);
     } else if (d.moved && e.timeStamp - d.t < 90) {
       const sp = Math.hypot(d.vx, d.vy);
       if (sp > 0.006) { const k = Math.min(1, 0.7 / sp); rc.inertia = { vx: d.vx * k, vy: d.vy * k }; }
@@ -219,19 +228,29 @@ export function createCamera(rc) {
     interacted();
   });
 
-  /* ---------- 触屏两态：被动（竖滑让页面）/ 激活（地图接管手势） ---------- */
+  /* ---------- 触屏手势：手机分页屏 (<960px) 直操全向拖动；大屏触控设备 (≥960px) 保留显式开关防长页冲突 ---------- */
   const coarse = matchMedia("(pointer: coarse)").matches;
   let touchMode = null;
   let touchIdleT = 0;
   let hintEl = null;
   function setTouchMode(m) {
-    if (!coarse || touchMode === m) return;
+    if (!coarse) return;
+    if (m === null) {
+      touchMode = null;
+      clearTimeout(touchIdleT);
+      delete stageEl.dataset.touch;
+      canvas.style.touchAction = "none";
+      if (hintEl) hintEl.hidden = true;
+      return;
+    }
+    if (touchMode === m) return;
     touchMode = m;
     stageEl.dataset.touch = m;
     canvas.style.touchAction = m === "passive" ? "pan-y" : "none";
     if (hintEl) {
+      hintEl.hidden = false;
       if (m === "active") { hintEl.dataset.act = "touch-done"; hintEl.textContent = "完成"; }
-      else { delete hintEl.dataset.act; hintEl.textContent = "点按地图后可自由拖动"; }
+      else { delete hintEl.dataset.act; hintEl.textContent = "自由拖动"; }
     }
     document.dispatchEvent(new CustomEvent("jw:touchmode", { bubbles: true, detail: { mode: m } }));
     armTouchIdle();
@@ -240,17 +259,25 @@ export function createCamera(rc) {
     clearTimeout(touchIdleT);
     if (coarse && touchMode === "active") touchIdleT = setTimeout(() => setTouchMode("passive"), 8000);
   }
-  if (coarse) {
-    hintEl = document.createElement("button");
-    hintEl.type = "button";
-    hintEl.className = "g-touch-hint float";
-    hintEl.addEventListener("click", () => setTouchMode(touchMode === "active" ? "passive" : "active"));
-    el.appendChild(hintEl);
+  function syncTouchPolicy() {
+    if (!coarse) return;
+    if (!isDesktop()) { setTouchMode(null); return; }
+    if (!hintEl) {
+      hintEl = document.createElement("button");
+      hintEl.type = "button";
+      hintEl.className = "g-touch-hint float";
+      hintEl.addEventListener("click", () => setTouchMode(touchMode === "active" ? "passive" : "active"));
+      el.appendChild(hintEl);
+    }
     setTouchMode("passive");
-    // 舞台滚出视口一半以上 → 回被动，不拦页面滚动
+  }
+  if (coarse) {
+    syncTouchPolicy();
+    matchMedia("(min-width: 960px)").addEventListener("change", syncTouchPolicy);
+    // 观察地球容器本身（非 #stage），滚出视口一半以上自动退回被动
     new IntersectionObserver((en) => {
       if (touchMode === "active" && (en[0]?.intersectionRatio ?? 1) < 0.5) setTouchMode("passive");
-    }, { threshold: [0, 0.5] }).observe(stageEl);
+    }, { threshold: [0, 0.5] }).observe(el);
   }
   const touchTic = (e) => { if (coarse && e.pointerType === "touch") armTouchIdle(); };
   canvas.addEventListener("pointerdown", touchTic);
