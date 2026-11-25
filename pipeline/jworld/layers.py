@@ -751,7 +751,9 @@ def _exchange_session(tz: str, now: datetime, trade_date: str | None) -> tuple[s
         return "close", trade_date
     if is_open:
         return "intraday", today.isoformat()
-    if trade_date:
+    # 当天已收盘时 today 才是有效收盘日；盘前（hm < open）或周末数据源提前翻到今天日期（如新浪 09:00 盘前）
+    # 绝不能算今天收盘，否则 _bj_basis 会拼出未来 15:00 收盘时间
+    if trade_date and trade_date == today.isoformat() and weekday and hm >= (ch, cm):
         return "close", trade_date
     day = today if weekday and hm >= (ch, cm) else today - timedelta(days=1)
     while day.weekday() >= 5:
@@ -1025,6 +1027,8 @@ def _breadth(raw: bytes | str) -> dict | None:
             limit_up += 1
         elif pct <= -9.5:
             limit_down += 1
+    if up == 0 and down == 0:
+        return None
     return {"up": up, "down": down, "flat": flat, "limit_up": limit_up, "limit_down": limit_down}
 
 
@@ -1137,8 +1141,30 @@ def _east_laggard_fill(laggards: list[dict]) -> None:
 def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)
     bj = now.astimezone(timezone(timedelta(hours=8)))
-    trade_date = bj.date().isoformat()
-    session = "prev_close" if (bj.hour, bj.minute) < (9, 30) else "intraday" if (bj.hour, bj.minute) < (15, 0) else "closed"
+    today_str = bj.date().isoformat()
+    pre_open = (bj.hour, bj.minute) < (9, 30)
+    trade_date = today_str
+    session = "prev_close" if pre_open else "intraday" if (bj.hour, bj.minute) < (15, 0) else "closed"
+
+    # 09:30 开盘前新浪/东财常已把日期翻到今天并把成交额、涨跌家数清零：
+    # 上一版已有上一交易日完整收盘快照时直接沿用（仅刷新 asof 与国家队状态），不拿空盘前覆盖昨收
+    if (
+        pre_open
+        and isinstance(prev_ashare, dict)
+        and prev_ashare.get("indices")
+        and str(prev_ashare.get("trade_date") or "")
+        and str(prev_ashare.get("trade_date") or "") < today_str
+        and (prev_ashare.get("turnover_bn") is not None or prev_ashare.get("breadth") is not None)
+    ):
+        reused = dict(prev_ashare)
+        reused["asof"] = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        reused["session"] = "prev_close"
+        reused["policy_highlights"] = []
+        live = _panel_json("nt/live.json")
+        if live is not None:
+            reused["national_team"] = _panel_national_team(live)
+        return reused
+
     url = "https://hq.sinajs.cn/list=sh000001,s_sh000001,s_sz399001,s_sz399006,s_sh000688,s_sh000300"
     try:
         raw = _market_get(url, {"Referer": "https://finance.sina.com.cn/"})
@@ -1146,10 +1172,17 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
         sh_full = fields.get("sh000001") or []
         if len(sh_full) > 30 and re.match(r"^\d{4}-\d{2}-\d{2}$", sh_full[30].strip()):
             trade_date = sh_full[30].strip()
-            if trade_date < bj.date().isoformat():
+            if trade_date < today_str:
                 session = "prev_close"
-            elif len(sh_full) > 31 and sh_full[31].strip() >= "15:00:00":
+            elif not pre_open and len(sh_full) > 31 and sh_full[31].strip() >= "15:00:00":
                 session = "closed"
+        if pre_open and trade_date >= today_str:
+            # 盘前冷启动且数据源已翻到今日日期：回退到上一个工作日，避免错配昨收 panel / live
+            day = bj.date() - timedelta(days=1)
+            while day.weekday() >= 5:
+                day -= timedelta(days=1)
+            trade_date = day.isoformat()
+            session = "prev_close"
         specs = [("s_sh000001", "sse", "上证指数"), ("s_sz399001", "szse", "深证成指"),
                  ("s_sz399006", "chinext", "创业板指"), ("s_sh000688", "star50", "科创50"),
                  ("s_sh000300", "csi300", "沪深300")]
