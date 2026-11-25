@@ -37,11 +37,14 @@ export function createNewsTheme(rc) {
     }
   }
 
+  // 国家件数标签：手机小屏字号 12、左右内边距 8，免得几个标签就糊住半个地球
+  const chipFs = () => (isDesktop() ? 13 : 12);
+  const chipPad = () => (isDesktop() ? 10 : 8);
+  const chipGap = () => (isDesktop() ? 5 : 4);
   function chipBox(c, p) {
-    const fn = rc.fontOf(13, 600);
-    const fc = rc.fontOf(13, 600);
-    const tw = rc.measure(c.zh, fn) + 5 + rc.measure(`${c.n} 件`, fc);
-    const ww = tw + 20;
+    const fn = rc.fontOf(chipFs(), 600);
+    const tw = rc.measure(c.zh, fn) + chipGap() + rc.measure(`${c.n} 件`, fn);
+    const ww = tw + 2 * chipPad();
     return { x: p.x - ww / 2, y: p.y - CHIP_H / 2, w: ww, h: CHIP_H };
   }
   function drawChip(c, b, a) {
@@ -57,14 +60,15 @@ export function createNewsTheme(rc) {
     ctx.fill();
     ctx.restore();
     if (!on) { ctx.lineWidth = 0.5; ctx.strokeStyle = pal.labelLine; rc.rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, b.h / 2); ctx.stroke(); }
-    const font = rc.fontOf(13, 600);
+    const font = rc.fontOf(chipFs(), 600);
+    const x0 = b.x + chipPad();
     ctx.font = font;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillStyle = on ? pal.labelBg : pal.labelInk;
-    ctx.fillText(c.zh, b.x + 10, b.y + b.h / 2 + 0.5);
+    ctx.fillText(c.zh, x0, b.y + b.h / 2 + 0.5);
     ctx.fillStyle = on ? pal.labelBg : pal.count;
-    ctx.fillText(`${c.n} 件`, b.x + 10 + rc.measure(c.zh, font) + 5, b.y + b.h / 2 + 0.5);
+    ctx.fillText(`${c.n} 件`, x0 + rc.measure(c.zh, font) + chipGap(), b.y + b.h / 2 + 0.5);
   }
 
   function drawCard(s, b, anchor, a, info) {

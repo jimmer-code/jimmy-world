@@ -141,6 +141,28 @@ def test_mobile_tabs_target_routing():
     }
 
 
+def test_mobile_headline_split():
+    """手机地球页总述只露完整首句：按第一个 ；/;/。 切开，切不开或标点在末尾时整句不切。"""
+    mod = WEB_JS / "mobile-tabs.js"
+    out = json.loads(run_node(
+        """
+        const m = await import(process.argv[1]);
+        console.log(JSON.stringify([
+          m.splitHeadline("今天英伟达请回黄仁勋，AI股跟着反弹；美国封锁伊朗；气候大会谈崩。"),
+          m.splitHeadline("只有一句话没有分号"),
+          m.splitHeadline("一句话结尾带句号。"),
+          m.splitHeadline(""),
+        ]));
+        """,
+        mod.as_uri(),
+    ))
+    assert out[0] == ["今天英伟达请回黄仁勋，AI股跟着反弹", "；", "美国封锁伊朗；气候大会谈崩。"]
+    assert "".join(out[0]) == "今天英伟达请回黄仁勋，AI股跟着反弹；美国封锁伊朗；气候大会谈崩。"
+    assert out[1] == ["只有一句话没有分号", "", ""]
+    assert out[2] == ["一句话结尾带句号。", "", ""]
+    assert out[3] == ["", "", ""]
+
+
 def test_refactored_frontend_file_size_guards():
     files = [
         WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js",

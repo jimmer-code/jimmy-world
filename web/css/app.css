@@ -332,6 +332,8 @@ input { caret-color: var(--accent); }
 /* 单列 grid 轨道必须 minmax(0,1fr)：否则横滑的脉搏条按内容 max-content 把列撑出视口 */
 .lead { padding-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .headline { font-size: var(--fs-xl); font-weight: 600; line-height: 1.42; letter-spacing: -0.015em; text-wrap: pretty; max-width: 76em; }
+/* 总述「首句 + 其余」：桌面三段内联拼回原文；「全文」按钮只在手机地球页出现 */
+.hl-more { display: none; }
 .pulse {
   min-width: 0; padding: 3px; overflow: hidden;
   background: var(--surface); border-radius: var(--r-md); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1);
@@ -1050,9 +1052,12 @@ input { caret-color: var(--accent); }
 .sheet.dragging { transition: none; }
 .sheet-handle { flex: none; display: grid; place-items: center; height: 26px; cursor: grab; touch-action: none; }
 .sheet-handle i { width: 38px; height: 5px; border-radius: 3px; background: var(--fill-hi); }
-.sheet-x { position: absolute; top: 12px; right: 12px; z-index: 2; width: 30px; height: 30px; border-radius: 50%; background: var(--fill); color: var(--ink-2); }
+.sheet-x { position: absolute; top: 12px; right: 12px; z-index: 2; width: 32px; height: 32px; border-radius: 50%; background: var(--fill); color: var(--ink-2); }
+.sheet-x::after { content: ""; position: absolute; inset: -6px; }
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .sheet-body .v-bar { height: 40px; border: 0; padding-right: 52px; }
+/* 列表首层没有「返回」与翻页：收起空工具条，标题直接贴着把手，不留 40px 空白 */
+.sheet-body .v-bar:not(:has(button, a)) { height: 12px; }
 .sheet-body .v-body { padding: 0 16px 24px; }
 .sheet-body .detail { padding: 0 20px 28px !important; }
 
@@ -1192,44 +1197,62 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   /* Tab 1 · 地球（默认首屏）：精简总述/脉搏 + 占满剩余视口的 3D 地球 + 底部「今日要闻」把手 */
   body[data-mtab="globe"] .wrap {
     display: flex; flex-direction: column; overflow: hidden;
-    padding-top: 8px; padding-bottom: 8px;
+    padding-top: 10px; padding-bottom: 8px;
   }
-  body[data-mtab="globe"] .lead { display: grid; flex: none; padding-top: 0; gap: 6px; }
+  body[data-mtab="globe"] .lead { display: grid; flex: none; padding-top: 0; gap: 8px; }
+  /* 总述：只露完整首句（最多 3 行）+ 行尾「全文」小胶囊，点开看全部；不再两行硬截出半截省略号 */
   body[data-mtab="globe"] .headline {
-    font-size: var(--fs-md); line-height: 1.4;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    position: relative; font-size: var(--fs-md); line-height: 1.45; letter-spacing: -0.01em;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   }
-  body[data-mtab="globe"] .pl { height: 34px; padding: 0 10px; }
+  body[data-mtab="globe"] .lead:not(.is-open) .hl-p,
+  body[data-mtab="globe"] .lead:not(.is-open) .hl-b { display: none; }
+  body[data-mtab="globe"] .lead.is-open .headline { -webkit-line-clamp: 8; }
+  body[data-mtab="globe"] .hl-more {
+    display: inline-flex; align-items: center; gap: 2px; vertical-align: 1px; margin-left: 6px;
+    height: 22px; padding: 0 6px 0 8px; border-radius: 999px; background: var(--fill-2); color: var(--accent-ink);
+    font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; white-space: nowrap; position: relative;
+  }
+  /* 视觉 22px，热区扩到 44px */
+  body[data-mtab="globe"] .hl-more::after { content: ""; position: absolute; inset: -11px -8px; }
+  body[data-mtab="globe"] .lead.is-open .hl-more .ic { transform: rotate(180deg); }
+  body[data-mtab="globe"] .pulse { padding: 2px; border-radius: 12px; }
+  body[data-mtab="globe"] .pl { height: 32px; padding: 0 10px; gap: 6px; }
+  body[data-mtab="globe"] .pl-v { font-size: var(--fs-sm); }
+  /* 地球舞台通栏：去掉卡片外框与左右留白，地球直接坐在页面底色上（Apple 地图式），控件仍内缩 12px */
   body[data-mtab="globe"] #stage {
     display: flex; flex-direction: column; flex: 1; min-height: 0;
-    margin-top: 8px; height: auto; gap: 8px;
+    margin: 4px calc(var(--gutter) * -1) 0; height: auto; gap: 6px;
   }
   body[data-mtab="globe"] .globe {
-    position: relative; inset: auto; flex: 1; min-height: 200px; height: auto; border-radius: 20px;
+    position: relative; inset: auto; flex: 1; min-height: 220px; height: auto;
+    border-radius: 0; border: 0; box-shadow: none; background: transparent;
   }
   body[data-mtab="globe"] .globe-peek { display: flex; }
   body[data-mtab="globe"] #rail { display: none; }
 
-  /* 地球首屏底部「今日要闻」上拉把手 */
+  /* 地球首屏底部「今日五件大事」把手：卡片式 Peek，整块可点 / 上拉，热区 ≥ 56px */
   .globe-peek {
-    flex: none; flex-direction: column; align-items: stretch; gap: 5px; width: 100%;
-    padding: 6px 12px 9px; border-radius: 16px;
+    flex: none; flex-direction: column; align-items: stretch; gap: 4px;
+    width: calc(100% - 2 * var(--gutter)); margin: 0 auto;
+    padding: 6px 10px 10px 16px; border-radius: 18px; text-align: left;
     background: var(--surface); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1);
-    touch-action: pan-x; transition: background-color 140ms, transform 140ms var(--ease-out);
+    touch-action: pan-x; -webkit-user-select: none; user-select: none;
+    transition: background-color 140ms, transform 160ms var(--ease-out);
   }
-  .globe-peek:active { transform: scale(0.985); background: var(--surface-2); }
-  .gp-grip { align-self: center; width: 32px; height: 4px; border-radius: 999px; background: var(--fill-hi); }
+  .globe-peek:active { transform: scale(0.98); background: var(--surface-2); }
+  .gp-grip { align-self: center; width: 36px; height: 4px; border-radius: 999px; background: var(--fill-hi); }
   .gp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .gp-tag {
-    flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px;
-    background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; font-weight: 600; white-space: nowrap;
-  }
+  .gp-txt { flex: 1; min-width: 0; display: grid; gap: 3px; }
+  .gp-cap { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); line-height: 16px; }
+  .gp-tag { color: var(--accent-ink); font-weight: 600; white-space: nowrap; }
+  .gp-n { color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+  .gp-n::before { content: "·"; margin-right: 6px; color: var(--ink-3); }
   .gp-title {
-    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: var(--fs-sm); font-weight: 600; color: var(--ink);
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--fs-md); font-weight: 600; line-height: 21px; letter-spacing: -0.01em; color: var(--ink);
   }
-  .gp-n { flex: none; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 500; }
-  .gp-ic { flex: none; color: var(--ink-3); }
+  .gp-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: var(--fill-2); color: var(--ink-2); }
 
   /* Tab 2 · 要闻：五件大事 / 最热关注 + 全部要闻（隐藏右栏内冗余页签和跳转钮） */
   body[data-mtab="news"] #stage { display: block; height: auto; margin-top: 0; }
@@ -1272,14 +1295,33 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .mtab[aria-selected="true"] .mtab-l { font-weight: 600; }
 
   .map-skeleton { right: 0; }
-  .g-tl, .g-tr { top: 10px; }
-  .g-tl { left: 10px; }
-  .g-tr { right: 10px; }
-  .g-bl { left: 10px; bottom: 10px; max-width: calc(100% - 66px); }
-  .g-br { right: 10px; bottom: 10px; }
+  /* 地球浮动控件（手机）：上排 专题 | 视角，右侧竖排 自转 / 回到全球（Apple 地图式），底部整宽地区栏；
+     地球半径与球心由 map.js 按上下控件实际高度算，见 resize() */
+  .g-tl, .g-tr { top: 6px; }
+  .g-tl { left: 12px; }
+  .g-tr { right: 12px; }
+  .g-br { right: 12px; top: 58px; bottom: auto; }
+  .g-bl { left: 12px; right: 12px; bottom: 8px; max-width: none; align-items: center; }
+  .seg-glass > button, .seg-ic > button { height: 34px; }
+  .ctrl { padding: 3px; border-radius: 16px; }
+  .ctrl-b { width: 40px; height: 40px; border-radius: 13px; }
+  .regions { max-width: 100%; }
+  .rg { height: 34px; padding: 0 12px; }
+  /* 地区栏放不下时右缘渐隐，提示可横滑 */
+  .regions.is-overflow {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
   .sec-h { margin: 2px 4px 12px; }
   .sec-h h2 { font-size: var(--fs-2xl); }
   .tile { padding: 18px; border-radius: 20px; }
+  /* 顶栏：品牌、版次可收缩，更新日志与主题按钮固定 36px 不被挤扁 */
+  .top-r { flex: 1 1 auto; justify-content: flex-end; }
+  .ed { min-width: 0; flex: 0 1 auto; }
+  .ed-pick { min-width: 0; overflow: hidden; }
+  .ed-pick > span { overflow: hidden; text-overflow: ellipsis; }
+  .ed .ib, .ed-time { flex: none; }
+  .cl-btn, .theme-sw { flex: none; }
 }
 @media (max-width: 719px) {
   .baro .tile, .threads .tile, .threads .tile.is-wide { grid-column: span 12; }
@@ -1307,15 +1349,24 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   #editionBadge { display: none !important; }
   .ed-pick > .ic:first-child { display: none; }
   .brand { font-size: var(--fs-md); gap: 6px; }
-  .brand-mark { width: 20px; height: 20px; }
+  /* 窄屏只留品牌图标（浏览器标题栏已显示站名），把宽度让给版次选择，日期不再被截成「11/2…」 */
+  .brand > span { display: none; }
+  .brand-mark { width: 24px; height: 24px; }
   .top-in { gap: 6px; }
   .top-r { gap: 4px; }
-  .cl-btn { width: 32px; height: 32px; padding: 0; border-radius: 10px; }
+  .cl-btn { width: 36px; height: 36px; padding: 0; border-radius: 11px; }
   .cl-btn .ic { color: var(--ink); }
   .cl-btn .cl-lbl { display: none; }
   /* 只显示「切到另一个主题」的那颗按钮 */
   .theme-sw { padding: 0; background: none; }
-  .theme-sw button { width: 32px; height: 32px; border-radius: 10px; background: var(--fill-2); color: var(--ink); }
+  .theme-sw button { width: 36px; height: 36px; border-radius: 11px; background: var(--fill-2); color: var(--ink); }
+  .ed .ib { width: 30px; height: 34px; }
+  .ed-pick { height: 34px; }
+  /* 内容 Tab：卡片内边距收紧，嵌套的大盘子卡不再双重留白挤窄内容 */
+  .tile { padding: 16px 14px 18px; }
+  .ml-mk { padding: 14px 12px; }
+  .ml-turn > span:first-child { flex: none; white-space: nowrap; }
+  .sec-h h2 { font-size: var(--fs-xl); }
   .theme-sw button[aria-pressed="true"] { display: none; }
   .cprow { grid-template-columns: minmax(0, 1fr) auto 52px; }
   .cprow .spark { display: none; }
@@ -1327,6 +1378,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 }
 @media (max-width: 380px) {
   .ed .ib { width: 26px; }
+  .ed-time { padding: 0 2px; }
   .ed-pick { padding: 0 6px; font-size: var(--fs-xs); }
   .ed-pick .ed-chev { display: none; }
   .rg { padding: 0 10px; }
