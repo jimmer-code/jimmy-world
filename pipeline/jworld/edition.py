@@ -122,6 +122,13 @@ def _edition_index_facts(doc: dict | None) -> list[dict]:
 
 
 _HIST_DROP_CHECKS = {"index_basis", "cap_basis", "streak_basis"}
+_STREAK_DIR = r"(?:[一二三四五六七八九十\d]+连(?P<dir1>跌|涨)|连(?P<dir2>跌|涨)[一二三四五六七八九十\d]+)"
+_HIST_END_STREAK = re.compile(r"(?:终结|结束|止住)[^。；;]{0,12}?" + _STREAK_DIR)
+_HIST_REPLAY_STREAK = re.compile(r"(?:重演|再现)[^。；;]{0,12}?" + _STREAK_DIR)
+
+
+def _hist_streak_dir(match) -> str | None:
+    return (match.groupdict().get("dir1") or match.groupdict().get("dir2")) if match else None
 
 
 def annotate_history_note(note: str, doc: dict | None) -> str:
@@ -130,6 +137,10 @@ def annotate_history_note(note: str, doc: dict | None) -> str:
     from .validate import annotate_index_basis, find_violations, index_view
     if not note or not doc:
         return note
+    end = _HIST_END_STREAK.search(note)
+    replay = _HIST_REPLAY_STREAK.search(note)
+    if end and replay and _hist_streak_dir(end) == _hist_streak_dir(replay):
+        return ""   # 同一条同时说终结又重演同方向连跌/连涨，时间线自相矛盾（跨句号也拦）
     facts = _edition_index_facts(doc)
     note = annotate_index_basis(note, facts)[0]
     if any(check in _HIST_DROP_CHECKS for check, _ in find_violations(note, {"indices": index_view(facts)})):

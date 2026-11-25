@@ -125,7 +125,7 @@ export function mkSub(x, today) {
   if (!md) return "";
   if (x.session === "intraday") return `${md} 盘中`;
   if (x.session === "close") return `${md} 收盘`;
-  return today && x.trade_date !== today ? md : "";
+  return md;   // 有 trade_date 就始终标日期：历史版次和当天行情都要有清楚口径
 }
 
 // dropUpLead：领跌行业只展示真实领跌股——lead_stock 为 null 只写行业名与跌幅，lead_pct > 0 的个股一律不出
@@ -399,7 +399,20 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) {
 
 /* ---------- 脉搏条 ---------- */
 // pm 档先上证、两市成交额；am 档先隔夜美股；然后汇率、美债10年期、霍尔木兹海峡、最大地震。
-// 股指按 session 标「M/D 盘中 / 收盘」（盘中实时不能写成收盘）；没有 session 的商品和旧版次只在不是本版当天时标日期。
+// 股指按 session 标「M/D 盘中 / 收盘」（盘中实时不能写成收盘）；商品、汇率、美债与旧版次也始终标日期 / 北京时间。
+const bjMDClock = (iso) => {
+  const day = dateMD(bjDateStr(iso));
+  return day ? `${day} ${fmtClock(iso)}`.trim() : "";
+};
+const asofSub = (iso) => bjMDClock(iso) || dateMD(String(iso || "").slice(0, 10));
+const ashIndexSub = (ash, x) => {
+  const d = x?.trade_date || ash?.trade_date;
+  const md = d ? dateMD(d) : "";
+  if (!md) return "";
+  if (ash?.session === "intraday") return `${md}${ash?.asof ? ` ${fmtClock(ash.asof)}` : ""} 盘中`;
+  return `${md} 收盘`;
+};
+
 export function renderPulse(ed, geo) {
   const d = ed?.data || {};
   const m = d.markets && typeof d.markets === "object" ? d.markets : null;
@@ -413,10 +426,10 @@ export function renderPulse(ed, geo) {
   const ash = ashOf(ed);
   const sse = ash ? ashIndex(ash.indices, "sse") : null;
   const cn = [];
-  if (sse) cn.push(["上证指数", fmtNum(num(sse.price), 2), sse.change_pct, "baro-ashare"]);
+  if (sse) cn.push(["上证指数", fmtNum(num(sse.price), 2), sse.change_pct, "baro-ashare", ashIndexSub(ash, sse)]);
   else {
     const x = m && findMk(m.indices, ["sse", "shcomp", "000001", "ssec"], /上证/);
-    if (x) cn.push(["上证指数", fmtNum(num(x.price), 2), x.change_pct, "baro-markets"]);
+    if (x) cn.push(["上证指数", fmtNum(num(x.price), 2), x.change_pct, "baro-markets", mkSub(x, today)]);
   }
   const turn = fmtYi(ash?.turnover_bn, { short: true });
   if (turn) cn.push(["两市成交额", turn, null, "baro-ashare"]);
@@ -424,6 +437,7 @@ export function renderPulse(ed, geo) {
   const us = [];
   if (m) {
     const tsub = (x) => mkSub(x, today);
+    const csub = (x) => tsub(x) || asofSub(m.asof);
     const spx = findMk(m.indices, ["spx", "sp500", "gspc"], /标普/);
     const ndx = findMk(m.indices, ["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/);
     const hsi = findMk(m.indices, ["hsi"], /恒生/);
@@ -432,13 +446,13 @@ export function renderPulse(ed, geo) {
     if (spx) us.push([spx.name || "标普500", fmtNum(num(spx.price), 0), spx.change_pct, "baro-markets", tsub(spx)]);
     if (ndx) us.push(["纳指", fmtNum(num(ndx.price), 0), ndx.change_pct, "baro-markets", tsub(ndx)]);
     if (hsi) us.push(["恒生指数", fmtNum(num(hsi.price), 0), hsi.change_pct, "baro-markets", tsub(hsi)]);
-    if (brent) us.push(["原油", fmtNum(num(brent.price), 2), brent.change_pct, "baro-markets", tsub(brent)]);
-    if (gold) us.push(["黄金", fmtNum(num(gold.price), 0), gold.change_pct, "baro-markets", tsub(gold)]);
+    if (brent) us.push(["原油", fmtNum(num(brent.price), 2), brent.change_pct, "baro-markets", csub(brent)]);
+    if (gold) us.push(["黄金", fmtNum(num(gold.price), 0), gold.change_pct, "baro-markets", csub(gold)]);
   }
 
   const tail = [];
-  if (usd) tail.push(["美元/人民币", fmtNum(usd.rate, 4), usd.chg, "baro-fx"]);
-  if (us10 != null) tail.push(["美债10年期", `${fmtNum(us10, 2)}%`, null, "baro-yields"]);
+  if (usd) tail.push(["美元/人民币", fmtNum(usd.rate, 4), usd.chg, "baro-fx", asofSub(d.fx?.asof) || dateMD(usd.date || d.fx?.to || "")]);
+  if (us10 != null) tail.push(["美债10年期", `${fmtNum(us10, 2)}%`, null, "baro-yields", dateMD(d.yields?.US?.date || "")]);
   const hz = (d.chokepoints || []).find((c) => c.name === "Strait of Hormuz");
   if (hz) tail.push(["霍尔木兹海峡", `${fmtNum(hz.week, 1)} 艘/天`, cpPct(hz), "baro-ships", "", "ship"]);
   const q = [...(d.quakes || [])].sort((a, b) => b.mag - a.mag)[0];

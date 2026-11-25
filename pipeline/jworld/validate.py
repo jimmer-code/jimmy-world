@@ -132,8 +132,11 @@ def validate_edition(
         title = story.get("title")
         if not isinstance(title, str) or not title.strip():
             err(f"{where}.title 必须是非空字符串")
-        elif len(title) > 24:
-            warn(f"{where}.title 超过 24 字：{title}")
+        else:
+            if _title_needs_repair(title):
+                err(f"{where}.title 不能只是时间口径或以逗号/顿号/冒号/分号结尾：{title}")
+            if len(title) > 24:
+                warn(f"{where}.title 超过 24 字：{title}")
         for key in ("brief", "why", "place", "country"):
             if not isinstance(story.get(key), str):
                 err(f"{where}.{key} 必须是字符串")
@@ -849,7 +852,7 @@ def _text_targets(doc: dict):
 # ---------- 股指口径（全站以北京时间为准） ----------
 # 本版主要股指的叫法 → indices.id；只认 INDEX_IDS 里有确定性事实的几只
 _INDEX_ALIAS = (
-    ("ndx", r"纳斯达克综合指数|纳斯达克指数|纳斯达克|纳指"),
+    ("ndx", r"纳斯达克综合指数|纳斯达克指数|纳斯达克(?!\s*100)|纳指(?!\s*100)"),
     ("spx", r"标普500指数|标普500|标普指数|标普(?!全球)"),
     ("dji", r"道琼斯工业平均指数|道琼斯指数|道琼斯|道指"),
     ("sse", r"上证指数|上证综指|沪指"),
@@ -863,7 +866,10 @@ _MOVE_RE = re.compile(r"^(?P<gap>[^，,。；;、]{0,6}?)(?P<dir>大涨|大跌|�
 _BASIS_MARK = re.compile(r"北京时间|盘中|收盘|盘初|早盘|尾盘|午盘|开盘|一度|\d{1,2}月\d{1,2}日|\d{1,2}日|昨[日天晚夜]?|前一?[日天交]|隔夜|此前|上周|上一交易日|当时")
 # 整句有效的日期类限定（「11月24日美股开盘，…道指跌0.20%」「上周五…已进入熊市」）；盘中 / 一度这类只在同一分句里才算
 _DATE_MARK = re.compile(r"北京时间|\d{1,2}月\d{1,2}日|上周[一二三四五六日末]?|周[一二三四五六日]|昨[日天晚夜]|前一?[日天]|前一交易日|上一交易日|此前|隔夜")
-_CAP_DAY = re.compile(r"市值[^。；;，,]{0,12}?(?:单日|一天|当日|一日|当天)[^。；;，,]{0,8}?(?:增加|增长|暴增|大增|飙升|蒸发|缩水|减少|跌去|增)[^。；;，,]{0,8}")
+_CAP_DAY = re.compile(
+    r"市值[^。；;，,]{0,12}?(?:(?:单日|一天|当日|一日|当天)[^。；;，,]{0,8}?)?"
+    r"(?:增加|增长|暴增|大增|飙升|蒸发|缩水|减少|跌去|增)[^。；;，,]{0,8}?(?:万亿|千亿|百亿|\d{3,}(?:\.\d+)?亿)"
+)
 _CAP_BASIS = re.compile(r"盘中|一度|峰值|最高|收盘|盘初|早盘|尾盘")
 _STREAK = re.compile(r"(?:[二三四五六七八九十两]|\d{1,2})连(?:跌|涨|阴|阳)|(?:进入|步入|陷入|跌入|入|转)熊(?:市)?|(?:进入|步入|入|转)牛(?:市)?")
 _STREAK_BASIS = re.compile(r"盘中|一度|收盘|盘初|早盘|尾盘|开盘|此前|曾|一度|\d{1,2}月\d{1,2}日|\d{1,2}日|势将|或将|恐将|逼近|濒临|终结|结束|止住")
@@ -962,6 +968,78 @@ def fix_index_percent(text: str) -> tuple[str, int]:
     return _INDEX_PCT.sub(repl, text), count
 
 
+_TITLE_TIME_LEAD = re.compile(
+    r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*"
+    r"|^\s*(?:昨日|今日|当天|上周[一二三四五六日末]?|此前|据报道)[，,：:\s]*"
+)
+_TITLE_TIME_ONLY = re.compile(
+    r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*$"
+)
+_TITLE_TRAIL = re.compile(r"[，,、；;：:。！？!?\s]+$")
+
+
+def _strip_title_lead(text: str) -> str:
+    """反复剥离句首时间 / 口径 / 报道腔前缀（只剥前缀，不动事件主体）。"""
+    out = str(text or "")
+    while True:
+        new = _TITLE_TIME_LEAD.sub("", out, count=1)
+        if new == out:
+            return out.strip()
+        out = new
+
+
+def _fallback_title(brief: str) -> str:
+    """标题兜底：从 brief 里取第一个有实质事件语义的分句，绝不把北京时间口径截成标题。"""
+    text = str(brief or "").strip()
+    for raw in re.split(r"(?<=[。！？!?；;])|[\n\r]+", text):
+        clause = _strip_title_lead(raw).strip()
+        if not clause or _TITLE_TIME_ONLY.match(clause + "，"):
+            continue
+        # 纯时间 / 纯口径分句跳过；第一个带事件主体的分句才作标题胚子
+        filler = _TITLE_TIME_LEAD.sub("", clause).strip()
+        if not filler or _TITLE_TIME_ONLY.match(filler + "，"):
+            continue
+        # 先按逗号 / 顿号 / 冒号 / 分号切开，取第一个不是纯时间的短句
+        parts = [p.strip() for p in re.split(r"[，,、；;：:]", filler) if p.strip()]
+        picked = ""
+        for part in parts:
+            part = _strip_title_lead(part).strip()
+            if part and not _TITLE_TIME_ONLY.match(part + "，"):
+                picked = part
+                break
+        if not picked:
+            continue
+        chars = list(picked)
+        if len(chars) > 20:
+            # 优先在 8–20 字之间的空格或轻标点处收尾；断不出完整短语才硬截 20 字
+            cut = 0
+            for i in range(min(20, len(chars)), 7, -1):
+                if chars[i - 1] in " \t/·—-":
+                    cut = i - 1
+                    break
+            picked = "".join(chars[:cut or 20])
+        picked = _TITLE_TRAIL.sub("", picked).strip()
+        if picked == "要闻" and str(brief or "").strip() == "今日要闻":
+            return "今日要闻"
+        if picked:
+            return picked
+    return "今日要闻"
+
+
+def _title_needs_repair(title: str) -> bool:
+    """异常标题：只是时间口径，或以逗号 / 顿号 / 冒号 / 分号收尾。"""
+    text = str(title or "").strip()
+    return not text or bool(_TITLE_TIME_ONLY.match(text)) or bool(re.search(r"[，,、；;：:]$", text))
+
+
+def _repair_title_text(title: str, brief: str = "") -> str:
+    """确定性清洗标题形状；剥完只剩时间口径时走 brief 语义兜底。"""
+    text = _TITLE_TRAIL.sub("", str(title or "").strip()).strip()
+    if not text or _TITLE_TIME_ONLY.match(text):
+        text = _fallback_title(brief)
+    return text or "今日要闻"
+
+
 # 有硬性字数上限的字段：闸门改写不得超过（标题与契约检查一致，>24 字即违规）
 _FIELD_MAX = {"title": 24}
 
@@ -1028,6 +1106,13 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         is_title = field == "title" and id(obj) in story_ids
         skip = SAME_DAY_CHECKS if is_title and _story_is_past(obj, doc) else frozenset()
         context = str(obj.get("brief") or "") if is_title else ""
+        if is_title and _title_needs_repair(text):
+            repaired = _repair_title_text(text, context)
+            if repaired != text:
+                text = repaired
+                obj[field] = repaired
+                report["found"] += 1
+                report["fixed"] += 1
         text, n_pct = fix_index_percent(text)
         if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
             text, n_basis = annotate_index_basis(text, facts.get("indices"))
@@ -1046,7 +1131,9 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         cap = _FIELD_MAX.get(field)
         if cap and fixed_text is not None and len(fixed_text.strip()) > cap:
             fixed_text = None   # 超长的改写不算修好（曾把标题改成 49 字的行情罗列）
-        if fixed_text is not None and fixed_text.strip() and not find_violations(fixed_text, facts, skip):   # 空串不算修好
+        if fixed_text is not None and is_title:
+            fixed_text = _repair_title_text(fixed_text, context)
+        if fixed_text is not None and fixed_text.strip() and not (is_title and _title_needs_repair(fixed_text)) and not find_violations(fixed_text, facts, skip):   # 空串不算修好
             obj[field] = fixed_text
             report["fixed"] += len(problems)
             report["rewrites"] += 1
@@ -1061,7 +1148,7 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         elif field == "brief":
             obj[field] = str(obj.get("title") or "").strip() or "见标题"
         elif field == "title":
-            obj[field] = (str(obj.get("brief") or "")[:18] or "今日要闻")
+            obj[field] = _fallback_title(str(obj.get("brief") or ""))
         elif field == "reason":
             obj[field] = ""
             bad_links.add(id(obj))

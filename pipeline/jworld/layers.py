@@ -808,7 +808,44 @@ def index_rows_at(markets: dict | None, at: datetime | None) -> list[dict]:
     return out
 
 
-def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
+def _is_preopen_or_weekend(tz: str, now: datetime) -> bool:
+    """当前时刻还没到当地开盘，或当地是周末（盘前竞价 / 源重置价不能冒充昨收）。"""
+    try:
+        local = now.astimezone(ZoneInfo(tz))
+    except (ValueError, KeyError):
+        return False
+    (oh, om), (ch, cm) = _EXCHANGE_HOURS.get(tz, _EU_HOURS if tz.startswith("Europe/") else ((9, 30), (16, 0)))
+    hm = (local.hour, local.minute)
+    return local.weekday() >= 5 or hm < (oh, om)
+
+
+def _prev_index_quote(prev_markets: dict | None, ident: str, iso: str) -> dict | None:
+    """从上一版 markets.indices / world 找同一标的的有效收盘快照。"""
+    if not isinstance(prev_markets, dict):
+        return None
+    for row in (prev_markets.get("indices") or []):
+        if isinstance(row, dict) and row.get("id") == ident and _number(row.get("price")) and row.get("trade_date"):
+            return row
+    for row in (prev_markets.get("world") or []):
+        if not isinstance(row, dict):
+            continue
+        rows = [row] + list(row.get("extra") or [])
+        if row.get("iso") != iso:
+            continue
+        for q in rows:
+            if not isinstance(q, dict) or not q.get("trade_date") or not _number(q.get("price")):
+                continue
+            if q is row and iso:
+                # 主行没有 id；用 iso 找到 spec 对应的代表指数再匹配
+                spec = next((x for x in INDEX_SPECS if x[0] == ident), None)
+                if spec and spec[3] == iso and spec[10]:
+                    return q
+            elif q.get("name") and any(x[0] == ident and x[1] == q.get("name") for x in INDEX_SPECS):
+                return q
+    return None
+
+
+def _index_quotes(sina: dict, east: dict, now: datetime, prev_markets: dict | None = None) -> dict:
     """新浪先铺底、东财覆盖，得到 ident → 同一份行情（indices 与 world 共用）。"""
     quotes: dict = {}
     for spec in INDEX_SPECS:
@@ -821,8 +858,25 @@ def _index_quotes(sina: dict, east: dict, now: datetime) -> dict:
             quotes[spec[0]] = quote
     tz_of = {spec[0]: spec[7] for spec in INDEX_SPECS}
     for ident, quote in quotes.items():
-        quote["session"], quote["trade_date"] = _exchange_session(tz_of[ident], now, quote.get("trade_date"))
-        quote["bj_time"] = _bj_basis(tz_of[ident], quote["session"], quote["trade_date"], now)
+        tz = tz_of[ident]
+        spec = next(x for x in INDEX_SPECS if x[0] == ident)
+        # 盘前 / 周末源返回当地“今天”的重置价，不是上一交易日收盘；优先复用上一版真实收盘。
+        try:
+            local_today = now.astimezone(ZoneInfo(tz)).date().isoformat()
+        except (ValueError, KeyError):
+            local_today = ""
+        if quote.get("trade_date") == local_today and _is_preopen_or_weekend(tz, now):
+            prev = _prev_index_quote(prev_markets, ident, spec[3])
+            _, expected_day = _exchange_session(tz, now, None)
+            if prev and prev.get("trade_date") == expected_day and _number(prev.get("price")):
+                quote = dict(quote)
+                quote["price"] = round(_number(prev["price"]), 2)
+                quote["change_pct"] = prev.get("change_pct")
+                quote["time"] = prev.get("time") or quote.get("time")
+                quote["trade_date"] = prev.get("trade_date")
+        quote["session"], quote["trade_date"] = _exchange_session(tz, now, quote.get("trade_date"))
+        quote["bj_time"] = _bj_basis(tz, quote["session"], quote["trade_date"], now)
+        quotes[ident] = quote
     return quotes
 
 
@@ -858,12 +912,12 @@ def _world_from_quotes(quotes: dict) -> list[dict]:
     return out
 
 
-def markets(now: datetime | None = None) -> dict | None:
+def markets(now: datetime | None = None, prev_markets: dict | None = None) -> dict | None:
     """抓取免费的全球市场晴雨表，单个来源或单个标的失败不影响其它标的。"""
     now = now or datetime.now(timezone.utc)
     sina = _sina_market_fields()
     east = _east_index_rows()
-    quotes = _index_quotes(sina, east, now)
+    quotes = _index_quotes(sina, east, now, prev_markets)
 
     commodities = []
     for ident, symbol, name, unit in COMMODITY_SPECS:
@@ -1731,6 +1785,27 @@ def _normalize_previous(name: str, value):
     return value
 
 
+def _sync_sse_single_source(out: dict) -> None:
+    """上证单一真相：ashare 与 markets 同交易日时，强制用 ashare 覆盖 markets 的 price/change_pct。"""
+    ashare, markets = out.get("ashare"), out.get("markets")
+    if not isinstance(ashare, dict) or not isinstance(markets, dict):
+        return
+    ash = next((x for x in (ashare.get("indices") or []) if isinstance(x, dict) and x.get("id") == "sse"), None)
+    if not ash or _number(ash.get("price")) is None:
+        return
+    sse = next((x for x in (markets.get("indices") or []) if isinstance(x, dict) and x.get("id") == "sse"), None)
+    if not sse:
+        return
+    same_session_pair = ashare.get("session") == "prev_close" and sse.get("session") == "close"
+    if ashare.get("trade_date") != sse.get("trade_date") and not same_session_pair:
+        return
+    price, change = round(_number(ash["price"]), 2), ash.get("change_pct")
+    sse["price"], sse["change_pct"] = price, change
+    chn = next((x for x in (markets.get("world") or []) if isinstance(x, dict) and x.get("iso") == "CHN"), None)
+    if chn is not None:
+        chn["price"], chn["change_pct"] = price, change
+
+
 def fetch_layers(log: bool = True, prev_data: dict | None = None,
                  now: datetime | None = None, cache_dir=None) -> dict:
     """逐项抓；失败或返回空时按策略回退上一版有效缓存，否则置 None。
@@ -1756,7 +1831,12 @@ def fetch_layers(log: bool = True, prev_data: dict | None = None,
                     _log(f"  layers: {name} 命中缓存（距上次 {age_h:.1f}h{note}）")
                 continue
         try:
-            value = func(prev_ashare=previous) if name == "ashare" and func is ashare else func()
+            if name == "ashare" and func is ashare:
+                value = func(prev_ashare=previous)
+            elif name == "markets" and func is markets:
+                value = func(prev_markets=previous)
+            else:
+                value = func()
             if value is None and _valid_previous(name, previous):
                 out[name] = previous
                 if log:
@@ -1772,6 +1852,7 @@ def fetch_layers(log: bool = True, prev_data: dict | None = None,
             if log:
                 suffix = "，已回退上一版" if out[name] is not None else ""
                 _log(f"  layers: {name} 失败 {type(exc).__name__}: {exc}{suffix}（{time.time() - started:.1f}s）")
+    _sync_sse_single_source(out)
     # 确定性事实层：对最终落地的数据（含回退/缓存值）统一算一次，下游直接用
     out["derived_facts"] = compute_derived_facts(out)
     return out
