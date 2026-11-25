@@ -1,0 +1,130 @@
+// 更新日志：版本数据与原生 <dialog> 弹层控制（含 Safari closedby 回退与未读红点）。
+import { esc } from "./util.js";
+
+const SEEN_KEY = "jworld.changelog.seen";
+
+// 按时间倒序维护：每次发布新版本在顶部追加一条即可。
+export const CHANGELOG = [
+  {
+    version: "v1.5",
+    date: "2026-11-25",
+    title: "手机端分页导航与体验打磨",
+    items: [
+      "手机端升级为底部 5 格常驻 Tab Bar 分页（地球 / 要闻 / 市场 / 主线 / 数据），首屏满屏 3D 地球不再与上下滑冲突，底部把手可点按或上拉看五件大事",
+      "顶栏右上角新增「更新日志」入口，随时查看每个版本的新增与优化内容",
+      "首页行情脉搏条升级为连续匀速横向滚动，鼠标悬停自动暂停，右侧可手动暂停或继续",
+      "美股日程精简为高关注度宏观数据、美联储讲话和核心巨头财报，重点更突出",
+      "全球数据卡片去掉顶部冗长导语，直接用胶囊标签呈现核心指标",
+    ],
+  },
+  {
+    version: "v1.4",
+    date: "2026-11-25",
+    title: "实时大盘与早晚两期导航",
+    items: [
+      "新增「实时大盘 / 大盘走势」卡片，开盘时段每 30 秒刷新 A 股与美股分时走势，收盘后附带行情概要",
+      "A 股面板接入国家队资金动向与 5 分钟成交柱图，并自动与下方 A 股复盘去重",
+      "往期版次精简为每天早报、晚报两期加当前最新一版，翻页与回看更清爽",
+      "新增美股日程快轨，数据公布后自动刷新实际值与预期对比",
+    ],
+  },
+  {
+    version: "v1.3",
+    date: "2026-11-24",
+    title: "跨端阅读体验与地图标注升级",
+    items: [
+      "桌面端在首屏以下点开要闻时改为右侧宽抽屉阅读，不打断当前浏览位置",
+      "手机端优化地图防误滑，上下滑动页面更顺手，轻点地图即可自由拖动地球",
+      "重构五件大事标题卡就近布局与避让算法，减少引线交叉与国家标签遮挡",
+      "地球按地区筛选时同步联动右栏榜单，切换专题不再重置当前视角",
+    ],
+  },
+  {
+    version: "v1.2",
+    date: "2026-11-24",
+    title: "每日 7 档更新与多维评分",
+    items: [
+      "后端流水线升级为每日 7 档定时更新，要闻与市场信息更及时",
+      "右栏与全部要闻支持「五件大事 / 最热关注」双榜切换，详情页可展开查看评分依据",
+      "加强多源归并去重与事实核查，减少重复报道和口径偏差",
+    ],
+  },
+  {
+    version: "v1.1",
+    date: "2026-11-24",
+    title: "3D 交互式地球与双主题图集",
+    items: [
+      "上线可自由旋转缩放的 3D 交互式地球，支持与平面图平滑变形切换",
+      "支持浅色白昼地球与深色星空夜地球两套主题，夜间模式带真实晨昏线",
+      "提供要闻、海上咽喉航运、全球股市三大地图专题，配套 A 股复盘、汇率、国债与灾害数据",
+    ],
+  },
+];
+
+function latestVersion() {
+  return CHANGELOG[0]?.version || "";
+}
+
+function renderChangelog(listEl) {
+  listEl.innerHTML = CHANGELOG.map((entry, idx) => `
+    <article class="cl-ver${idx === 0 ? " is-latest" : ""}">
+      <header class="cl-vh">
+        <span class="cl-tag num">${esc(entry.version)}</span>
+        ${idx === 0 ? `<span class="cl-new">最新</span>` : ""}
+        <h3 class="cl-vt">${esc(entry.title)}</h3>
+        <time class="cl-date num" datetime="${esc(entry.date)}">${esc(entry.date)}</time>
+      </header>
+      <ul class="cl-items">
+        ${entry.items.map((text) => `<li>${esc(text)}</li>`).join("")}
+      </ul>
+    </article>
+  `).join("");
+}
+
+function bindLightDismissFallback(dialog) {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  const outside = (e) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e); });
+  dialog.addEventListener("pointerup", (e) => { if (pressedOutside && outside(e)) dialog.close(); });
+}
+
+export function initChangelog({ getEl }) {
+  const btn = getEl("changelogBtn");
+  const dialog = getEl("changelogModal");
+  const listEl = getEl("changelogList");
+  if (!btn || !dialog || !listEl) return;
+
+  let rendered = false;
+  const latest = latestVersion();
+  const syncDot = () => {
+    try {
+      const seen = localStorage.getItem(SEEN_KEY);
+      btn.classList.toggle("has-new", Boolean(latest && seen !== latest));
+    } catch { /* 忽略隐私模式 storage 限制 */ }
+  };
+  const markSeen = () => {
+    if (!latest) return;
+    try { localStorage.setItem(SEEN_KEY, latest); } catch { /* 忽略 */ }
+    btn.classList.remove("has-new");
+  };
+
+  syncDot();
+  bindLightDismissFallback(dialog);
+
+  btn.addEventListener("click", () => {
+    if (!rendered) {
+      renderChangelog(listEl);
+      rendered = true;
+    }
+    markSeen();
+    if (!dialog.open) dialog.showModal();
+  });
+
+  dialog.addEventListener("close", () => {
+    dialog.returnValue = "";
+  });
+}

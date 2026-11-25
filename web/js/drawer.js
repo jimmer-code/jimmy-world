@@ -199,10 +199,13 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
         renderRail();
       }
     } else {
+      const fromSheet = !sheetEl.hidden;
+      if (fromSheet && state.view.kind !== "detail") state.stack.push(state.view);
+      else if (!fromSheet) state.stack = [];
       state.sel = id;
-      map.select(id, linksOf(id));
+      map.select(id, linksOf(id), { fly: document.body.dataset.mtab === "globe" });
       state.view = { kind: "detail", id, container: "sheet" };
-      sheetOpen(renderDetail(s, { ...ctxFor("sheet"), pos: seqPos(id) }));
+      sheetOpen(renderDetail(s, { ...ctxFor("sheet"), pos: seqPos(id), hasBack: state.stack.length > 0 }));
     }
     writeHash({ e: state.keepE ? state.ed.id : null, s: id });
   }
@@ -226,14 +229,40 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
       state.view = v;
       renderRail();
     } else {
+      const fromSheet = !sheetEl.hidden;
+      if (fromSheet && (state.view.kind !== "list" || state.view.thread !== v.thread || state.view.country !== v.country)) state.stack.push(state.view);
+      else if (!fromSheet) state.stack = [];
       v.container = "sheet";
       state.view = v;
       clearSelection();
-      sheetOpen(renderList(v, ctxFor("sheet")));
+      sheetOpen(renderList(v, { ...ctxFor("sheet"), hasBack: state.stack.length > 0 }));
     }
   }
 
   function back() {
+    // 手机抽屉返回：弹一层回列表 / 上一详情；栈空关抽屉
+    if (!isDesktop()) {
+      if (!state.stack.length) { sheetClose(); return; }
+      const leaving = state.view;
+      state.view = state.stack.pop() || { kind: "tabs" };
+      if (leaving.kind === "detail") clearSelection();
+      if (leaving.kind === "list" && leaving.country && !(state.view.kind === "list" && state.view.country)) map.setCountry(null);
+      if (leaving.kind === "list" && leaving.thread && state.view.kind !== "detail") onThreadClear?.({ keepView: true });
+      if (state.view.kind === "detail") {
+        const s = state.ctx.byId.get(state.view.id);
+        if (s) {
+          state.sel = s.id;
+          map.select(s.id, linksOf(s.id), { fly: false });
+          sheetOpen(renderDetail(s, { ...ctxFor("sheet"), pos: seqPos(s.id), hasBack: state.stack.length > 0 }));
+          return;
+        }
+      } else if (state.view.kind === "list") {
+        sheetOpen(renderList(state.view, { ...ctxFor("sheet"), hasBack: state.stack.length > 0 }));
+        return;
+      }
+      sheetClose();
+      return;
+    }
     // 宽抽屉里返回：弹一层；栈空就关抽屉、还回右栏
     if (state.reader.open && !state.stack.length) { closeReader(); return; }
     const leaving = state.view;
@@ -247,7 +276,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
   }
 
   document.addEventListener("keydown", (e) => {
-    if (archiveModal.open || e.target.closest?.("input, select, textarea")) return;
+    if (archiveModal.open || document.querySelector("dialog[open]") || e.target.closest?.("input, select, textarea")) return;
     if (e.key === "Escape") {
       if (state.reader.open) back();
       else if (!sheetEl.hidden) sheetClose();
