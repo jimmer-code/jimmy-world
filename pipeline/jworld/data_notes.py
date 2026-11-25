@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from .layers import _fact_move_text, compute_derived_facts
+from .layers.facts import _fact_move_text, compute_derived_facts
 
 KEYS = ("markets", "ashare", "calendar", "fx", "yields", "chokepoints", "quakes")
 _BJ = timezone(timedelta(hours=8))

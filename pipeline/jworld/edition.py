@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Sequence
 
 from . import config
+from .layers.basis import basis_tag, index_rows_at
+from .validation import annotate_index_basis, find_violations, index_view
 
 LATEST = "latest.json"
 INDEX = "index.json"
@@ -111,14 +113,13 @@ def bigram_jaccard(a: str, b: str) -> float:
 
 def _edition_index_facts(doc: dict | None) -> list[dict]:
     """某一版的股指口径（往期回顾标注用）：新版次 derived_facts 自带 basis；旧版次按生成时刻推算。"""
-    from . import layers   # 延迟导入：layers 较重，只有往期标注用得到
     data = (doc or {}).get("data") or {}
     rows = ((data.get("derived_facts") or {}).get("index_facts") or []) if isinstance(data, dict) else []
     if rows and all(isinstance(r, dict) and r.get("basis") for r in rows):
         return rows
     markets = data.get("markets") if isinstance(data, dict) else None
-    return [{"id": r["id"], "name": r.get("name"), "change_pct": r.get("change_pct"), "basis": layers.basis_tag(r)}
-            for r in layers.index_rows_at(markets, _parse_dt((doc or {}).get("generated")))]
+    return [{"id": r["id"], "name": r.get("name"), "change_pct": r.get("change_pct"), "basis": basis_tag(r)}
+            for r in index_rows_at(markets, _parse_dt((doc or {}).get("generated")))]
 
 
 _HIST_DROP_CHECKS = {"index_basis", "cap_basis", "streak_basis"}
@@ -134,7 +135,6 @@ def _hist_streak_dir(match) -> str | None:
 def annotate_history_note(note: str, doc: dict | None) -> str:
     """往期回顾里的股指涨跌补上那一版的北京时间口径（「纳指涨6.51%」→「纳指（北京时间11月24日05:00收盘）涨6.51%」）；
     仍过不了口径检查（市值单日增减、连跌入熊没交代盘中/收盘）的旧 note 返回空串，整条不进往期回顾。"""
-    from .validate import annotate_index_basis, find_violations, index_view
     if not note or not doc:
         return note
     end = _HIST_END_STREAK.search(note)
