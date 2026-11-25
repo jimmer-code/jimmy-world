@@ -94,10 +94,21 @@ from .calendar import (
     _translate_earnings_names,
     calendar,
 )
+from .fed_dotplot import latest_sep_url, parse_dot_plot
+from .fed_rates import (
+    build_fed_rates,
+    fed_rates,
+    parse_fomc_calendar,
+    parse_kalshi_open,
+    parse_kalshi_settled,
+    parse_nyfed_effr,
+    parse_polymarket_fed,
+)
 from .facts import (
     _TENOR_LABELS,
     _curve_map,
     _fact_commodities,
+    _fact_fed_rates,
     _fact_fx,
     _fact_indices,
     _fact_macro_releases,

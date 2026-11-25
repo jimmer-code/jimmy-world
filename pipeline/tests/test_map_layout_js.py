@@ -119,6 +119,7 @@ def test_mobile_tabs_target_routing():
           mktLive: m.tabForTarget("mkt-live"),
           ashare: m.tabForTarget("baro-ashare"),
           calendar: m.tabForTarget("baro-calendar"),
+          fed: m.tabForTarget("baro-fed"),
           threads: m.tabForTarget("sec-threads"),
           baro: m.tabForTarget("sec-baro"),
           fx: m.tabForTarget("baro-fx"),
@@ -134,7 +135,7 @@ def test_mobile_tabs_target_routing():
     assert out["cases"] == {
         "stage": "globe", "map": "globe",
         "rail": "news", "secAll": "news",
-        "briefing": "market", "mktLive": "market", "ashare": "market", "calendar": "market",
+        "briefing": "market", "mktLive": "market", "ashare": "market", "calendar": "market", "fed": "market",
         "threads": "threads",
         "baro": "data", "fx": "data", "ships": "data", "quakes": "data",
         "unknown": "globe",
@@ -166,7 +167,7 @@ def test_mobile_headline_split():
 def test_refactored_frontend_file_size_guards():
     files = [
         WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js",
-        WEB_JS / "archive.js", WEB_JS / "changelog.js", WEB_JS / "mobile-tabs.js",
+        WEB_JS / "archive.js", WEB_JS / "changelog.js", WEB_JS / "mobile-tabs.js", WEB_JS / "fedwatch.js",
         *sorted((WEB_JS / "map").rglob("*.js")),
     ]
     for path in dict.fromkeys(files):

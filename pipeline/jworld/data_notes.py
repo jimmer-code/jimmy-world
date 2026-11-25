@@ -177,6 +177,15 @@ def _calendar_note(data: dict, edition_type: str) -> str:
         parts.append("美联储讲话：" + "，".join(speakers))
     if earnings:
         parts.append("重点财报：" + "、".join(earnings))
+    fed = data.get("fed_rates")
+    meeting = (fed or {}).get("next_meeting") if isinstance(fed, dict) else None
+    consensus = (meeting or {}).get("consensus") if isinstance(meeting, dict) else None
+    if isinstance(consensus, dict) and consensus.get("label") and _num(consensus.get("prob")) is not None:
+        current = fed.get("current") if isinstance(fed.get("current"), dict) else {}
+        low, high = _num(current.get("low")), _num(current.get("high"))
+        cur = f"现行 {low:.2f}%–{high:.2f}%，" if low is not None and high is not None else ""
+        when = _bj_label(meeting.get("time_bj"))
+        parts.append(f"美联储利率预期：{cur}{when + ' ' if when else ''}决议的市场主流预期为{consensus['label']}（概率 {consensus['prob']:.1f}%）")
     return ("日程（北京时间）：" + _join(parts)) if parts else ""
 
 

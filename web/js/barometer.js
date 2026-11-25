@@ -6,6 +6,7 @@ import {
   cpName, cpPct, CP_CORE, quakePlace, disasterZh, fmtClock, fmtDay, num, fmtYi, editionKind, icon,
 } from "./util.js";
 import { viewStatus, countdown, pendingLabel, releaseMs } from "./livecal.js";
+import { fedCard, fedRailBlock } from "./fedwatch.js";
 
 // 航运警示色（不用红涨绿跌）：通行量较常态下降 ≥15% 警示橙、≥35% 危险红，其余中性
 const shipTier = (p) => (p == null || !Number.isFinite(p) ? "ok" : p <= -35 ? "danger" : p <= -15 ? "warn" : "ok");
@@ -318,7 +319,7 @@ export function calendarCard(ed, live = LIVE_OFF) {
 }
 
 export function renderBriefing(ed, live = LIVE_OFF, cover = null) {
-  return ashareCard(ed, cover) + calendarCard(ed, live);
+  return ashareCard(ed, cover) + calendarCard(ed, live) + fedCard(ed, live);
 }
 
 /* ---------- 右栏「市场」页签：首屏直达 ---------- */
@@ -340,6 +341,8 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) {
       </section>`);
     }
   }
+  const fedRail = fedRailBlock(ed, live);
+  if (fedRail) parts.push(`<section class="mt-sec fed-mt">${fedRail}</section>`);
   const it = calItems(ed);
   if (it) {
     const today = edDate(ed);

@@ -3,6 +3,7 @@ import { fetchLiveJSON, writeSnapshot } from "./data-cache.js";
 import { LIVE_URL, TICK_MS, REFRESH_MS, mergeCalendar, pollPlan } from "./livecal.js";
 import { MARKET_LIVE_URL, marketPlan, marketLiveCard, cnCover } from "./marketlive.js";
 import { calendarCard, marketTab, ashareCard } from "./barometer.js";
+import { fedCard } from "./fedwatch.js";
 
 export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdated }) {
   /* ---------- 日程快轨（data/calendar-live.json，只叠加到最新版次） ---------- */
@@ -29,6 +30,9 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
     const card = getEl("baro-calendar");
     const html = calendarCard(ed, { ...opt, earnOpen: !!card?.querySelector(".cal-more")?.open });
     if (card && html) card.outerHTML = html;
+    const fed = getEl("baro-fed");
+    const fedHtml = fedCard(ed, opt);
+    if (fed && fedHtml) fed.outerHTML = fedHtml;
     const market = marketTab(ed, { hasBriefing: !getEl("sec-briefing").hidden, live: opt });
     if (market !== state.marketHtml) {
       state.marketHtml = market;

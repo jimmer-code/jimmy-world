@@ -71,7 +71,7 @@ _EN_ALLOW = {
     "android", "tiktok", "shein", "temu", "byd", "nio", "xpeng", "huawei", "xiaomi",
     "tencent", "alibaba", "baidu", "boeing", "airbus", "pfizer", "moderna", "biontech",
     "davos", "brexit", "covid", "mers", "sars", "rna", "dna", "mrna", "hiv", "aids", "h5n1",
-    "yoy", "mom", "qoq", "mmbtu", "henry hub",
+    "yoy", "mom", "qoq", "mmbtu", "henry hub", "polymarket", "kalshi", "sep", "bps", "effr",
 }
 
 

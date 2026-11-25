@@ -15,7 +15,7 @@ export function tabForTarget(id) {
   if (!id) return "globe";
   if (id === "stage" || id === "map") return "globe";
   if (id === "rail" || id === "sec-all") return "news";
-  if (id === "sec-briefing" || id === "mkt-live" || id === "baro-ashare" || id === "baro-calendar") return "market";
+  if (id === "sec-briefing" || id === "mkt-live" || id === "baro-ashare" || id === "baro-calendar" || id === "baro-fed") return "market";
   if (id === "sec-threads") return "threads";
   if (id === "sec-baro" || id.startsWith("baro-")) return "data";
   return "globe";
