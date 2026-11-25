@@ -858,7 +858,7 @@ export function createMap({ el, on }) {
       if (interactive) hits.push({ rect: ch.b, type: "country", iso: ch.c.iso, ll: [ch.c.lng, ch.c.lat] });
     }
     for (const cd of cards) {
-      const a = cd.a.p.a * (dimmed(cd.a.s) ? 0.35 : 1);
+      const a = Math.max(cd.a.p.a, 0.92) * (dimmed(cd.a.s) ? 0.45 : 1);
       drawCard(cd.a.s, cd.b, cd.a.p, a, cd.info);
       obstacles.push(cd.b);
       cardIds.add(cd.a.s.id);
@@ -1142,7 +1142,7 @@ export function createMap({ el, on }) {
       hits.push({ x: p.x, y: p.y, r: 14, type: "cp", cp });
       obstacles.push(box(p.x, p.y, s + 2));
       // 标签：主干道（权重 3）恒标名字；其余只标受阻的，偏离按 base<15 → ×base/15 阻尼后竞争
-      if (major || warn) {
+      if ((major || warn) && p.a >= 0.45) {
         const damped = Math.abs(pct ?? 0) * (base < 15 ? base / 15 : 1);
         const ar = pct == null || Math.abs(pct) < 0.5 ? "" : pct > 0 ? "▲" : "▼";
         items.push({
@@ -1292,7 +1292,8 @@ export function createMap({ el, on }) {
   }
   function drawLabels(list) {
     for (const L of list) {
-      ctx.globalAlpha = L.a ?? 1;
+      if (!L.forced && (L.a ?? 1) < 0.45) continue;
+      ctx.globalAlpha = Math.max(L.a ?? 1, 0.88);
       ctx.save();
       ctx.shadowColor = pal.labelShadow;
       ctx.shadowBlur = 12;
