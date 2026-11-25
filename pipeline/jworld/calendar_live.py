@@ -48,18 +48,23 @@ MACRO_WINDOW = timedelta(minutes=15)     # 宏观数据发布窗口 [t, t+15min]
 EARN_WINDOW = timedelta(minutes=45)      # 财报发布窗口 [t, t+45min]
 IDLE_SECONDS = 1800
 BURST_SECONDS = 45
-ECO_MAX = 10
-EARN_MAX = 12
+ECO_MAX = 6
+ECO_FALLBACK_MEDIUM = 2                  # 仅当窗口内完全没有高影响数据时，才用最多 2 条中影响兜底
+EARN_MAX = 5
 ACTUAL_FETCH_MAX = 8                     # 每轮最多查几家已过时刻财报的实际 EPS
 ACTUAL_RETRY_S = 1800                    # 窗口外的 pending 财报，30 分钟才重查一次
 CAL_REFRESH_S = 1800                     # Nasdaq 财报日历本身 30 分钟刷新一次
-EARN_MIN_CAP_B = 20
+EARN_MIN_CAP_B = 100
 
 WSCN_COUNTRIES = {"US": "美国", "CN": "中国", "EA": "欧元区", "JP": "日本"}
 FF_COUNTRIES = {"USD": "US", "CNY": "CN", "EUR": "EA", "JPY": "JP"}
 SURPRISE_ZH = {"beat": "高于预期", "miss": "低于预期", "inline": "符合预期"}
-EARN_ALLOW = {"NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AMD", "AVGO", "TSM",
-              "NFLX", "JPM", "GS", "BABA", "PDD", "JD", "BIDU", "NIO", "XPEV", "LI", "BILI", "TCOM"}
+EARN_ALLOW = {
+    "NVDA", "AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "META", "TSLA",
+    "AMD", "AVGO", "TSM", "ASML", "MU", "ARM", "INTC",
+    "NFLX", "ORCL", "CRM", "PLTR", "COIN", "JPM", "GS", "BRK-B",
+    "BABA", "PDD", "JD", "BIDU", "NTES", "TCOM", "BILI", "NIO", "XPEV", "LI",
+}
 _EARN_ET_TIME = {"bmo": (8, 0), "amc": (16, 5)}
 _MONTHS = {m: i for i, m in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
@@ -252,16 +257,25 @@ def parse_ff(doc, now: datetime) -> list[dict]:
     return rows
 
 
+_ECO_COUNTRY_PRIO = {"US": 0, "CN": 1, "EA": 2, "JP": 3}
+
+
 def select_economic(rows: list[dict], now: datetime, limit: int = ECO_MAX) -> list[dict]:
-    """高影响全取（按时间），再用离现在最近的中影响补到 limit 条；输出按时间排，附三态与 surprise。"""
+    """投资者精简口径：有高影响数据时只取高影响（不拿中影响硬凑条数），超限时优先中美与高重要度；
+    只有窗口内完全没有高影响时，才补最多 ECO_FALLBACK_MEDIUM 条离现在最近的中影响。输出按时间排。"""
     def when(row):
         return parse_iso(row["release_at"])
 
-    highs = sorted((r for r in rows if r["impact"] == "high"), key=lambda r: (when(r), r["id"]))[:limit]
-    chosen = {r["id"] for r in highs}
-    mediums = sorted((r for r in rows if r["id"] not in chosen),
-                     key=lambda r: (abs((when(r) - now).total_seconds()), -r["_imp"], r["id"]))
-    selected = highs + mediums[: max(0, limit - len(highs))]
+    highs = [r for r in rows if r["impact"] == "high"]
+    if highs:
+        highs.sort(key=lambda r: (_ECO_COUNTRY_PRIO.get(r.get("country"), 9), -r["_imp"], when(r), r["id"]))
+        selected = highs[:limit]
+    else:
+        mediums = sorted(
+            rows,
+            key=lambda r: (_ECO_COUNTRY_PRIO.get(r.get("country"), 9), abs((when(r) - now).total_seconds()), -r["_imp"], r["id"]),
+        )
+        selected = mediums[: min(limit, ECO_FALLBACK_MEDIUM)]
     out = []
     for row in sorted(selected, key=lambda r: (when(r), -r["_imp"], r["id"])):
         row = {k: v for k, v in row.items() if not k.startswith("_")}

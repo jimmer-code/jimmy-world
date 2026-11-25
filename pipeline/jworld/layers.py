@@ -1473,6 +1473,27 @@ def _calendar_fetch(url: str, headers: dict | None = None) -> bytes:
     return get(url, headers=headers) if headers else get(url)
 
 
+_FED_NOISE_RE = re.compile(
+    r"supervision|banking regulation|regulatory|community|payment|welcoming remarks|opening remarks|"
+    r"fair lending|cra\b|basel|capital requirement|award|ceremony|financial literacy|"
+    r"银行业监管|金融监管|社区|支付系统|开幕致辞|欢迎致辞|颁奖",
+    re.I,
+)
+_FED_CORE_RE = re.compile(
+    r"fomc|powell|monetary policy|economic outlook|inflation|interest rate|press conference|minutes|"
+    r"鲍威尔|货币政策|利率|通胀|经济前景",
+    re.I,
+)
+
+
+def _is_relevant_fed_event(speaker: str, title: str, topic: str) -> bool:
+    """保留 FOMC / 货币政策 / 经济展望相关讲话，过滤纯银行业监管、社区发展与礼仪致辞。"""
+    core_text = f"{title} {topic}"
+    if _FED_CORE_RE.search(core_text):
+        return True
+    return not _FED_NOISE_RE.search(f"{speaker} {core_text}")
+
+
 def calendar(now: datetime | None = None) -> dict | None:
     """慢轨日程：宏观数据与财报由 calendar_live 抓（窗口 [now-12h, now+36h]，带三态与 surprise），美联储讲话在这里抓。"""
     now = now or datetime.now(timezone.utc)
@@ -1500,12 +1521,14 @@ def calendar(now: datetime | None = None) -> dict | None:
             if not speaker and " - " in title:
                 speaker = title.split(" - ", 1)[1].strip()
             topic = str(row.get("topic") or row.get("description") or title).strip()
+            if not _is_relevant_fed_event(speaker, title, topic):
+                continue
             url = str(row.get("url") or row.get("live") or row.get("href") or "").strip()
             if url.startswith("/"):
                 url = "https://www.federalreserve.gov" + url
             fed_rows.append((when, {"time_bj": _bj_string(when.isoformat()), "speaker": speaker or "美联储",
                 "topic": topic, "title_en": title or topic, "url": url}))
-        fed_speakers = [x[1] for x in sorted(fed_rows, key=lambda x: x[0])[:8]]
+        fed_speakers = [x[1] for x in sorted(fed_rows, key=lambda x: x[0])[:3]]
     except Exception as exc:
         _log(f"  calendar: 美联储失败 {type(exc).__name__}")
     try:

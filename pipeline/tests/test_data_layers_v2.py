@@ -257,7 +257,7 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
                 {"symbol": "DELL", "name": "Dell Technologies Inc.", "marketCap": "$176,768,664,000", "time": "time-after-hours", "epsForecast": "$6.55"},
                 {"symbol": "TINY", "name": "Tiny Corp", "marketCap": "$500,000,000", "time": "time-pre-market", "epsForecast": "$0.10"},
                 {"symbol": "BHP", "name": "BHP Group Ltd", "marketCap": "$140,000,000,000", "time": "time-not-supplied", "epsForecast": ""},
-                {"symbol": "PAST", "name": "Past Corp", "marketCap": "$60,000,000,000", "time": "time-pre-market", "epsForecast": "$1.20"},
+                {"symbol": "PAST", "name": "Past Corp", "marketCap": "$120,000,000,000", "time": "time-pre-market", "epsForecast": "$1.20"},
             ]
         }
     }).encode("utf-8")
@@ -300,8 +300,8 @@ def test_calendar_keeps_past_premarket_earnings_as_pending(monkeypatch):
     nasdaq = json.dumps({
         "data": {
             "rows": [
-                {"symbol": "OLD", "name": "Old Corp", "marketCap": "$80,000,000,000", "time": "time-pre-market", "epsForecast": "$1.00", "fiscalQuarterEnding": "Oct/2026"},
-                {"symbol": "AMC1", "name": "Amc Corp", "marketCap": "$90,000,000,000", "time": "time-after-hours", "epsForecast": "$2.00", "fiscalQuarterEnding": "Oct/2026"},
+                {"symbol": "OLD", "name": "Old Corp", "marketCap": "$120,000,000,000", "time": "time-pre-market", "epsForecast": "$1.00", "fiscalQuarterEnding": "Oct/2026"},
+                {"symbol": "AMC1", "name": "Amc Corp", "marketCap": "$150,000,000,000", "time": "time-after-hours", "epsForecast": "$2.00", "fiscalQuarterEnding": "Oct/2026"},
             ]
         }
     }).encode("utf-8")
@@ -326,7 +326,7 @@ def test_calendar_earnings_llm_translation_used_when_unknown(monkeypatch):
     nasdaq = json.dumps({
         "data": {
             "rows": [
-                {"symbol": "ZZZZ", "name": "Zizzle Holdings Inc.", "marketCap": "$80,000,000,000", "time": "time-after-hours", "epsForecast": "$1.00"},
+                {"symbol": "ZZZZ", "name": "Zizzle Holdings Inc.", "marketCap": "$120,000,000,000", "time": "time-after-hours", "epsForecast": "$1.00"},
             ]
         }
     }).encode("utf-8")

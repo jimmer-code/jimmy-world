@@ -229,10 +229,19 @@ const calRow = (inner, url, done = false) => (url
 const calGroup = (title, rows) => (rows.length
   ? `<section class="cal-g"><h4>${title}<span class="cal-n num">${rows.length}</span></h4><ul>${rows.join("")}</ul></section>` : "");
 
-// 财报一多就把卡片撑得比旁边的 A 股卡长很多：只露前 EARN_SHOW 家，其余收进「其余 N 家」，展开状态由调用方带回
-const EARN_SHOW = 3;
+// 重点财报已精简到 ≤5 家（千亿美元巨头 + 核心关注名单）；超长历史版次才折叠
+const EARN_SHOW = 5;
+const EARN_CORE = new Set([
+  "NVDA", "AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "META", "TSLA",
+  "AMD", "AVGO", "TSM", "ASML", "MU", "ARM", "INTC",
+  "NFLX", "ORCL", "CRM", "PLTR", "COIN", "JPM", "GS", "BRK-B",
+  "BABA", "PDD", "JD", "BIDU", "NTES", "TCOM", "BILI", "NIO", "XPEV", "LI",
+]);
+const FED_NOISE_RE = /supervision|banking regulation|regulatory|community|payment|welcoming remarks|opening remarks|fair lending|basel|capital requirement|award|ceremony|financial literacy|银行业监管|金融监管|社区|支付系统|开幕致辞|欢迎致辞|颁奖/i;
+const FED_CORE_RE = /fomc|powell|monetary policy|economic outlook|inflation|interest rate|press conference|minutes|鲍威尔|货币政策|利率|通胀|经济前景/i;
+
 function earnGroup(rows, open = false) {
-  if (rows.length <= EARN_SHOW + 1) return calGroup("重点美股财报", rows);
+  if (rows.length <= EARN_SHOW) return calGroup("重点美股财报", rows);
   const rest = rows.slice(EARN_SHOW);
   return `<section class="cal-g"><h4>重点美股财报<span class="cal-n num">${rows.length}</span></h4><ul>${rows.slice(0, EARN_SHOW).join("")}</ul>
     <details class="cal-more"${open ? " open" : ""}><summary><span class="cal-more-l">其余 <span class="num">${rest.length}</span> 家</span><span class="cal-less-l">收起</span>${icon("chevD", 14)}</summary><ul>${rest.join("")}</ul></details></section>`;
@@ -242,14 +251,27 @@ function calItems(ed) {
   const c = calOf(ed);
   if (!c) return null;
   const list = (k) => (Array.isArray(c[k]) ? c[k] : []).filter(Boolean);
-  const eco = list("economic").filter((x) => x.title || x.title_en).map((x) => {
+  const ecoAll = list("economic").filter((x) => x.title || x.title_en).map((x) => {
     const country = x.country_zh || x.country || "";
     let t = String(x.title || x.title_en).trim();
     if (country && t.startsWith(country) && t.length > country.length) t = t.slice(country.length).trim();
     return { ...x, country, t, en: x.title_en && x.title_en !== x.title ? x.title_en : "", hi: String(x.impact || "").toLowerCase() === "high" };
   });
-  const fed = list("fed_speakers").filter((x) => x.speaker || x.topic);
-  const earn = list("earnings").filter((x) => x.symbol).map((x) => {
+  // 有高影响数据时只展示高影响（最多 6 条），避免被同时间段的中影响细分项刷屏；完全无高影响时才兜底 2 条
+  const ecoHi = ecoAll.filter((x) => x.hi);
+  const eco = (ecoHi.length ? ecoHi.slice(0, 6) : ecoAll.slice(0, 2));
+  const fed = list("fed_speakers").filter((x) => {
+    if (!x.speaker && !x.topic) return false;
+    const core = `${x.topic || ""} ${x.title_en || ""}`;
+    if (FED_CORE_RE.test(core)) return true;
+    return !FED_NOISE_RE.test(`${x.speaker || ""} ${core}`);
+  }).slice(0, 3);
+  const earn = list("earnings").filter((x) => {
+    if (!x.symbol) return false;
+    const sym = String(x.symbol).toUpperCase();
+    const cap = num(x.market_cap_b);
+    return EARN_CORE.has(sym) || cap == null || cap >= 100;
+  }).slice(0, 5).map((x) => {
     const cap = num(x.market_cap_b);
     return { ...x, capT: cap == null || cap <= 0 ? "" : cap >= 1000 ? `$${(cap / 1000).toFixed(2)}T` : `$${cap.toFixed(0)}B`, co: x.name && x.name !== x.symbol ? x.name : "" };
   });
