@@ -545,3 +545,43 @@ def _run_build(monkeypatch, data: dict, d_extra: dict | None = None, fill: bool 
                     "links": [], "threads": [], "prev": [], "ashare_policies": [], **(d_extra or {})}
 
     return stories.build(FakeLLM(), GEO, items, data, None, "2026-11-24-pm", "2026-11-24T10:00:00Z")
+
+
+# ---------------------------------------------------------------- 7. 09:00 盘前边界（2026-11-25-09 回归）
+def test_exchange_session_preopen_never_emits_future_close():
+    """北京时间 09:00（A 股 09:30 开盘前）即使源已把日期翻成今天，也不得算今日 15:00 收盘。"""
+    at_0900 = datetime(2026, 11, 25, 1, 0, tzinfo=timezone.utc)   # 北京 2026-11-25 09:00
+    sess, td = layers._exchange_session("Asia/Shanghai", at_0900, "2026-11-25")
+    assert (sess, td) == ("close", "2026-11-24")
+    assert layers._bj_basis("Asia/Shanghai", sess, td, at_0900) == "2026-11-24 15:00"
+    # 周六即使源带周六日期，也回退到周五
+    sat = datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc)
+    assert layers._exchange_session("Asia/Shanghai", sat, "2026-11-28") == ("close", "2026-11-27")
+
+
+def test_eastmoney_breadth_rejects_preopen_all_zeros():
+    raw = json.dumps({"data": {"diff": [{"f3": 0.0}, {"f3": 0.0}, {"f3": None}]}})
+    assert layers._breadth(raw) is None
+
+
+def test_ashare_preopen_reuses_prev_close_snapshot(monkeypatch):
+    """09:00 开盘前已有上一交易日完整收盘快照时，直接沿用，不被全 0 盘前数据污染。"""
+    at_0900 = datetime(2026, 11, 25, 1, 0, tzinfo=timezone.utc)
+    prev = {
+        "trade_date": "2026-11-24", "session": "closed",
+        "indices": [{"id": "sse", "name": "上证指数", "price": 3548.37, "change_pct": 0.27}],
+        "turnover_bn": 16550.9, "prev_turnover_bn": 15528.8, "turnover_delta_bn": 1022.1,
+        "breadth": {"up": 1838, "down": 3267, "flat": 119, "limit_up": 64, "limit_down": 4, "source": "panel"},
+        "leaders": [{"name": "文娱用品", "change_pct": 3.55}],
+        "laggards": [{"name": "贵金属", "change_pct": -4.0}],
+        "policy_highlights": [{"title": "旧要点", "impact": "旧影响"}],
+    }
+    monkeypatch.setattr(layers, "_panel_json", lambda path: {"date": "2026-11-24", "level": "off", "title": "没看到", "p": 0.11} if "live" in path else None)
+    monkeypatch.setattr(layers, "_market_get", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("盘前有完整昨收不应抓空盘前")))
+    out = layers.ashare(now=at_0900, prev_ashare=prev)
+    assert out["trade_date"] == "2026-11-24" and out["session"] == "prev_close"
+    assert out["turnover_bn"] == 16550.9 and out["breadth"]["up"] == 1838
+    assert out["policy_highlights"] == [] and out["national_team"]["level"] == "off"
+    notes = build_data_notes({"ashare": {**out, "breadth": {"up": 0, "down": 0, "flat": 0}}}, "am", now=at_0900)
+    assert "上涨0家" not in notes["ashare"]
+

@@ -110,7 +110,7 @@ def _ashare_note(data: dict, facts: dict) -> str:
     if isinstance(vol, dict) and vol.get("state") not in (None, "unknown") and vol.get("text"):
         parts.append(vol["text"])
     breadth = ashare.get("breadth")
-    if isinstance(breadth, dict):
+    if isinstance(breadth, dict) and ((_num(breadth.get("up")) or 0) > 0 or (_num(breadth.get("down")) or 0) > 0):
         counts = [f"{label}{int(breadth[key])}家" for key, label in (("up", "上涨"), ("down", "下跌"), ("flat", "平盘"))
                   if _num(breadth.get(key)) is not None]
         limits = [f"{label}{int(breadth[key])}家" for key, label in (("limit_up", "涨停"), ("limit_down", "跌停"))
