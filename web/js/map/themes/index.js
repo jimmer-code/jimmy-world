@@ -30,6 +30,7 @@ export function createThemes(rc) {
     return rc.groupsCache;
   }
 
+  // 地震 / 灾害不再单独成专题：只在从数据卡点过来时画这一个标记
   function drawDisaster(now, obstacles, items) {
     const f = rc.st.focusQ;
     const { ctx, pal } = rc;
@@ -138,6 +139,7 @@ export function createThemes(rc) {
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
+    // 星空（深色主题）
     if (pal.stars) {
       ctx.fillStyle = pal.star;
       for (const s of rc.stars) {
@@ -148,6 +150,7 @@ export function createThemes(rc) {
       }
       ctx.globalAlpha = 1;
     }
+    // 球底投影 + 大气光晕（只在地球视角）
     if (gl > 0.01) {
       ctx.globalAlpha = gl;
       if (pal.shadow) {
@@ -174,6 +177,7 @@ export function createThemes(rc) {
       ctx.fill();
       ctx.globalAlpha = 1;
     }
+    // 海洋
     ctx.beginPath();
     path(rc.SPHERE);
     if (t < 0.5) {
@@ -191,11 +195,13 @@ export function createThemes(rc) {
       ctx.fillStyle = go;
     }
     ctx.fill();
+    // 经纬网（只露在海面上）
     ctx.beginPath();
     path(rc.GRAT);
     ctx.lineWidth = 0.5;
     ctx.strokeStyle = pal.grat;
     ctx.stroke();
+    // 陆地 + 国界：一次几何
     ctx.beginPath();
     path(rc.LAND);
     ctx.fillStyle = pal.land;
@@ -205,6 +211,7 @@ export function createThemes(rc) {
     ctx.stroke();
 
     // 第一阶段：专题国家色批（要闻热度 / 股市涨跌与无数据斜纹）必须在夜影与球体光照之下。
+    // 冲突国家 / 主线国家 / 选中国家 / 汇率色阶
     for (const g of groups()) {
       ctx.beginPath();
       path(g.fc);
@@ -216,12 +223,14 @@ export function createThemes(rc) {
       const f = rc.feats.find((x) => x.properties.iso === rc.st.hoverIso);
       if (f) { ctx.beginPath(); path(f); ctx.fillStyle = pal.hover; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = pal.selLine; ctx.stroke(); }
     }
+    // 晨昏线：夜半球由外向内叠几层，边缘柔和
     if (pal.nightA > 0) {
       ctx.fillStyle = pal.night;
       ctx.globalAlpha = pal.nightA / 4;
       for (const ring of rc.projection.nightPaths()) { ctx.beginPath(); path(ring); ctx.fill(); }
       ctx.globalAlpha = 1;
     }
+    // 球体明暗：边缘暗角 + 左上高光 + 边缘光
     if (gl > 0.01) {
       ctx.save();
       ctx.beginPath();
@@ -258,6 +267,7 @@ export function createThemes(rc) {
     }
 
     // 第二阶段：航线、关联弧、标记、国家标签、标题卡、灾害 pin 与一般标签必须在光照之上。
+    // 标记层
     rc.hits = [];
     rc.pinPos.clear();
     const obstacles = [];

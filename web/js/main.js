@@ -1,4 +1,5 @@
 // 入口：加载数据，串起地球、抽屉控制器、下方 Bento、快轨与往期；全局点击走声明式路由。
+// 入口：加载数据，串起地球、右侧栏 / 手机抽屉、下方 Bento 各区；版次前后翻页与往期弹窗；维护 URL 状态。
 import { getJSON, parseHash, editionSortKey, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, icon, hotIds } from "./util.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
@@ -14,6 +15,7 @@ const readerEl = $("reader"), readerBody = $("readerBody"), readerScrim = $("rea
 const pulseWrap = $("pulseWrap"), pulseEl = $("pulse"), jumpPill = $("jumpPill"), archiveModal = $("archiveModal");
 const state = {
   index: [], countries: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
+  // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
   view: { kind: "tabs" }, stack: [], tab: "news", sel: null, seq: [], marketHtml: "", reader: { open: false, stash: null, trigger: null },
 }; initTheme(document.body);
 
@@ -32,7 +34,7 @@ const archive = createArchive({
   state, getEl: $, onFail: fail,
   onResetUi: (keepE) => {
     drawer.sheetClose({ silent: true }); drawer.closeReader({ silent: true });
-    if (keepE) { liveSync.live.doc = null; liveSync.mkt.doc = null; }
+    if (keepE) { liveSync.live.doc = null; liveSync.mkt.doc = null; }  // 往期版次：丢掉快轨，严格隔离
   },
   onRender: () => { renderAll(); liveSync.liveSync(); liveSync.mktFetch(); },
 });
@@ -51,12 +53,15 @@ function setThread(tid, { keepView = false, scroll = false } = {}) {
     const ids = threadIds(t); if (scroll) scrollToStage(); drawer.clearSelection(); map.setCountry(null, { fly: false });
     map.setThread(ids, threadArcs(ids)); if (!keepView) drawer.openList({ title: t.name, note: t.note, ids: sortIds(ids), thread: t.id });
   } else {
+    // 直接退出主线时（没有选中单条事件）视角也退出主线，平滑回到全球默认视野；
+    // keepView 的内部路径（改看别的事件、返回上一层）仍保持当前构图。
     map.setThread(null, state.sel != null ? linksOf(state.sel) : []); if (!keepView && state.sel == null) map.home();
     if (!keepView && state.view.kind === "list" && state.view.thread) { state.view = state.stack.pop() || { kind: "tabs" }; drawer.renderRail(); }
   }
   renderCap();
 }
 
+/* ---------- 专题 / 视角 / 地区 / 图例 ---------- */
 function renderModes() {
   const d = state.ed.data || {}; const list = MODES.filter(([, , ok]) => ok(d));
   const i = Math.max(0, list.findIndex(([id]) => id === state.mode)); const el = $("modes"); el.style.setProperty("--n", list.length);
@@ -105,11 +110,17 @@ function renderRegions() {
   $("regions").innerHTML = REGIONS.map((r) =>
     `<button type="button" class="rg" data-region="${r.id}" aria-pressed="${r.id === state.region}">${r.zh}</button>`).join("");
 }
+// 地区联动契约：main.js 是地区状态的所有者。按钮改地区 → 更新状态 → 调 map.setRegion → 派发 jw:regionchange；
+// map.js 自己改地区时（home / 缩放复位 / 回到全球）派 source:"map"|"reset"，main 只同步、不回调，避免循环。
 function setRegion(id, { fly = true, source = "button" } = {}) {
+  // 地区只是视角：股市、海上咽喉等专题下点地区保持当前专题，只飞过去
+  // fly:false 也同步地图的地区状态，避免主线等处改了 main 而地图没跟上
   if (!REGION_ZH[id]) id = "global"; const changed = id !== state.region; state.region = id; map.setRegion(id, { fly });
+  // 右栏榜单只列本地区（tabs 视图出现筛选条）
   panels.setRegion(id); renderRegions(); drawer.renderRail();
   if (changed) document.dispatchEvent(new CustomEvent("jw:regionchange", { bubbles: true, detail: { region: id, source } }));
 }
+// 「全球」按钮、右栏「回到全球」、右下角靶心统一走这里：清选中 / 国家 / 主线，右栏退回全球榜单，地图强制飞回全球默认视角
 function resetGlobal() {
   if (state.reader.open) drawer.closeReader({ silent: true }); drawer.clearSelection();
   if (state.thread) setThread(null, { keepView: true }); map.setCountry(null, { fly: false });
@@ -125,7 +136,7 @@ function stepStory(dir) {
   const p = drawer.seqPos(state.sel); if (p) drawer.openStory(state.seq[p.i + dir]);
 }
 const ACTIONS = {
-  "touch-done": () => {},
+  "touch-done": () => {},  // 地图触屏「完成」由 map.js 自己的监听处理，全局委托忽略
   back: () => drawer.back(),
   prev: () => stepStory(-1),
   next: () => stepStory(1),
@@ -139,9 +150,10 @@ const RULES = [
   ["[data-tab]", (el) => { state.tab = el.dataset.tab; drawer.renderRail(); }],
   ["[data-rank]", (el) => { panels.setRank(el.dataset.rank); drawer.renderRail(); }],
   ["[data-story]", (el) => {
+    // 首屏以下点开（判定：触发元素不在 #stage 内）→ 宽抽屉 / 手机抽屉，页面不滚动
     const id = Number(el.dataset.story); const via = el.closest("#stage") ? "stage" : "page"; let seq = null;
     const tc = el.closest(".tcards");
-    if (tc) seq = [...new Set([...tc.querySelectorAll("[data-story]")].map((b) => Number(b.dataset.story)))];
+    if (tc) seq = [...new Set([...tc.querySelectorAll("[data-story]")].map((b) => Number(b.dataset.story)))];  // 跟随当前显示的榜单（含地区筛选）
     else if (el.closest("#catalog")) seq = panels.catalogIds();
     else if (el.closest(".th-chips")) seq = sortIds(threadIds(threadById(el.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
     else if (state.view.kind === "list" && el.closest(".rows")) seq = state.view.ids; drawer.openStory(id, { seq, via, trigger: el });
@@ -158,6 +170,7 @@ const RULES = [
   ["[data-dz]", (el) => { setMode("news"); scrollToStage(); map.focusQuake(state.ed.data.disasters[Number(el.dataset.dz)]); }],
   ["[data-fx]", (el) => {
     try { localStorage.setItem(FX_KEY, el.dataset.fx === "usd" ? "usd" : "cny"); } catch { /* 忽略 */ }
+    // 只重渲染汇率卡，保住其它卡的展开状态
     const tmp = document.createElement("div"); tmp.innerHTML = renderBarometer(state.ed, map.geo());
     const next = tmp.querySelector("#baro-fx"), cur = $("baro-fx"); if (next && cur) cur.replaceWith(next);
   }],
@@ -170,6 +183,7 @@ const RULES = [
     el.textContent = open ? "收起" : el.dataset.label;
   }],
 ];
+/* ---------- 全局点击 ---------- */
 document.addEventListener("click", (e) => {
   const t = e.target; if (t.closest(".globe-cv")) return; const act = t.closest("[data-act]");
   if (act) { ACTIONS[act.dataset.act]?.(act, e); return; }
@@ -182,11 +196,13 @@ railEl.addEventListener("pointerover", (e) => {
   if (!isDesktop()) return; const b = e.target.closest("[data-story]"); map.hover(b ? Number(b.dataset.story) : null);
 }); railEl.addEventListener("pointerleave", () => map.hover(null));
 
+// 舞台高度 = 视口剩余高度：量出舞台顶端位置写进 --stage-top，CSS 用它算高度，保证地球整块落在首屏
 function fitStage() {
   const top = $("stage").getBoundingClientRect().top + scrollY;
   document.documentElement.style.setProperty("--stage-top", `${Math.round(top)}px`);
 }
 addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTimeout(() => { fitStage(); syncPulse(); }, 80); });
+// 脉搏条无缝横向滚动：按首组实际像素宽克隆足量副本并计算匀速时长（46px/s），避免任何尺寸出现空段或跳帧
 const PULSE_SPEED = 46; let lastPulseHtml = "";
 function makePulseClone(setEl) {
   const clone = setEl.cloneNode(true); clone.setAttribute("aria-hidden", "true");
@@ -212,6 +228,7 @@ pulseEl.addEventListener("focusout", (e) => {
   }
 }); document.fonts?.ready?.then(syncPulse);
 
+// 区块快跳药丸：滚过一屏后浮出，回顶 / 要闻 / 市场 / 数据 / 全部
 function renderJump() {
   if (!jumpPill) return;
   const items = [
@@ -231,6 +248,7 @@ function pillCheck() {
 }
 addEventListener("scroll", pillCheck, { passive: true });
 
+/* ---------- 渲染整版 ---------- */
 function renderAll() {
   const ed = state.ed; const stories = (ed.stories || []).filter((s) => s && s.id != null);
   const byId = new Map(stories.map((s) => [s.id, s])); const top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5);
@@ -241,13 +259,17 @@ function renderAll() {
   if (!TABS.some(([id]) => id === state.tab)) state.tab = "news";
 
   const pub = archive.pubList(); $("edLabel").textContent = archive.edLabel(ed.id); $("edPick").disabled = pub.length < 2;
+  // 版次名已在中间的版次按钮里（早报 / 晚报 / 最新），品牌旁的时段徽章不再重复显示
+  // 旧链接打开的非早晚版次不在列表里：按时间先后找左右邻居
   $("editionBadge").hidden = true; const key = editionSortKey(ed.id); $("edPrev").disabled = !pub.some((x) => editionSortKey(x.id) < key);
   $("edNext").disabled = !pub.some((x) => editionSortKey(x.id) > key); const p = bjParts(ed.generated);
+  // 顶栏右侧更新时间：桌面完整「15:00 更新」，手机上 .upd-short 只留「15:00」（样式里切换）
   $("edTime").innerHTML = p ? `<span class="upd-full"><span class="num">${p.hh}:${p.mm}</span> 更新</span><span class="upd-short num">${p.hh}:${p.mm}</span>` : "";
   $("headline").textContent = ed.headline || ""; $("mapSkeleton").hidden = true; setPulse(renderPulse(ed, null)); fitStage();
   map.mount(ed, state.countries); const geo = map.geo(); setPulse(renderPulse(ed, geo)); renderModes(); renderRegions(); setMode("news");
   renderView();
 
+  // 市场焦点：首屏正下方的双栏大卡（早报晚报都放这里，标题随早晚报变化）；日程在最新版次叠加快轨
   const opt = liveSync.liveOpt(); const calView = liveSync.liveEd(); liveSync.mkt.coverKey = JSON.stringify(liveSync.mktCover());
   const briefing = renderBriefing(calView, opt, liveSync.mktCover()); $("briefing").innerHTML = liveSync.marketLiveHtml() + briefing;
   $("sec-briefing").hidden = !$("briefing").children.length; $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
@@ -281,6 +303,7 @@ window.addEventListener("hashchange", () => {
   if (h.s != null && h.s !== state.sel && state.ctx.byId.has(h.s)) drawer.openStory(h.s);
 }); boot();
 
+// Umami 手动埋点（script 标签 data-auto-track="false"）：一次真实加载只记一个 pageview，站内 hash 导航不计数
 (function trackUmami() {
   let n = 0;
   const tryTrack = () => {

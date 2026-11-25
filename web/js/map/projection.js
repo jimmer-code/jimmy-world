@@ -4,11 +4,12 @@ import { clamp } from "../util.js";
 export const TAU = Math.PI * 2;
 export const RAD = Math.PI / 180;
 export const DEG = 180 / Math.PI;
-export const NE_X = d3.geoNaturalEarth1Raw(Math.PI, 0)[0];
-export const NE_Y = d3.geoNaturalEarth1Raw(0, Math.PI / 2)[1];
+export const NE_X = d3.geoNaturalEarth1Raw(Math.PI, 0)[0];  // 平面图半宽（单位投影坐标）
+export const NE_Y = d3.geoNaturalEarth1Raw(0, Math.PI / 2)[1];  // 平面图半高
 export const ZOOM = { globe: [1, 7], flat: [1, 8] };
-export const HOME = { lng: 105, lat: 24 };
-export const FLAT_LNG = 150;
+export const HOME = { lng: 105, lat: 24 };  // 地球首屏朝向亚洲中心：rotate([-105, -24])
+export const FLAT_LNG = 150;  // 平面图中心经度：接缝落在大西洋，美洲不被切开
+// 地球视角下每个地区的中心与缩放；平面图按 REGION_BOX 现算
 export const REGION_VIEW = {
   global: { lng: HOME.lng, lat: HOME.lat, zoom: 1 },
   asia: { lng: 102, lat: 28, zoom: 1.6 },
@@ -20,6 +21,7 @@ export const REGION_VIEW = {
 };
 export const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 
+// 太阳直射点的对跖点（夜半球中心），用于晨昏线
 export function antisolar(d = new Date()) {
   const doy = (d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
   const decl = -23.44 * Math.cos((TAU / 365) * (doy + 10));
@@ -37,6 +39,7 @@ export function makeStars(n) {
 }
 
 export function createProjection(rc) {
+  // 投影：t=0 正射（地球），t=1 自然地球（平面），中间逐帧插值
   const mutate = d3.geoProjectionMutator((t) => (t <= 0 ? d3.geoOrthographicRaw : t >= 1 ? d3.geoNaturalEarth1Raw
     : (x, y) => {
       const a = d3.geoOrthographicRaw(x, y);
@@ -51,6 +54,7 @@ export function createProjection(rc) {
   rc.SPHERE = { type: "Sphere" };
   rc.GRAT = d3.geoGraticule().step([20, 20])();
 
+  /* ---------- 视野与投影 ---------- */
   function flatTy(lat, s) {
     const ext = NE_Y * s;
     if (2 * ext <= rc.h) return rc.h / 2;
@@ -85,6 +89,7 @@ export function createProjection(rc) {
 
   const degPerPx = () => (rc.morph < 0.5 ? DEG / (rc.baseR * rc.v.zoom) : DEG / (rc.baseF * rc.v.zoom * 0.8707));
 
+  // 经纬度 → 屏幕坐标 + 可见度（背面不画，球缘渐隐）
   function P(lng, lat, margin = 40) {
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
     let a = 1;

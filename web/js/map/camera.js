@@ -2,10 +2,11 @@
 import { clamp, reducedMotion, REGION_BOX } from "../util.js";
 import { ZOOM, REGION_VIEW, FLAT_LNG, RAD, wrap } from "./projection.js";
 
-export const AUTO_SPEED = 0.0011;
-export const AUTO_IDLE = 2600;
-export const INERTIA_TAU = 380;
+export const AUTO_SPEED = 0.0011;  // 自转：度 / 毫秒，约 5.5 分钟一圈
+export const AUTO_IDLE = 2600;  // 交互结束多久后恢复自转
+export const INERTIA_TAU = 380;  // 惯性衰减时间常数（毫秒）
 
+// 跨模块契约：map.js 自己把地区改回全球时派发（main.js 是地区状态的所有者，不在此直接改它的状态）
 export const dispatchRegion = (region, source) =>
   document.dispatchEvent(new CustomEvent("jw:regionchange", { bubbles: true, detail: { region, source } }));
 
@@ -29,6 +30,7 @@ export function createCamera(rc) {
       && now - rc.lastInteract > AUTO_IDLE;
   }
 
+  /* ---------- 指针交互 ---------- */
   const local = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } ; };
   function setHover(id) {
     if (rc.st.hover === id) return;
@@ -46,6 +48,7 @@ export function createCamera(rc) {
     if (!(rc.viewMode === "flat" && pr().flatLocked())) rc.v.lat += dy * dpp;
     pr().clampView();
   }
+  /* ---------- 命中 ---------- */
   function hitAt(x, y) {
     for (let i = rc.hits.length - 1; i >= 0; i--) {
       const it = rc.hits[i];
@@ -190,6 +193,7 @@ export function createCamera(rc) {
     canvas.classList.remove("is-drag");
     if (!d) return;
     if (!d.moved && e.type === "pointerup") {
+      // 触屏被动态：无位移的 tap 只是激活地图，不触发点击；激活态恢复正常点击
       if (touchMode === "passive" && e.pointerType === "touch") setTouchMode("active");
       else clickAt(d.x, d.y);
     } else if (d.moved && e.timeStamp - d.t < 90) {
@@ -205,6 +209,7 @@ export function createCamera(rc) {
     if (e.pointerType !== "mouse") return;
     if (!rc.drag) { setHover(null); setHoverIso(null); tt().hideTip(); canvas.style.cursor = ""; }
   });
+  // 自转暂停看整个舞台（含悬浮右栏）：鼠标进入即平稳减速到 0，离开 2.6s 后恢复
   const stageEl = el.closest("#stage") || el.parentElement || el;
   rc.stageEl = stageEl;
   stageEl.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { rc.hovering = true; rc.kick(); } });
@@ -214,6 +219,7 @@ export function createCamera(rc) {
     interacted();
   });
 
+  /* ---------- 触屏两态：被动（竖滑让页面）/ 激活（地图接管手势） ---------- */
   const coarse = matchMedia("(pointer: coarse)").matches;
   let touchMode = null;
   let touchIdleT = 0;
@@ -241,6 +247,7 @@ export function createCamera(rc) {
     hintEl.addEventListener("click", () => setTouchMode(touchMode === "active" ? "passive" : "active"));
     el.appendChild(hintEl);
     setTouchMode("passive");
+    // 舞台滚出视口一半以上 → 回被动，不拦页面滚动
     new IntersectionObserver((en) => {
       if (touchMode === "active" && (en[0]?.intersectionRatio ?? 1) < 0.5) setTouchMode("passive");
     }, { threshold: [0, 0.5] }).observe(stageEl);
@@ -252,9 +259,10 @@ export function createCamera(rc) {
   addEventListener("scroll", () => { rc.lastScroll = performance.now(); }, { passive: true });
   canvas.addEventListener("wheel", (e) => {
     const now = performance.now();
-    if (now - rc.lastScroll < 320) return;
+    if (now - rc.lastScroll < 320) return;  // 页面正在滚动：别抢滚动
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
     const [z0, z1] = ZOOM[rc.viewMode];
+    // 在最小缩放继续往外滚：交还给页面滚动；在最大缩放继续放大同理
     if ((dy > 0 && rc.zoomTarget <= z0 + 1e-3) || (dy < 0 && rc.zoomTarget >= z1 - 1e-3)) return;
     e.preventDefault();
     rc.flight = null;
@@ -277,6 +285,7 @@ export function createCamera(rc) {
     return false;
   }
 
+  /* ---------- 飞行与视野拟合 ---------- */
   function flyTo(target, { done } = {}) {
     const [z0, z1] = ZOOM[rc.viewMode];
     const to = { lng: wrap(target.lng), lat: clamp(target.lat, -75, 75), zoom: clamp(target.zoom ?? rc.v.zoom, z0, z1) };

@@ -4,16 +4,20 @@ import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H } from ".
 import { TAU, DEG } from "../projection.js";
 
 export function createNewsTheme(rc) {
+  /* ---------- 要闻：国家热度 + 国家件数标签 + 五件大事标题卡 ---------- */
+  // 地图上只有一种数字（「美国 14 件」）；五件大事不再编号，直接把标题卡钉在发生地。
   const prio = (s) => (rc.topRank.has(s.id) ? 100 - rc.topRank.get(s.id) : 0) + (Number(s.imp) || 0);
   const countryDim = (c) => (rc.st.region !== "global" && c.region !== rc.st.region) || (rc.st.thread && ![...c.ids].some((id) => rc.st.thread.has(id)));
   const layoutOpts = () => ({ measure: rc.measure, fontOf: rc.fontOf });
 
   function buildCountryMarks() {
     const featBy = new Map(rc.feats.map((f) => [f.properties.iso, f]));
+    // [{iso, zh, n, lng, lat, region}]
     rc.countryMarks = [...rc.storyIso].map(([iso, ids]) => {
       const list = ids.map((id) => rc.byId.get(id)).filter((s) => s && Number.isFinite(s.lng) && Number.isFinite(s.lat));
       const f = featBy.get(iso);
-      if (!f) return null;
+      if (!f) return null;  // 只给真实国家画件数标签（UNK / 全球这类没有国土的不画）
+      // 件数少的国家标在国土中心；件数多的标在新闻发生地的平均位置（美国、俄罗斯的几何中心离新闻太远）
       let ll = list.length >= 3 || !f ? [d3.mean(list, (s) => s.lng), d3.mean(list, (s) => s.lat)] : d3.geoCentroid(f);
       if (!ll.every(Number.isFinite)) ll = [list[0]?.lng, list[0]?.lat];
       const ss = ids.map((id) => rc.byId.get(id)).filter(Boolean);
@@ -118,11 +122,13 @@ export function createNewsTheme(rc) {
   }
 
   function drawNews(obstacles, interactive) {
+    // 本帧画了标题卡的事件
     rc.cardIds = new Set();
     rc.dbgLayout = null;
     const V = { x0: 8, y0: 8, x1: rc.w - rc.inset - 8, y1: rc.h - 8 };
     const free = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1 && !rc.blocks.some((q) => overlapR(q, b));
     const live = (p) => p && p.a > 0.55 && p.x > V.x0 && p.x < V.x1;
+    // 主线视图展示本主线自己的事件卡片，地区视图只展示本地区大事，避免半透明无关标签糊在海面上
     const focusList = rc.st.thread
       ? [...rc.st.thread].map((id) => rc.byId.get(id)).filter(Boolean).sort((a, b) => prio(b) - prio(a))
       : [...rc.topRank.keys()].map((id) => rc.byId.get(id)).filter((s) => s && (rc.st.region === "global" || s.region === rc.st.region));
@@ -142,9 +148,12 @@ export function createNewsTheme(rc) {
       const p = s && !anchorIds.has(s.id) ? rc.projection.P(s.lng, s.lat, 0) : null;
       if (live(p)) { countryDots.push({ s, p }); rc.pinPos.set(s.id, [p.x, p.y]); }
     }
+    // 去重：已有标题卡的国家不再画「XX 1 件」；n ≥ 2 的件数标签保留但避开标题卡
     const topIso = new Set(anchors.map((a) => a.s.iso3).filter(Boolean));
     const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, 7), owner: o.s.id }));
     const taken = [];
+    // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
+    // 欧洲在 1× 全球视图里国家挤成一团：碰撞留白放宽一倍，宁可少标一个也不贴在一起
     const placeChip = (ch, extraRects = [], extraSegs = []) => {
       const g = ch.c.region === "europe" && rc.v.zoom < 1.5 ? 6 : 3;
       for (const dy of [0, 18, -18, 30, -30, 44, -44, 58]) {
@@ -159,7 +168,7 @@ export function createNewsTheme(rc) {
           return;
         }
       }
-      if (ch.must) {
+      if (ch.must) {  // 「一定显示」兜底：搜得更远，但仍不压发生地、不压其它标签（宁可不标，不叠字）
         for (const dy of [0, 26, -26, 52, -52]) {
           for (const dx of [0, 40, -40]) {
             const b = { ...ch.b, x: ch.b.x + dx, y: ch.b.y + dy };
@@ -169,9 +178,10 @@ export function createNewsTheme(rc) {
         }
       }
     };
+    // 1) 2 件以上的国家标签先占位：新闻多的国家一定看得见，卡片布局时绕开
     const chips = [];
     for (const c of rc.countryMarks) {
-      if (countryDim(c)) continue;
+      if (countryDim(c)) continue;  // 主线 / 地区筛选下只标相关国家，不画半透明灰糊鬼影
       const p = rc.projection.P(c.lng, c.lat, 0);
       if (!live(p)) continue;
       if (topIso.has(c.iso) && (rc.st.thread || c.n < 2)) continue;
@@ -179,10 +189,13 @@ export function createNewsTheme(rc) {
       chips.push(ch);
       if (ch.must) placeChip(ch);
     }
+    // 2) 五件大事标题卡：槽位法分配（手机屏只留点，标题看右栏）
     const cards = isDesktop() && anchors.length ? layoutCards(anchors, V, [...taken, ...dots, ...rc.blocks], layoutOpts()) : [];
     const cardRects = cards.map((cd) => cd.b);
     const leaderSegs = cards.map((cd) => cd.seg);
+    // 3) 剩下 1 件的国家：有空位才标，也不能压卡片和引线
     for (const ch of chips) if (!ch.ok && !ch.must) placeChip(ch, cardRects, leaderSegs);
+    // 绘制顺序：国家标签 → 连线与卡片 → 发生地的点（全部保持高对比不发灰）
     for (const ch of chips) {
       if (!ch.ok) continue;
       drawChip(ch.c, ch.b, Math.max(ch.p.a, 0.92));
@@ -199,6 +212,7 @@ export function createNewsTheme(rc) {
       cards: cards.map((cd) => ({ id: cd.a.s.id, rect: { ...cd.b }, leader: { x1: cd.seg.a.x, y1: cd.seg.a.y, x2: cd.seg.b.x, y2: cd.seg.b.y } })),
       chips: chips.filter((ch) => ch.ok).map((ch) => ({ iso: ch.c.iso, rect: { ...ch.b } })),
     };
+    // 点开某个国家或主线多于 5 件时，把其余事件画成类别色小点（悬停看标题）
     for (const { s, p } of countryDots) {
       rc.ctx.globalAlpha = Math.max(p.a, 0.9);
       rc.ctx.beginPath();
@@ -219,6 +233,7 @@ export function createNewsTheme(rc) {
     rc.ctx.globalAlpha = 1;
   }
 
+  // 选中 / 悬停：在真实位置叠醒目标记，选中的带呼吸光环
   function drawMarks(now) {
     const ids = [rc.st.sel, rc.st.hover].filter((id, i, a) => id != null && a.indexOf(id) === i);
     const marks = [];
@@ -271,6 +286,7 @@ export function createNewsTheme(rc) {
     return marks;
   }
 
+  /* ---------- 关联弧线：沿大圆拱起，带光流 ---------- */
   function arcPoints(a, b) {
     const A = [a.lng, a.lat];
     const B = [b.lng, b.lat];
@@ -348,6 +364,7 @@ export function createNewsTheme(rc) {
         const ph = ((now / 2400) + ((ia * 0.137 + ib * 0.071) % 1)) % 1;
         for (let k = 0; k < 4; k++) strokeRun(pts, ph - 0.2 + k * 0.05, ph - 0.15 + k * 0.05 + 0.01, col, 2.6, 0.22 + k * 0.24);
       }
+      // 起点空心环、终点实心点
       const ends = [[pts[0], false], [pts[pts.length - 1], true]];
       for (const [p, solid] of ends) {
         if (p.hidden) continue;
@@ -363,7 +380,9 @@ export function createNewsTheme(rc) {
     rc.ctx.globalAlpha = 1;
   }
 
+  /* ---------- 标签：防碰撞 ---------- */
   function labelItems(marks) {
+    // 选中 / 悬停事件的标题；已经有标题卡的大事不再重复
     return marks.filter((m) => !rc.cardIds.has(m.s.id)).map(({ s, x, y, r, a }) => ({
       key: `s-${s.id}`, id: s.id, x, y, r, a, fs: 15, wt: 600, cat: s.cat, forced: true,
       parts: [{ t: clipText(s.title, 18) }], prio: 1000,

@@ -8,6 +8,7 @@ export function createTooltip(rc) {
   const { tipEl } = rc;
   const prio = (s) => (rc.topRank.has(s.id) ? 100 - rc.topRank.get(s.id) : 0) + (Number(s.imp) || 0);
 
+  /* ---------- 浮卡 ---------- */
   function showTip(html, anchor, { pinned = false, key = "" } = {}) {
     if (key && rc.tip && rc.tip.key === key && rc.tip.pinned === pinned) { rc.tip.anchor = anchor; placeTip(); return; }
     rc.tip = { anchor, pinned, key, tw: 0, th: 0 };
@@ -55,6 +56,7 @@ export function createTooltip(rc) {
     return `<div class="gt-t">${esc(f.properties.zh)}<span class="gt-n">${list.length} 件要闻</span></div>
       <ul class="gt-list">${list.slice(0, 3).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>`;
   }
+  // 航运浮卡里的涨跌也按警示语义着色：下降才是警示色，回升中性
   const cpChg = (pct) => {
     if (!Number.isFinite(pct)) return `<span class="chg flat">—</span>`;
     const c = pct <= -35 ? rc.pal.shipDanger : pct <= -15 ? rc.pal.shipWarn : "var(--ink-2)";
@@ -85,11 +87,14 @@ export function createTooltip(rc) {
     return `<div class="gt-t">${esc(z.name)}</div>
       <div class="gt-meta"><span class="lvtag lv-${esc(String(d.level || "green").toLowerCase())}">${esc(z.level || "预警")}</span><span>${esc(z.type)}</span>${z.country ? `<span>${esc(z.country)}</span>` : ""}</div>`;
   }
+  // 股市专题：国家 ISO3 → 该国代表股指
   function stockByIso() {
     return new Map((rc.ed?.data?.markets?.world || []).filter((x) => x?.iso).map((x) => [x.iso, x]));
   }
   const stockPx = (v) => Number(v).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
   const stockOk = (e) => e && Number.isFinite(Number(e.price)) && Number(e.price) > 0 && Number.isFinite(Number(e.change_pct));
+  // 主指数之外的附加指数（如美国的纳斯达克、道琼斯）：新版次走 world 记录的 extra；
+  // 旧版次美国项没有 extra 时从 markets.indices 里找纳指、道指补显
   function stockExtras(x, iso) {
     let extras = (Array.isArray(x?.extra) ? x.extra : []).filter((e) => stockOk(e) && e.name !== x?.name);
     if (!extras.length && iso === "USA") {

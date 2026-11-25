@@ -4,6 +4,8 @@ const clipTextPure = (t, n) => ([...String(t ?? "")].length > n ? [...String(t)]
 const CAT_LABEL = { conflict: "冲突", politics: "政治", economy: "经济", tech: "科技", disaster: "灾害", society: "社会", science: "科学" };
 const catKey = (c) => (CAT_LABEL[c] ? c : "politics");
 
+// 标题卡尺寸档：先全宽标题，挤不下逐级缩到 13 字、11 字，最后再缩字号一级——平面图 5 卡必现，绝不丢卡
+// 标题截短优先断在空格 / 标点处（「COP31未达成协议 欧盟拒绝签字」→「COP31未达成协议」），断不出完整短语再加省略号
 export const clipTitle = (t, n) => {
   const cs = [...String(t ?? "")];
   if (cs.length <= n) return cs.join("");
@@ -27,13 +29,16 @@ export const segSeg = (a, b, c, d) => {
   return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
 };
 export const ptInR = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
+// 线段–矩形求交：引线是否穿透标签 / 标题卡矩形用这条，不只看端点
 export const segRect = (a, b, r) => {
   if (ptInR(a, r) || ptInR(b, r)) return true;
   const c1 = { x: r.x, y: r.y }, c2 = { x: r.x + r.w, y: r.y }, c3 = { x: r.x + r.w, y: r.y + r.h }, c4 = { x: r.x, y: r.y + r.h };
   return segSeg(a, b, c1, c2) || segSeg(a, b, c2, c3) || segSeg(a, b, c3, c4) || segSeg(a, b, c4, c1);
 };
+// 两框重叠面积（不重叠为 0），forced 标签无处可放时用它挑「压得最少」的位置
 export const overlapArea = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
   * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+// 引线落在卡片上的端点：锚点水平对齐到卡边，垂直取最近的边
 export const leadTo = (p, b) => ({ x: clampNum(p.x, b.x + 10, b.x + b.w - 10), y: p.y < b.y ? b.y : p.y > b.y + b.h ? b.y + b.h : b.y + b.h / 2 });
 
 export function cardSize(s, tier, { measure, fontOf } = {}) {
@@ -43,6 +48,8 @@ export function cardSize(s, tier, { measure, fontOf } = {}) {
   return { title, sub, ww, fs: tier.fs, sfs: tier.sub };
 }
 
+/* 标题卡布局：外圈槽位只作兜底候选（左右两列、上下补位），主要候选在锚点附近，见 assignCards；
+   平面图下逐级缩尺寸，5 张卡全部必现不丢弃。 */
 export function genSlots(tier, V, cx, cy) {
   const slots = [];
   const step = tier.h + 9;
@@ -63,6 +70,7 @@ export function slotRect(s, ww, hh, V) {
   if (s.side === 2) return { x: s.x - ww / 2, y: s.y, w: ww, h: hh };
   return { x: s.x - ww / 2, y: s.y - hh, w: ww, h: hh };
 }
+// 锚点附近的候选位：8 个方向 × 5 档距离，卡片最近的边离锚点 r 像素
 export function nearSlots(p, ww, hh) {
   const out = [];
   for (const r of [26, 60, 104, 150, 210]) {
@@ -75,6 +83,8 @@ export function nearSlots(p, ww, hh) {
   return out;
 }
 
+/* 候选位 = 锚点附近 40 个 + 外圈槽位（兜底）；按重要度顺序做束搜索（宽 48），
+   冲突（卡片互压、引线交叉、引线穿卡）计入违规数，违规优先、引线总长其次，取最优一组。 */
 export function assignCards(anchors, tier, fixed, V, cx, cy, opts = {}) {
   const outer = genSlots(tier, V, cx, cy);
   const inV = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1;
@@ -142,6 +152,7 @@ export function placeLabels(items, obstacles, { bounds, blocks = [], measure, fo
     const lw = tw + 20 + (it.cat ? 11 : 0);
     const lh = it.fs + 13;
     const r = it.r;
+    // 候选位：先右 / 左 / 上 / 下贴着点，再四个斜角，再往外推两圈（仍紧挨着点，读者能对上号）
     const opts = [];
     for (const g of [4, 12, 22]) {
       const R = r + g;
@@ -156,6 +167,7 @@ export function placeLabels(items, obstacles, { bounds, blocks = [], measure, fo
     for (const [x0, y0] of opts) {
       const bx = { x: clampNum(x0, B.x0, B.x1 - lw), y: clampNum(y0, B.y0, B.y1 - lh), w: lw, h: lh };
       if (bx.x !== x0 || bx.y !== y0) {
+        // 出界的候选只留给 forced 兜底
         if (!it.forced) continue;
       } else if (!placed.some((p) => overlap(p, bx)) && !blocks.some((p) => overlap(p, bx)) && !obstacles.some((o) => overlap(o, bx))) {
         ok = bx;
