@@ -1,0 +1,175 @@
+// 纯几何与标题卡布局引擎：不触碰页面、画布或投影库，方便在 Node 中直接回归测试。
+const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const clipTextPure = (t, n) => ([...String(t ?? "")].length > n ? [...String(t)].slice(0, n - 1).join("") + "…" : String(t ?? ""));
+const CAT_LABEL = { conflict: "冲突", politics: "政治", economy: "经济", tech: "科技", disaster: "灾害", society: "社会", science: "科学" };
+const catKey = (c) => (CAT_LABEL[c] ? c : "politics");
+
+export const clipTitle = (t, n) => {
+  const cs = [...String(t ?? "")];
+  if (cs.length <= n) return cs.join("");
+  for (let i = n; i >= 5; i--) if (/[\s，、：:；]/.test(cs[i] || "")) return cs.slice(0, i).join("");
+  return clipTextPure(t, n);
+};
+export const CTIERS = [
+  { clip: 18, fs: 14, sub: 12, h: 44 },
+  { clip: 13, fs: 14, sub: 12, h: 44 },
+  { clip: 11, fs: 14, sub: 12, h: 44 },
+  { clip: 11, fs: 12.5, sub: 11, h: 38 },
+];
+export const CHIP_H = 24;
+export const box = (x, y, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
+export const heatStep = (n) => (n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0);
+
+export const overlapR = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+export const overlap = overlapR;
+export const segSeg = (a, b, c, d) => {
+  const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+};
+export const ptInR = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
+export const segRect = (a, b, r) => {
+  if (ptInR(a, r) || ptInR(b, r)) return true;
+  const c1 = { x: r.x, y: r.y }, c2 = { x: r.x + r.w, y: r.y }, c3 = { x: r.x + r.w, y: r.y + r.h }, c4 = { x: r.x, y: r.y + r.h };
+  return segSeg(a, b, c1, c2) || segSeg(a, b, c2, c3) || segSeg(a, b, c3, c4) || segSeg(a, b, c4, c1);
+};
+export const overlapArea = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+  * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+export const leadTo = (p, b) => ({ x: clampNum(p.x, b.x + 10, b.x + b.w - 10), y: p.y < b.y ? b.y : p.y > b.y + b.h ? b.y + b.h : b.y + b.h / 2 });
+
+export function cardSize(s, tier, { measure, fontOf } = {}) {
+  const title = clipTitle(s.title, tier.clip);
+  const sub = `${CAT_LABEL[catKey(s.cat)]} · ${clipTextPure(s.place || s.country || "", 12)}`;
+  const ww = Math.max(measure(title, fontOf(tier.fs, 600)), measure(sub, fontOf(tier.sub, 400))) + 30;
+  return { title, sub, ww, fs: tier.fs, sfs: tier.sub };
+}
+
+export function genSlots(tier, V, cx, cy) {
+  const slots = [];
+  const step = tier.h + 9;
+  for (let y = V.y0 + tier.h / 2 + 2; y <= V.y1 - tier.h / 2 - 2; y += step) {
+    slots.push({ side: 0, x: V.x0, y });
+    slots.push({ side: 1, x: V.x1, y });
+  }
+  for (let x = V.x0 + 64; x <= V.x1 - 64; x += 150) {
+    slots.push({ side: 2, x, y: V.y0 });
+    slots.push({ side: 3, x, y: V.y1 });
+  }
+  for (const s of slots) s.ang = Math.atan2(s.y - cy, s.x - cx);
+  return slots;
+}
+export function slotRect(s, ww, hh, V) {
+  if (s.side === 0) return { x: s.x, y: s.y - hh / 2, w: ww, h: hh };
+  if (s.side === 1) return { x: s.x - ww, y: s.y - hh / 2, w: ww, h: hh };
+  if (s.side === 2) return { x: s.x - ww / 2, y: s.y, w: ww, h: hh };
+  return { x: s.x - ww / 2, y: s.y - hh, w: ww, h: hh };
+}
+export function nearSlots(p, ww, hh) {
+  const out = [];
+  for (const r of [26, 60, 104, 150, 210]) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]]) {
+      const x = dx > 0 ? p.x + r : dx < 0 ? p.x - r - ww : p.x - ww / 2;
+      const y = dy > 0 ? p.y + r * 0.7 : dy < 0 ? p.y - r * 0.7 - hh : p.y - hh / 2;
+      out.push({ x, y, w: ww, h: hh });
+    }
+  }
+  return out;
+}
+
+export function assignCards(anchors, tier, fixed, V, cx, cy, opts = {}) {
+  const outer = genSlots(tier, V, cx, cy);
+  const inV = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1;
+  const A = anchors.map((a) => ({ s: a.s, p: a.p, info: cardSize(a.s, tier, opts) }));
+  const cands = A.map((a) => {
+    const rects = [...nearSlots(a.p, a.info.ww, tier.h), ...outer.map((sl) => slotRect(sl, a.info.ww, tier.h, V))];
+    const list = [];
+    for (const b of rects) {
+      if (!inV(b)) continue;
+      const at = leadTo(a.p, b);
+      let v = 0;
+      for (const r of fixed) {
+        if (r.owner === a.s.id) continue;
+        if (overlapR(b, r)) v += 2;
+        else if (segRect(a.p, at, r)) v += 1;
+      }
+      list.push({ b, at, v, len: Math.hypot(at.x - a.p.x, at.y - a.p.y) });
+    }
+    list.sort((x, y) => x.v - y.v || x.len - y.len);
+    return list.slice(0, 36);
+  });
+  const clash = (i, c, j, o) => {
+    let v = 0;
+    if (overlapR(c.b, o.b)) v += 3;
+    if (segSeg(A[i].p, c.at, A[j].p, o.at)) v += 3;
+    if (segRect(A[i].p, c.at, o.b) || segRect(A[j].p, o.at, c.b)) v += 3;
+    return v;
+  };
+  let beam = [{ pick: [], v: 0, len: 0 }];
+  for (let i = 0; i < A.length; i++) {
+    const next = [];
+    for (const st0 of beam) {
+      for (const c of cands[i]) {
+        let v = st0.v + c.v;
+        for (let j = 0; j < i; j++) v += clash(i, c, j, st0.pick[j]);
+        next.push({ pick: [...st0.pick, c], v, len: st0.len + c.len });
+      }
+    }
+    next.sort((x, y) => x.v - y.v || x.len - y.len);
+    beam = next.slice(0, 48);
+    if (!beam.length) break;
+  }
+  const best = beam[0];
+  if (!best || best.pick.length !== A.length) return { assign: [], viol: Infinity };
+  const assign = A.map((a, i) => ({ a, slot: null, b: best.pick[i].b, seg: { a: a.p, b: best.pick[i].at }, info: a.info }));
+  return { assign, viol: best.v };
+}
+export function layoutCards(anchors, V, fixed, opts = {}) {
+  const cx = (V.x0 + V.x1) / 2, cy = (V.y0 + V.y1) / 2;
+  let best = null;
+  for (const tier of CTIERS) {
+    const lay = assignCards(anchors, tier, fixed, V, cx, cy, opts);
+    if (!best || lay.viol < best.viol) best = lay;
+    if (!lay.viol) break;
+  }
+  return best.assign;
+}
+
+export function placeLabels(items, obstacles, { bounds, blocks = [], measure, fontOf } = {}) {
+  const B = bounds;
+  const placed = [];
+  for (const it of items) {
+    const font = fontOf(it.fs, it.wt);
+    const tw = it.parts.reduce((s, p) => s + measure(p.t, font), 0);
+    const lw = tw + 20 + (it.cat ? 11 : 0);
+    const lh = it.fs + 13;
+    const r = it.r;
+    const opts = [];
+    for (const g of [4, 12, 22]) {
+      const R = r + g;
+      opts.push(
+        [it.x + R, it.y - lh / 2], [it.x - R - lw, it.y - lh / 2],
+        [it.x - lw / 2, it.y - R - lh], [it.x - lw / 2, it.y + R],
+        [it.x + R * 0.7, it.y - R * 0.7 - lh], [it.x - R * 0.7 - lw, it.y - R * 0.7 - lh],
+        [it.x + R * 0.7, it.y + R * 0.7], [it.x - R * 0.7 - lw, it.y + R * 0.7],
+      );
+    }
+    let ok = null, best = null, bestCost = Infinity;
+    for (const [x0, y0] of opts) {
+      const bx = { x: clampNum(x0, B.x0, B.x1 - lw), y: clampNum(y0, B.y0, B.y1 - lh), w: lw, h: lh };
+      if (bx.x !== x0 || bx.y !== y0) {
+        if (!it.forced) continue;
+      } else if (!placed.some((p) => overlap(p, bx)) && !blocks.some((p) => overlap(p, bx)) && !obstacles.some((o) => overlap(o, bx))) {
+        ok = bx;
+        break;
+      }
+      if (it.forced) {
+        const cost = placed.reduce((s, p) => s + overlapArea(p, bx), 0) * 4
+          + blocks.reduce((s, p) => s + overlapArea(p, bx), 0) * 2
+          + obstacles.reduce((s, o) => s + overlapArea(o, bx), 0);
+        if (cost < bestCost) { bestCost = cost; best = bx; }
+      }
+    }
+    if (!ok && it.forced) ok = best;
+    if (ok) placed.push({ ...it, ...ok, font });
+  }
+  return placed;
+}

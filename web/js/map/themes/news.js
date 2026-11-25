@@ -1,0 +1,393 @@
+// 要闻专题：国家热度 / 件数标签 / 大事标题卡在光照层下上色，标记、连线与标题卡在光照层上绘制。
+import { clamp, isDesktop, reducedMotion, catOf, clipText } from "../../util.js";
+import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H } from "../layout.js";
+import { TAU, DEG } from "../projection.js";
+
+export function createNewsTheme(rc) {
+  const prio = (s) => (rc.topRank.has(s.id) ? 100 - rc.topRank.get(s.id) : 0) + (Number(s.imp) || 0);
+  const countryDim = (c) => (rc.st.region !== "global" && c.region !== rc.st.region) || (rc.st.thread && ![...c.ids].some((id) => rc.st.thread.has(id)));
+  const layoutOpts = () => ({ measure: rc.measure, fontOf: rc.fontOf });
+
+  function buildCountryMarks() {
+    const featBy = new Map(rc.feats.map((f) => [f.properties.iso, f]));
+    rc.countryMarks = [...rc.storyIso].map(([iso, ids]) => {
+      const list = ids.map((id) => rc.byId.get(id)).filter((s) => s && Number.isFinite(s.lng) && Number.isFinite(s.lat));
+      const f = featBy.get(iso);
+      if (!f) return null;
+      let ll = list.length >= 3 || !f ? [d3.mean(list, (s) => s.lng), d3.mean(list, (s) => s.lat)] : d3.geoCentroid(f);
+      if (!ll.every(Number.isFinite)) ll = [list[0]?.lng, list[0]?.lat];
+      const ss = ids.map((id) => rc.byId.get(id)).filter(Boolean);
+      return { iso, zh: f?.properties.zh || ss[0]?.country || iso, n: ids.length, lng: ll[0], lat: ll[1], region: f?.properties.region, ids: new Set(ids) };
+    }).filter((c) => c && Number.isFinite(c.lng) && Number.isFinite(c.lat)).sort((a, b) => b.n - a.n);
+  }
+
+  function countryGroups(_rc, add) {
+    const selIso = rc.st.sel != null ? rc.byId.get(rc.st.sel)?.iso3 : null;
+    for (const f of rc.feats) {
+      const iso = f.properties.iso;
+      const n = rc.storyIso.get(iso)?.length || 0;
+      if (n) add(`h${heatStep(n)}`, rc.pal.heat[heatStep(n)], null, f);
+      if (rc.st.region !== "global" && f.properties.region !== rc.st.region) add("dim", rc.pal.landDim, null, f);
+      if (rc.threadIso.has(iso)) add("thread", rc.pal.thread, rc.pal.selLine, f);
+      if (iso === selIso || iso === rc.st.country) add("sel", rc.pal.sel, rc.pal.selLine, f);
+    }
+  }
+
+  function chipBox(c, p) {
+    const fn = rc.fontOf(13, 600);
+    const fc = rc.fontOf(13, 600);
+    const tw = rc.measure(c.zh, fn) + 5 + rc.measure(`${c.n} 件`, fc);
+    const ww = tw + 20;
+    return { x: p.x - ww / 2, y: p.y - CHIP_H / 2, w: ww, h: CHIP_H };
+  }
+  function drawChip(c, b, a) {
+    const { ctx, pal, st } = rc;
+    const on = st.country === c.iso || st.hoverIso === c.iso;
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.shadowColor = pal.labelShadow;
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    rc.rr(b.x, b.y, b.w, b.h, b.h / 2);
+    ctx.fillStyle = on ? pal.labelInk : pal.labelBg;
+    ctx.fill();
+    ctx.restore();
+    if (!on) { ctx.lineWidth = 0.5; ctx.strokeStyle = pal.labelLine; rc.rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, b.h / 2); ctx.stroke(); }
+    const font = rc.fontOf(13, 600);
+    ctx.font = font;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = on ? pal.labelBg : pal.labelInk;
+    ctx.fillText(c.zh, b.x + 10, b.y + b.h / 2 + 0.5);
+    ctx.fillStyle = on ? pal.labelBg : pal.count;
+    ctx.fillText(`${c.n} 件`, b.x + 10 + rc.measure(c.zh, font) + 5, b.y + b.h / 2 + 0.5);
+  }
+
+  function drawCard(s, b, anchor, a, info) {
+    const { ctx, pal } = rc;
+    const c = pal.cat[catOf(s.cat)];
+    const hl = rc.st.hover === s.id || rc.st.sel === s.id;
+    const at = leadTo(anchor, b);
+    ctx.globalAlpha = a * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(at.x, at.y);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = pal.labelInk;
+    ctx.stroke();
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.shadowColor = pal.labelShadow;
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 3;
+    rc.rr(b.x, b.y, b.w, b.h, 11);
+    ctx.fillStyle = pal.labelBg;
+    ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = hl ? 1.5 : 0.5;
+    ctx.strokeStyle = hl ? c.c : pal.labelLine;
+    rc.rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, 11);
+    ctx.stroke();
+    rc.rr(b.x + 7, b.y + 9, 4, b.h - 18, 2);
+    ctx.fillStyle = c.c;
+    ctx.fill();
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = rc.fontOf(info.fs, 600);
+    ctx.fillStyle = pal.labelInk;
+    ctx.fillText(info.title, b.x + 18, b.y + 16);
+    ctx.font = rc.fontOf(info.sfs, 400);
+    ctx.fillStyle = pal.labelSub;
+    ctx.fillText(info.sub, b.x + 18, b.y + b.h - 11);
+  }
+  function drawAnchor(x, y, cat) {
+    const { ctx, pal } = rc;
+    const c = pal.cat[catOf(cat)];
+    ctx.save();
+    ctx.shadowColor = pal.pinShadow;
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.arc(x, y, 6.5, 0, TAU);
+    ctx.fillStyle = pal.ring;
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x, y, 4.5, 0, TAU);
+    ctx.fillStyle = c.c;
+    ctx.fill();
+  }
+
+  function drawNews(obstacles, interactive) {
+    rc.cardIds = new Set();
+    rc.dbgLayout = null;
+    const V = { x0: 8, y0: 8, x1: rc.w - rc.inset - 8, y1: rc.h - 8 };
+    const free = (b) => b.x >= V.x0 && b.y >= V.y0 && b.x + b.w <= V.x1 && b.y + b.h <= V.y1 && !rc.blocks.some((q) => overlapR(q, b));
+    const live = (p) => p && p.a > 0.55 && p.x > V.x0 && p.x < V.x1;
+    const focusList = rc.st.thread
+      ? [...rc.st.thread].map((id) => rc.byId.get(id)).filter(Boolean).sort((a, b) => prio(b) - prio(a))
+      : [...rc.topRank.keys()].map((id) => rc.byId.get(id)).filter((s) => s && (rc.st.region === "global" || s.region === rc.st.region));
+    const tops = focusList.slice(0, 5);
+    const extraFocus = rc.st.thread ? focusList.slice(5) : [];
+    const anchors = [];
+    for (const s of tops) {
+      const p = rc.projection.P(s.lng, s.lat, 0);
+      if (!live(p)) continue;
+      anchors.push({ s, p });
+      rc.pinPos.set(s.id, [p.x, p.y]);
+    }
+    const anchorIds = new Set(anchors.map((a) => a.s.id));
+    const countryDots = [];
+    const dotSources = rc.st.thread ? extraFocus : (rc.st.country ? (rc.storyIso.get(rc.st.country) || []).map((id) => rc.byId.get(id)) : []);
+    for (const s of dotSources) {
+      const p = s && !anchorIds.has(s.id) ? rc.projection.P(s.lng, s.lat, 0) : null;
+      if (live(p)) { countryDots.push({ s, p }); rc.pinPos.set(s.id, [p.x, p.y]); }
+    }
+    const topIso = new Set(anchors.map((a) => a.s.iso3).filter(Boolean));
+    const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, 7), owner: o.s.id }));
+    const taken = [];
+    const placeChip = (ch, extraRects = [], extraSegs = []) => {
+      const g = ch.c.region === "europe" && rc.v.zoom < 1.5 ? 6 : 3;
+      for (const dy of [0, 18, -18, 30, -30, 44, -44, 58]) {
+        for (const dx of [0, 16, -16]) {
+          const b = { ...ch.b, x: ch.b.x + dx, y: ch.b.y + dy };
+          const pad = { x: b.x - g, y: b.y - g, w: b.w + 2 * g, h: b.h + 2 * g };
+          if (!free(b) || taken.some((q) => overlapR(q, pad)) || dots.some((q) => overlapR(q, b))) continue;
+          if (extraRects.some((q) => overlapR(q, pad)) || extraSegs.some((sg) => segRect(sg.a, sg.b, pad))) continue;
+          ch.b = b;
+          taken.push(b);
+          ch.ok = true;
+          return;
+        }
+      }
+      if (ch.must) {
+        for (const dy of [0, 26, -26, 52, -52]) {
+          for (const dx of [0, 40, -40]) {
+            const b = { ...ch.b, x: ch.b.x + dx, y: ch.b.y + dy };
+            const pad = { x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 };
+            if (free(b) && !taken.some((q) => overlapR(q, pad)) && !dots.some((q) => overlapR(q, b))) { ch.b = b; taken.push(b); ch.ok = true; return; }
+          }
+        }
+      }
+    };
+    const chips = [];
+    for (const c of rc.countryMarks) {
+      if (countryDim(c)) continue;
+      const p = rc.projection.P(c.lng, c.lat, 0);
+      if (!live(p)) continue;
+      if (topIso.has(c.iso) && (rc.st.thread || c.n < 2)) continue;
+      const ch = { c, p, b: chipBox(c, p), must: c.n >= 2 || c.iso === rc.st.country, ok: false };
+      chips.push(ch);
+      if (ch.must) placeChip(ch);
+    }
+    const cards = isDesktop() && anchors.length ? layoutCards(anchors, V, [...taken, ...dots, ...rc.blocks], layoutOpts()) : [];
+    const cardRects = cards.map((cd) => cd.b);
+    const leaderSegs = cards.map((cd) => cd.seg);
+    for (const ch of chips) if (!ch.ok && !ch.must) placeChip(ch, cardRects, leaderSegs);
+    for (const ch of chips) {
+      if (!ch.ok) continue;
+      drawChip(ch.c, ch.b, Math.max(ch.p.a, 0.92));
+      obstacles.push(ch.b);
+      if (interactive) rc.hits.push({ rect: ch.b, type: "country", iso: ch.c.iso, ll: [ch.c.lng, ch.c.lat] });
+    }
+    for (const cd of cards) {
+      drawCard(cd.a.s, cd.b, cd.a.p, Math.max(cd.a.p.a, 0.95), cd.info);
+      obstacles.push(cd.b);
+      rc.cardIds.add(cd.a.s.id);
+      if (interactive) rc.hits.push({ rect: cd.b, type: "story", id: cd.a.s.id });
+    }
+    rc.dbgLayout = {
+      cards: cards.map((cd) => ({ id: cd.a.s.id, rect: { ...cd.b }, leader: { x1: cd.seg.a.x, y1: cd.seg.a.y, x2: cd.seg.b.x, y2: cd.seg.b.y } })),
+      chips: chips.filter((ch) => ch.ok).map((ch) => ({ iso: ch.c.iso, rect: { ...ch.b } })),
+    };
+    for (const { s, p } of countryDots) {
+      rc.ctx.globalAlpha = Math.max(p.a, 0.9);
+      rc.ctx.beginPath();
+      rc.ctx.arc(p.x, p.y, 4.5, 0, TAU);
+      rc.ctx.fillStyle = rc.pal.cat[catOf(s.cat)].c;
+      rc.ctx.fill();
+      rc.ctx.lineWidth = 1.5;
+      rc.ctx.strokeStyle = rc.pal.ring;
+      rc.ctx.stroke();
+      if (interactive) rc.hits.push({ x: p.x, y: p.y, r: 10, type: "story", id: s.id });
+    }
+    for (const { s, p } of anchors) {
+      rc.ctx.globalAlpha = Math.max(p.a, 0.9);
+      drawAnchor(p.x, p.y, s.cat);
+      obstacles.push(box(p.x, p.y, 8));
+      if (interactive) rc.hits.push({ x: p.x, y: p.y, r: 12, type: "story", id: s.id });
+    }
+    rc.ctx.globalAlpha = 1;
+  }
+
+  function drawMarks(now) {
+    const ids = [rc.st.sel, rc.st.hover].filter((id, i, a) => id != null && a.indexOf(id) === i);
+    const marks = [];
+    for (const id of ids) {
+      const s = rc.byId.get(id);
+      if (!s) continue;
+      const p = rc.projection.P(s.lng, s.lat);
+      if (!p) continue;
+      const pos = rc.pinPos.get(s.id) || [p.x, p.y];
+      const top = rc.topRank.has(s.id);
+      const r = top ? 6 : 7;
+      const c = rc.pal.cat[catOf(s.cat)];
+      rc.ctx.globalAlpha = p.a;
+      if (s.id === rc.st.sel && !reducedMotion()) {
+        const ph = (now % 2000) / 2000;
+        rc.ctx.globalAlpha = p.a * (1 - ph) * 0.55;
+        rc.ctx.beginPath();
+        rc.ctx.arc(pos[0], pos[1], r + 5 + ph * 16, 0, TAU);
+        rc.ctx.lineWidth = 2;
+        rc.ctx.strokeStyle = c.c;
+        rc.ctx.stroke();
+        rc.ctx.globalAlpha = p.a;
+      }
+      rc.ctx.beginPath();
+      rc.ctx.arc(pos[0], pos[1], r + 5.5, 0, TAU);
+      rc.ctx.lineWidth = 1.5;
+      rc.ctx.strokeStyle = c.c;
+      rc.ctx.globalAlpha = p.a * 0.6;
+      rc.ctx.stroke();
+      rc.ctx.globalAlpha = p.a;
+      {
+        rc.ctx.save();
+        rc.ctx.shadowColor = rc.pal.pinShadow;
+        rc.ctx.shadowBlur = 6;
+        rc.ctx.shadowOffsetY = 1;
+        rc.ctx.beginPath();
+        rc.ctx.arc(pos[0], pos[1], r + 2, 0, TAU);
+        rc.ctx.fillStyle = rc.pal.ring;
+        rc.ctx.fill();
+        rc.ctx.restore();
+        rc.ctx.beginPath();
+        rc.ctx.arc(pos[0], pos[1], r, 0, TAU);
+        rc.ctx.fillStyle = c.pin;
+        rc.ctx.fill();
+      }
+      rc.hits.push({ x: pos[0], y: pos[1], r: r + 7, type: "story", id: s.id });
+      marks.push({ s, x: pos[0], y: pos[1], r: r + 6, a: p.a });
+    }
+    rc.ctx.globalAlpha = 1;
+    return marks;
+  }
+
+  function arcPoints(a, b) {
+    const A = [a.lng, a.lat];
+    const B = [b.lng, b.lat];
+    if (![...A, ...B].every(Number.isFinite)) return null;
+    const dist = d3.geoDistance(A, B);
+    if (dist < 0.003) return null;
+    const ip = d3.geoInterpolate(A, B);
+    const n = clamp(Math.ceil((dist * DEG) / 2.5), 14, 72);
+    const pts = [];
+    if (rc.morph === 0) {
+      const R = rc.proj.scale();
+      const [cx, cy] = rc.proj.translate();
+      const C = rc.projection.viewCenter();
+      const H = Math.min(0.3, 0.05 + dist * 0.2);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const ll = ip(t);
+        const p = rc.proj(ll);
+        const alt = 1 + H * Math.sin(Math.PI * t);
+        const dx = (p[0] - cx) * alt;
+        const dy = (p[1] - cy) * alt;
+        const back = d3.geoDistance(ll, C) > Math.PI / 2;
+        pts.push({ x: cx + dx, y: cy + dy, t, hidden: back && dx * dx + dy * dy < R * R });
+      }
+    } else {
+      const s = rc.proj.scale();
+      const lift = Math.min(90, dist * s * 0.3);
+      let prev = null;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const p = rc.proj(ip(t));
+        const pt = { x: p[0], y: p[1] - lift * Math.sin(Math.PI * t), t, hidden: false, brk: !!prev && Math.abs(p[0] - prev) > rc.w * 0.45 };
+        prev = p[0];
+        pts.push(pt);
+      }
+    }
+    return pts;
+  }
+  function strokeRun(pts, t0, t1, col, lw, alpha) {
+    rc.ctx.globalAlpha = alpha;
+    rc.ctx.lineWidth = lw;
+    rc.ctx.strokeStyle = col;
+    rc.ctx.beginPath();
+    let pen = false;
+    for (const p of pts) {
+      const inside = p.t >= t0 && p.t <= t1 && !p.hidden;
+      if (!inside || p.brk) pen = false;
+      if (!inside) continue;
+      if (!pen) { rc.ctx.moveTo(p.x, p.y); pen = true; } else rc.ctx.lineTo(p.x, p.y);
+    }
+    rc.ctx.stroke();
+  }
+  function drawArcs(now) {
+    const C = rc.projection.viewCenter();
+    for (const [ia, ib] of rc.st.arcs) {
+      const a = rc.byId.get(ia);
+      const b = rc.byId.get(ib);
+      if (!a || !b) continue;
+      const pts = arcPoints(a, b);
+      if (!pts) continue;
+      const col = rc.pal.cat[catOf(a.cat)].c;
+      if (rc.morph === 0) {
+        rc.ctx.save();
+        rc.ctx.globalAlpha = 0.4;
+        rc.ctx.setLineDash([1.5, 4]);
+        rc.ctx.lineWidth = 1;
+        rc.ctx.strokeStyle = col;
+        rc.ctx.beginPath();
+        rc.path({ type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] });
+        rc.ctx.stroke();
+        rc.ctx.restore();
+      }
+      strokeRun(pts, 0, 1, col, 1.8, 0.62);
+      if (!reducedMotion()) {
+        const ph = ((now / 2400) + ((ia * 0.137 + ib * 0.071) % 1)) % 1;
+        for (let k = 0; k < 4; k++) strokeRun(pts, ph - 0.2 + k * 0.05, ph - 0.15 + k * 0.05 + 0.01, col, 2.6, 0.22 + k * 0.24);
+      }
+      const ends = [[pts[0], false], [pts[pts.length - 1], true]];
+      for (const [p, solid] of ends) {
+        if (p.hidden) continue;
+        const ll = solid ? [b.lng, b.lat] : [a.lng, a.lat];
+        const vis = rc.morph === 0 ? clamp((Math.cos(d3.geoDistance(ll, C)) - 0.03) / 0.22, 0, 1) : 1;
+        if (vis <= 0) continue;
+        rc.ctx.globalAlpha = vis;
+        rc.ctx.beginPath();
+        rc.ctx.arc(p.x, p.y, solid ? 3.5 : 5, 0, TAU);
+        if (solid) { rc.ctx.fillStyle = col; rc.ctx.fill(); rc.ctx.lineWidth = 1.25; rc.ctx.strokeStyle = rc.pal.ring; rc.ctx.stroke(); } else { rc.ctx.lineWidth = 1.75; rc.ctx.strokeStyle = col; rc.ctx.stroke(); }
+      }
+    }
+    rc.ctx.globalAlpha = 1;
+  }
+
+  function labelItems(marks) {
+    return marks.filter((m) => !rc.cardIds.has(m.s.id)).map(({ s, x, y, r, a }) => ({
+      key: `s-${s.id}`, id: s.id, x, y, r, a, fs: 15, wt: 600, cat: s.cat, forced: true,
+      parts: [{ t: clipText(s.title, 18) }], prio: 1000,
+    }));
+  }
+  function drawOverlay(_rc, now, obstacles, modeItems) {
+    const settled = rc.morph === 0 || rc.morph === 1;
+    if (settled) drawArcs(now);
+    if (settled) drawNews(obstacles, true);
+    modeItems.length = 0;
+    modeItems.push(...labelItems(drawMarks(now)));
+  }
+
+  return {
+    buildCountryMarks,
+    countryGroups,
+    drawOverlay,
+    hitTooltip(hit) {
+      if (hit.type === "country") return rc.tt.countryTip(rc.feats.find((x) => x.properties.iso === hit.iso));
+      if (hit.type === "qk") return rc.tt.quakeTip(hit.q);
+      if (hit.type === "dz") return rc.tt.disasterTip(hit.d);
+      return rc.tt.storyTip(rc.byId.get(hit.id));
+    },
+    countryTooltip: (feat) => rc.tt.countryTip(feat),
+    hasAmbient: () => rc.st.sel != null || (rc.st.arcs.length && (rc.morph === 0 || rc.morph === 1)),
+  };
+}
