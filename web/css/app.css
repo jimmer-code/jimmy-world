@@ -318,16 +318,17 @@ input { caret-color: var(--accent); }
 .lead { padding-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .headline { font-size: var(--fs-xl); font-weight: 600; line-height: 1.42; letter-spacing: -0.015em; text-wrap: pretty; max-width: 76em; }
 .pulse {
-  display: flex; gap: 2px; padding: 3px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
-  scroll-padding-inline: 3px; /* 吸附口径与内边距对齐，否则首项吸附会把初始 scrollLeft 推到 3，左箭头误亮 */
+  min-width: 0; padding: 3px; overflow: hidden;
   background: var(--surface); border-radius: var(--r-md); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1);
 }
-.pulse::-webkit-scrollbar { display: none; }
+.pulse-viewport { overflow: hidden; border-radius: var(--r-sm); }
+.pulse-track { display: flex; width: max-content; }
+.pulse-set { display: flex; flex: none; gap: 2px; padding-inline-end: 2px; }
 .pl {
   flex: none; display: inline-flex; align-items: baseline; gap: 8px; height: 38px; padding: 0 12px; border-radius: var(--r-sm);
   scroll-snap-align: start; transition: background-color 160ms;
 }
-.pl:hover { background: var(--fill-2); }
+.pl:focus-visible { outline-offset: -2px; }
 .pl-k { font-size: var(--fs-xs); color: var(--ink-2); font-weight: 500; align-self: center; }
 .pl-v { font-size: var(--fs-md); font-weight: 600; align-self: center; }
 .pl .chg { align-self: center; font-size: var(--fs-xs); padding: 3px 6px; border-radius: 6px; }
@@ -335,28 +336,52 @@ input { caret-color: var(--accent); }
 .pl .chg.down { background: var(--down-soft); }
 .pl-s { font-size: var(--fs-xs); color: var(--ink-2); align-self: center; }
 
-/* 脉搏条横滑：溢出的一端渐隐，桌面在遮罩上放翻页小圆钮；data-overflow 由 main.js 按滚动位置维护 */
-.pulse-wrap { position: relative; }
-.pulse-wrap::before, .pulse-wrap::after {
-  content: ""; position: absolute; top: 0; bottom: 0; z-index: 2; width: 36px; pointer-events: none; opacity: 0; transition: opacity 200ms;
-}
-.pulse-wrap::before { left: 0; border-radius: var(--r-md) 0 0 var(--r-md); background: linear-gradient(to right, var(--surface) 20%, transparent); }
-.pulse-wrap::after { right: 0; border-radius: 0 var(--r-md) var(--r-md) 0; background: linear-gradient(to left, var(--surface) 20%, transparent); }
-.pulse-wrap[data-overflow="start"]::before, .pulse-wrap[data-overflow="both"]::before { opacity: 1; }
-.pulse-wrap[data-overflow="end"]::after, .pulse-wrap[data-overflow="both"]::after { opacity: 1; }
-.pulse-nav {
-  position: absolute; top: 50%; z-index: 3; transform: translateY(-50%);
+/* 脉搏条持续横向滚动：边缘 mask 渐隐，右侧暂停/继续小圆钮；hover / 键盘聚焦自动暂停 */
+.pulse-wrap { position: relative; min-width: 0; }
+.pulse-toggle {
+  position: absolute; top: 50%; right: 7px; z-index: 3; transform: translateY(-50%);
   display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
   background: var(--thumb); color: var(--ink-2); box-shadow: var(--thumb-shadow);
-  opacity: 0; pointer-events: none; transition: opacity 200ms, transform 160ms var(--ease-out);
+  transition: color 160ms, background-color 160ms, transform 160ms var(--ease-out);
 }
-.pulse-nav:hover { color: var(--ink); }
-.pulse-nav:active { transform: translateY(-50%) scale(0.92); }
-.pulse-nav[data-pulse-nav="-1"] { left: 5px; }
-.pulse-nav[data-pulse-nav="1"] { right: 5px; }
-.pulse-wrap[data-overflow="start"] .pulse-nav[data-pulse-nav="-1"], .pulse-wrap[data-overflow="both"] .pulse-nav[data-pulse-nav="-1"],
-.pulse-wrap[data-overflow="end"] .pulse-nav[data-pulse-nav="1"], .pulse-wrap[data-overflow="both"] .pulse-nav[data-pulse-nav="1"] { opacity: 1; pointer-events: auto; }
-@media (pointer: coarse) { .pulse-nav { display: none; } }
+.pulse-toggle:active { transform: translateY(-50%) scale(0.92); }
+.pulse-toggle .ic-play { display: none; }
+.pulse-wrap.is-paused .pulse-toggle .ic-pause { display: none; }
+.pulse-wrap.is-paused .pulse-toggle .ic-play { display: block; }
+.pulse-wrap.is-paused .pulse-toggle { color: var(--accent-ink); }
+@media (hover: hover) and (pointer: fine) {
+  .pl:hover { background: var(--fill-2); }
+  .pulse-toggle:hover { color: var(--ink); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-viewport {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 48px), transparent);
+  }
+  .pulse-track { animation: pulse-marquee var(--pulse-dur, 55s) linear infinite; will-change: transform; }
+  .pulse-wrap.is-paused .pulse-track,
+  .pulse:has(:focus-visible) .pulse-track { animation-play-state: paused; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .pulse:hover .pulse-track { animation-play-state: paused; }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 599px) {
+  .pulse-viewport {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 42px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 42px), transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse { overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-inline: 3px; }
+  .pulse::-webkit-scrollbar { display: none; }
+  .pulse-viewport { overflow: visible; }
+  .pulse-set[aria-hidden="true"] { display: none; }
+  .pulse-toggle { display: none; }
+}
+@keyframes pulse-marquee {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--pulse-shift, -50%), 0, 0); }
+}
 
 /* 顶栏更新时间：upd-full 桌面「15:00 更新」；upd-short 窄屏只留「15:00」，显示切换见 <719px 媒体查询 */
 .upd-short { display: none; }
@@ -810,6 +835,7 @@ input { caret-color: var(--accent); }
 .ash-ind { display: grid; gap: 16px; margin-top: 18px; }
 @container (max-width: 519.98px) { .ash-ind .in-s[aria-hidden] { display: none; } }   /* 上下排时不需要占位行 */
 @container (min-width: 520px) { .ash-ind { grid-template-columns: 1fr 1fr; gap: 24px; } }
+.ind h4 .sub { margin-left: auto; font-weight: 400; }
 .ind ol { display: grid; }
 .ind li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 8px 0; }
 .ind li + li { border-top: 0.5px solid var(--line-2); }

@@ -491,8 +491,14 @@ document.addEventListener("click", (e) => {
     if (next && cur) cur.replaceWith(next);
     return;
   }
-  const pn = t.closest("[data-pulse-nav]");
-  if (pn) { pulseEl.scrollBy({ left: Number(pn.dataset.pulseNav) * pulseEl.clientWidth * 0.8, behavior: reducedMotion() ? "auto" : "smooth" }); return; }
+  const pt = t.closest("#pulseToggle");
+  if (pt) {
+    const paused = pulseWrap.classList.toggle("is-paused");
+    const label = paused ? "继续行情滚动" : "暂停行情滚动";
+    pt.setAttribute("aria-label", label);
+    pt.title = label;
+    return;
+  }
   const ex = t.closest("[data-expand]");
   if (ex) {
     const card = ex.closest(".tile");
@@ -563,20 +569,46 @@ function fitStage() {
   const top = $("stage").getBoundingClientRect().top + scrollY;
   document.documentElement.style.setProperty("--stage-top", `${Math.round(top)}px`);
 }
-addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTimeout(() => { fitStage(); pulseOverflow(); }, 80); });
+addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTimeout(() => { fitStage(); syncPulse(); }, 80); });
 
-// 脉搏条横向溢出：能滚就标 data-overflow="start|end|both"，CSS 在对应端画渐隐
-function pulseOverflow() {
-  if (pulseWrap.hidden) return;
-  const over = pulseEl.scrollWidth - pulseEl.clientWidth > 4;
-  const atStart = pulseEl.scrollLeft <= 1;
-  const atEnd = pulseEl.scrollLeft + pulseEl.clientWidth >= pulseEl.scrollWidth - 1;
-  pulseWrap.dataset.overflow = !over ? "none" : atStart ? "end" : atEnd ? "start" : "both";
+// 脉搏条无缝横向滚动：按首组实际像素宽克隆足量副本并计算匀速时长（46px/s），避免任何尺寸出现空段或跳帧
+const PULSE_SPEED = 46;
+let lastPulseHtml = "";
+function makePulseClone(setEl) {
+  const clone = setEl.cloneNode(true);
+  clone.setAttribute("aria-hidden", "true");
+  clone.querySelectorAll("button, a").forEach((el) => el.setAttribute("tabindex", "-1"));
+  return clone;
 }
-pulseEl.addEventListener("scroll", () => {
-  clearTimeout(pulseOverflow.t);
-  pulseOverflow.t = setTimeout(pulseOverflow, 40);
-}, { passive: true });
+function syncPulse() {
+  if (pulseWrap.hidden) return;
+  const track = pulseEl.querySelector(".pulse-track");
+  const first = track?.firstElementChild;
+  if (!track || !first) return;
+  const setW = first.getBoundingClientRect().width;
+  const viewW = pulseEl.clientWidth;
+  if (setW <= 1) return;
+  const needClones = Math.max(1, Math.ceil(viewW / setW));
+  while (track.children.length - 1 < needClones) track.append(makePulseClone(first));
+  while (track.children.length - 1 > needClones) track.lastElementChild.remove();
+  track.style.setProperty("--pulse-shift", `-${setW.toFixed(2)}px`);
+  track.style.setProperty("--pulse-dur", `${Math.max(12, setW / PULSE_SPEED).toFixed(2)}s`);
+}
+function setPulse(html) {
+  if (html === lastPulseHtml && pulseEl.firstElementChild) return;
+  lastPulseHtml = html;
+  pulseWrap.hidden = !html;
+  if (!html) { pulseEl.innerHTML = ""; return; }
+  pulseEl.innerHTML = `<div class="pulse-viewport"><div class="pulse-track"><div class="pulse-set">${html}</div></div></div>`;
+  syncPulse();
+}
+pulseEl.addEventListener("focusout", (e) => {
+  if (!pulseEl.contains(e.relatedTarget)) {
+    const vp = pulseEl.querySelector(".pulse-viewport");
+    if (vp) vp.scrollLeft = 0;
+  }
+});
+document.fonts?.ready?.then(syncPulse);
 
 // 区块快跳药丸：滚过一屏后浮出，回顶 / 要闻 / 市场 / 数据 / 全部
 function renderJump() {
@@ -626,15 +658,11 @@ function renderAll() {
 
   $("headline").textContent = ed.headline || "";
   $("mapSkeleton").hidden = true;
-  const pulseEarly = renderPulse(ed, null);
-  pulseEl.innerHTML = pulseEarly;
-  pulseWrap.hidden = !pulseEarly;
+  setPulse(renderPulse(ed, null));
   fitStage();
   map.mount(ed, state.countries);
   const geo = map.geo();
-  const pulse = renderPulse(ed, geo);
-  pulseEl.innerHTML = pulse;
-  pulseWrap.hidden = !pulse;
+  setPulse(renderPulse(ed, geo));
   renderModes();
   renderRegions();
   setMode("news");
@@ -657,7 +685,7 @@ function renderAll() {
   $("sec-baro").hidden = !baro;
 
   renderJump();
-  requestAnimationFrame(pulseOverflow);
+  requestAnimationFrame(syncPulse);
   $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
 }
 
@@ -835,7 +863,7 @@ function fail(err) {
   $("bootError").hidden = false;
   $("stage").hidden = true;
   $("headline").textContent = "";
-  $("pulse").innerHTML = "";
+  setPulse("");
 }
 
 async function boot() {
