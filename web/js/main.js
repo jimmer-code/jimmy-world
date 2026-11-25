@@ -876,3 +876,13 @@ window.addEventListener("hashchange", () => {
 });
 
 boot();
+
+// Umami 手动埋点（script 标签 data-auto-track="false"）：一次真实加载只记一个 pageview，站内 hash 导航不计数
+(function trackUmami() {
+  let n = 0;
+  const tryTrack = () => {
+    if (window.umami?.track) window.umami.track();
+    else if (++n < 20) setTimeout(tryTrack, 500);
+  };
+  tryTrack();
+})();
