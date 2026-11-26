@@ -34,3 +34,28 @@ if [[ $what == pipeline || $what == all ]]; then
   ssh "$BOX" 'cd /data/home/world/app/pipeline && (test -d .venv || uv venv -q) && uv pip install -q -e . && chmod +x /data/home/world/run-remote.sh'
   echo "pipeline 已发布"
 fi
+if [[ $what == beta || $what == beta-web ]]; then
+  DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-beta-dist.XXXXXX")
+  trap 'rm -rf "$DIST"' EXIT
+  python3 deploy/build_web.py --src web --out "$DIST"
+  ssh "$WEB_HOST" 'sudo mkdir -p /var/www/world-beta/data/editions && sudo chown -R ubuntu:ubuntu /var/www/world-beta'
+  rsync -az --delete --exclude data/ "$DIST/" "$WEB_HOST:/var/www/world-beta/"
+  DATA_TMP="$DIST/_data_compat"
+  mkdir -p "$DATA_TMP"
+  cp web/data/countries.json "$DATA_TMP/countries.json"
+  gzip -9 -k "$DATA_TMP/countries.json"
+  command -v brotli >/dev/null 2>&1 && brotli -q 11 -k "$DATA_TMP/countries.json" || true
+  command -v zstd >/dev/null 2>&1 && zstd -19 -q -k "$DATA_TMP/countries.json" || true
+  rsync -az "$DATA_TMP/" "$WEB_HOST:/var/www/world-beta/data/"
+  # 共用正式站的双快轨实时数据，零重复进程
+  ssh "$WEB_HOST" 'ln -sfn /var/www/world/data/calendar-live.json /var/www/world-beta/data/calendar-live.json && ln -sfn /var/www/world/data/market-live.json /var/www/world-beta/data/market-live.json'
+  echo "beta-web 已发布 → /var/www/world-beta"
+fi
+if [[ $what == beta || $what == beta-pipeline ]]; then
+  ssh "$BOX" 'mkdir -p /data/home/world-beta/app/web/data /data/home/world-beta/data/editions /data/home/world-beta/log'
+  rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:/data/home/world-beta/app/pipeline/"
+  rsync -az web/data/countries.json "$BOX:/data/home/world-beta/app/web/data/countries.json"
+  rsync -az deploy/run-beta.sh "$BOX:/data/home/world-beta/run-beta.sh"
+  ssh "$BOX" 'cd /data/home/world-beta/app/pipeline && (test -d .venv || uv venv -q) && uv pip install -q -e . && chmod +x /data/home/world-beta/run-beta.sh'
+  echo "beta-pipeline 已发布 → /data/home/world-beta"
+fi
