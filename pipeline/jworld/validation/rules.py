@@ -69,7 +69,7 @@ _GROUND_NUM_RE = re.compile(
     r"(?P<mag>\s*(?:万亿|千亿|百亿|亿|万))?(?P<pct>\s*[%％])?"
     r"(?P<curr>\s*(?:美元|人民币|欧元|英镑|日元|港元|港币|元))?"
 )
-_GROUND_MAG_SCALE = {"万": 0.0001, "亿": 1.0, "百亿": 100.0, "千亿": 1000.0, "万亿": 10000.0}
+_GROUND_MAG_SCALE = {"万": 1e4, "亿": 1e8, "百亿": 1e10, "千亿": 1e11, "万亿": 1e12}
 
 # 正文里允许残留的拉丁词：机构/指数/公司/币种/单位等专有名词与通行缩写
 _EN_ALLOW = {
@@ -299,7 +299,7 @@ def _grounding_exempt(text: str, match: re.Match) -> bool:
 
 
 def _grounding_mentions(text: str, selective: bool) -> list[tuple[str, float, int, float]]:
-    """返回 (原文, 数值, 小数位, 亿级换算倍率)；selective 只保留高特异性数值。"""
+    """返回 (原文, 数值, 小数位, 量级倍率)；selective 只保留高特异性数值。"""
     out: list[tuple[str, float, int, float]] = []
     for match in _GROUND_NUM_RE.finditer(text or ""):
         if _grounding_exempt(text or "", match):
@@ -318,15 +318,13 @@ def _grounding_mentions(text: str, selective: bool) -> list[tuple[str, float, in
 
 
 def _grounding_supported(mention: tuple[str, float, int, float], corpus: list[tuple[str, float, int, float]]) -> bool:
-    """按目标数字的小数位给四舍五入容差；带亿 / 万量级时同时试原值与亿级换算值。"""
+    """统一按真实量级（原值 × 万/亿/万亿倍率）与目标小数位四舍五入容差比对，避免 2.5万亿 误匹配 2.5%。"""
     _, value, decimals, scale = mention
-    tolerance = 0.5 * (10 ** -decimals)
-    targets = [(value, tolerance)]
-    if scale != 1.0:
-        targets.append((value * scale, tolerance * scale))
-    corpus_values = {round(cvalue, 12) for _, cvalue, _, _ in corpus}
-    corpus_values.update(round(cvalue * cscale, 12) for _, cvalue, _, cscale in corpus if cscale != 1.0)
-    return any(abs(target - cvalue) <= tol + 1e-9 for target, tol in targets for cvalue in corpus_values)
+    target = value * scale
+    tol = 0.5 * (10 ** -decimals) * scale
+    eps = 1e-9 * max(1.0, abs(target))
+    corpus_values = {cvalue * cscale for _, cvalue, _, cscale in corpus}
+    return any(abs(target - cvalue) <= tol + eps for cvalue in corpus_values)
 
 
 def find_ungrounded_figures(text: str, corpus: str) -> list[tuple[str, str]]:
@@ -378,11 +376,9 @@ RULES: tuple[Rule, ...] = (
     Rule("streak_basis", "always", _check_streak_basis),
     Rule("meta", "always", _check_meta),
     Rule("english", "always", _check_english),
+    Rule("wording", "always", _check_wording),
+    Rule("grounding", "always", _check_grounding),
 )
-
-# RULES 的组成与顺序是冻结的兼容契约；新增禁词规则在检查流水线末尾追加执行
-WORDING_RULE = Rule("wording", "always", _check_wording)
-ENFORCED_RULES = (*RULES, WORDING_RULE)
 
 # 「当日盘面」类检查：标题所属事件本身是旧闻（正文写上周 / 此前，或发布早于当期交易日）时不对标题套用
 SAME_DAY_CHECKS = frozenset(rule.id for rule in RULES if rule.scope == "same_day")
@@ -391,11 +387,10 @@ SAME_DAY_CHECKS = frozenset(rule.id for rule in RULES if rule.scope == "same_day
 # ---------------------------------------------------------------- 对外入口
 def _check_sentence(sent: str, facts: dict, skip: frozenset = frozenset()) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
-    for rule in ENFORCED_RULES:
+    for rule in RULES:
         if rule.scope == "same_day" and rule.id in skip:
             continue
         out.extend(rule.check(sent, facts))
-    out.extend(_check_grounding(sent, facts))
     return out
 
 

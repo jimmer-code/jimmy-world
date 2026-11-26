@@ -85,9 +85,19 @@ def test_grounding_blocks_unsupported_figures(text: str, raw: str):
 
 
 def test_grounding_ignores_thousands_separators_and_converts_trillions():
-    corpus = "两市成交额为16,550.9亿元。"
+    corpus = "两市成交额为16,550.9亿元，涉案资金500,000元。"
     assert find_ungrounded_figures("两市成交1.66万亿元。", corpus) == []
     assert find_ungrounded_figures("两市成交16551亿元。", corpus) == []
+    assert find_ungrounded_figures("涉案资金50万元。", corpus) == []
+
+
+def test_grounding_does_not_confuse_magnitude_with_bare_numbers():
+    assert find_ungrounded_figures("资金外流2.02万亿美元。", "纳指下跌2.02%。") == [
+        ("grounding", "数字「2.02万亿美元」未在当期事件或已核实事实中出现")
+    ]
+    assert find_ungrounded_figures("纳指暴跌2.5%。", "市值蒸发2.5万亿美元。") == [
+        ("grounding", "数字「2.5%」未在当期事件或已核实事实中出现")
+    ]
 
 
 def test_grounding_exempts_years_dates_times_tenors_and_streaks():
