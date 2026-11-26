@@ -60,12 +60,14 @@ export function relatedOf(s, links, byId) {
     .filter((r) => r.other);
 }
 
-function bar(host, right = "", hasBack = false) {
-  const back = host === "rail" || host === "reader" || (host === "sheet" && hasBack)
+function bar(host, right = "", { hasBack = false, title = "" } = {}) {
+  const showBack = host === "rail" || host === "reader" || host === "sheet";
+  const back = showBack
     ? `<button type="button" class="back" data-act="back">${icon("chevL", 18)}<span>返回</span></button>` : "<span></span>";
+  const mid = host === "sheet" && title ? `<span class="v-bar-mid">${title}</span>` : "";
   // 右栏详情给「展开阅读」，把当前事件移到宽抽屉里看（main.js 只在桌面响应）
   const expand = host === "rail" ? `<button type="button" class="d-expand" data-act="expand">展开阅读</button>` : "";
-  return `<div class="v-bar">${back}<span class="v-bar-r">${expand}${right}</span></div>`;
+  return `<div class="v-bar">${back}${mid}<span class="v-bar-r">${expand}${right}</span></div>`;
 }
 
 export function renderDetail(s, ctx) {
@@ -78,15 +80,26 @@ export function renderDetail(s, ctx) {
   const srcs = [...(s.sources || [])].filter((x) => x && (x.url || x.name))
     .sort((a, b) => Number(!!b.zh) - Number(!!a.zh));
   const rank = topRank?.has(s.id) ? topRank.get(s.id) + 1 : null;
+  const isSheet = host === "sheet";
 
-  const nav = pos && pos.n > 1 ? `
+  const nav = !isSheet && pos && pos.n > 1 ? `
     <div class="nav-pn" role="group" aria-label="切换事件">
       <button type="button" class="ib" data-act="prev" aria-label="上一件"${pos.i <= 0 ? " disabled" : ""}>${icon("chevL", 18)}</button>
       <span class="num">${pos.i + 1} / ${pos.n}</span>
       <button type="button" class="ib" data-act="next" aria-label="下一件"${pos.i >= pos.n - 1 ? " disabled" : ""}>${icon("chevR", 18)}</button>
     </div>` : "";
+  const locateBtn = isSheet && Number.isFinite(s.lat) && Number.isFinite(s.lng)
+    ? `<button type="button" class="d-locate" data-act="locate-story" data-id="${s.id}" aria-label="在地球上定位">${icon("locate", 15)}<span>地图</span></button>` : "";
+  const shareBtn = `<button type="button" class="d-share" data-act="share-story" data-id="${s.id}" aria-label="生成分享卡片" title="生成分享卡片">${icon("share", 16)}</button>`;
+  const sheetTitle = isSheet ? "要闻详情" : "";
+  const sheetFoot = isSheet && pos && pos.n > 1 ? `
+    <nav class="sheet-pn" aria-label="切换要闻">
+      <button type="button" class="spn-b" data-act="prev"${pos.i <= 0 ? " disabled" : ""}>${icon("chevL", 17)}<span>上一件</span></button>
+      <span class="spn-n num">${pos.i + 1} / ${pos.n}</span>
+      <button type="button" class="spn-b" data-act="next"${pos.i >= pos.n - 1 ? " disabled" : ""}><span>下一件</span>${icon("chevR", 17)}</button>
+    </nav>` : "";
 
-  return `${bar(host, nav, hasBack)}
+  return `${bar(host, isSheet ? `${shareBtn}${locateBtn}` : `${shareBtn}${nav}`, { hasBack, title: sheetTitle })}
   <article class="v-body detail ${ccls(s.cat)}">
     ${badges(s, status)}
     <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}<span>${esc(s.title)}</span></h2>
@@ -107,7 +120,8 @@ export function renderDetail(s, ctx) {
           <span class="src-t">${esc(x.title || x.name || "")}</span>
           ${icon("external", 14, "src-ic")}
         </a></li>`).join("")}</ul></section>` : ""}
-  </article>`;
+    <button type="button" class="d-tip" data-act="open-sponsor">${icon("coffee", 17)}<span>觉得今天这期有用？请作者喝杯咖啡，给今日世界续点 Token</span>${icon("chevR", 15)}</button>
+  </article>${sheetFoot}`;
 }
 
 // 次要信息行：类别、地点、演进态、深度并列，靠间距分组
@@ -132,7 +146,7 @@ export function storyRow(s, { status, topRank, cls = "" } = {}) {
 export function renderList(view, ctx) {
   const { byId, status, topRank, host, hasBack = false } = ctx;
   const items = view.ids.map((id) => byId.get(id)).filter(Boolean);
-  return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", hasBack)}
+  return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", { hasBack, title: host === "sheet" ? esc(view.title) : "" })}
   <div class="v-body">
     <h2 class="l-title">${esc(view.title)}<span class="l-n num">${items.length} 件</span></h2>
     ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""}

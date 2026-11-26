@@ -131,15 +131,41 @@ def test_mobile_tabs_target_routing():
         """,
         mod.as_uri(),
     ))
-    assert out["ids"] == ["globe", "news", "market", "threads", "data"]
+    assert out["ids"] == ["globe", "news", "market", "data"]
     assert out["cases"] == {
         "stage": "globe", "map": "globe",
-        "rail": "news", "secAll": "news",
+        "rail": "news", "secAll": "news", "threads": "news",
         "briefing": "market", "mktLive": "market", "ashare": "market", "calendar": "market", "fed": "market",
-        "threads": "threads",
         "baro": "data", "fx": "data", "ships": "data", "quakes": "data",
         "unknown": "globe",
     }
+
+
+def test_mobile_cards_deck_builder():
+    """手机地球首屏卡片流：全局取五件大事，地区取本区要闻，主线取主线事件。"""
+    mod = WEB_JS / "mobile-cards.js"
+    out = json.loads(run_node(
+        """
+        const m = await import(process.argv[1]);
+        const stories = [
+          { id: 1, title: "A", region: "asia" },
+          { id: 2, title: "B", region: "europe" },
+          { id: 3, title: "C", region: "asia" },
+        ];
+        const ctx = { stories, byId: new Map(stories.map((s) => [s.id, s])), top: [1, 2] };
+        const th = { id: "t1", name: "测试主线", story_ids: [3, 1] };
+        console.log(JSON.stringify({
+          top: m.buildCardDeck({ ctx, region: "global" }),
+          asia: m.buildCardDeck({ ctx, region: "asia" }),
+          thread: m.buildCardDeck({ ctx, thread: "t1", threadById: () => th, threadIds: (x) => x.story_ids }),
+        }));
+        """,
+        mod.as_uri(),
+    ))
+    assert out["top"]["kind"] == "top" and [x["id"] for x in out["top"]["items"]] == [1, 2]
+    assert out["asia"]["kind"] == "region" and [x["id"] for x in out["asia"]["items"]] == [1, 3]
+    assert out["thread"]["kind"] == "thread" and out["thread"]["label"] == "测试主线"
+    assert [x["id"] for x in out["thread"]["items"]] == [3, 1]
 
 
 def test_mobile_headline_split():
@@ -164,14 +190,52 @@ def test_mobile_headline_split():
     assert out[3] == ["", "", ""]
 
 
+def test_share_card_pure_helpers():
+    """分享卡片纯函数：中英文折行不断英文单词，分享链接带版次 / 事件 hash。"""
+    mod = WEB_JS / "share.js"
+    out = json.loads(run_node(
+        """
+        const m = await import(process.argv[1]);
+        const ed = {
+          id: "2026-11-26-09", generated: "2026-11-26T01:00:00Z", headline: "第一件事发生；第二件事跟进。",
+          top: [2, 1],
+          stories: [
+            { id: 1, title: "第一件事标题", brief: "第一件事摘要。", cat: "politics", place: "北京" },
+            { id: 2, title: "第二件事标题", brief: "第二件事摘要。", cat: "economy", place: "上海" },
+          ],
+        };
+        console.log(JSON.stringify({
+          wrapEn: m.wrapShareLines("AI chip rally", 7, 2),
+          wrapZh: m.wrapShareLines("今日世界与市场", 6, 2),
+          wrapLong: m.wrapShareLines("supercalifragilistic", 8, 2),
+          latest: m.buildSharePayload(ed, { storyId: 2, mode: "story", latestId: ed.id }),
+          past: m.buildSharePayload(ed, { storyId: 2, mode: "story", latestId: "2026-11-26-21" }),
+          edition: m.buildSharePayload(ed, { mode: "edition", latestId: ed.id }),
+        }));
+        """,
+        mod.as_uri(),
+    ))
+    assert out["wrapEn"] == ["AI chip", "rally"]
+    assert out["wrapZh"] == ["今日世", "界与…"]
+    assert len(out["wrapLong"]) == 2 and out["wrapLong"][-1].endswith("…")
+    assert out["latest"]["mode"] == "story"
+    assert out["latest"]["editionLabel"] == "11月26日 早报"
+    assert out["latest"]["url"] == "https://world.acity.me/#s=2"
+    assert out["latest"]["filename"] == "今日世界-11月26日.png"
+    assert [s["id"] for s in out["latest"]["topStories"]] == [2, 1]
+    assert out["past"]["url"] == "https://world.acity.me/#e=2026-11-26-09&s=2"
+    assert out["edition"]["mode"] == "edition" and out["edition"]["url"] == "https://world.acity.me/"
+
+
 def test_refactored_frontend_file_size_guards():
     files = [
         WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js",
-        WEB_JS / "archive.js", WEB_JS / "changelog.js", WEB_JS / "mobile-tabs.js", WEB_JS / "fedwatch.js",
+        WEB_JS / "archive.js", WEB_JS / "changelog.js", WEB_JS / "sponsor.js", WEB_JS / "share.js",
+        WEB_JS / "mobile-tabs.js", WEB_JS / "mobile-cards.js", WEB_JS / "fedwatch.js",
         *sorted((WEB_JS / "map").rglob("*.js")),
     ]
     for path in dict.fromkeys(files):
-        limit = 250 if path.name == "map.js" and path.parent == WEB_JS else 300 if path.name == "main.js" else 450
+        limit = 250 if path.name == "map.js" and path.parent == WEB_JS else 300 if path.name in {"main.js", "share.js"} else 180 if path.name == "sponsor.js" else 450
         code_lines = 0
         in_block = False
         for line in path.read_text(encoding="utf-8").splitlines():
