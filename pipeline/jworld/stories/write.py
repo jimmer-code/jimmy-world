@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from .. import config
+from ..cluster import count_independent_sources
 from ..geo import Geo, is_china
 from ..llm import LLMClient, LLMError
-from .context import StoryMetaStore, _is_num, _log, default_store
+from .context import StoryMetaStore, _is_num, _log, default_store, is_opinion_title
 from .prompts import SYS_C, SYS_C_DEEP
 from .rank import _BJ, _STALE_HOURS, _imp, _media_key, _parse_iso, imp_from_importance, norm_text
 from .synthesize import (
@@ -302,7 +303,8 @@ def step_c(
         story["n"] = len(source_ids)
         story["sources"] = _sources(source_ids, items)
         story["published_at"] = _published_at(source_ids, items)
-        story["sources_unique"] = len({_media_key(items[i].get("source")) for i in source_ids})
+        indep = count_independent_sources([items[i] for i in source_ids])
+        story["sources_unique"] = max(1, indep) if source_ids else 0
         best = max(
             (cands[c] for c in group["cands"]),
             key=lambda c: float((c.get("scores") or {}).get("importance", (c.get("imp") or 0) * 10)),
@@ -324,7 +326,10 @@ def step_c(
         if any(cands[c].get("superseded") for c in group["cands"]):
             store.set(story, superseded=True)   # 被后续反转走势取代的旧簇：不进 top、不进大标题
         raw_imp = float(story["scores"].get("importance", 0))
-        all_opinion = bool(source_ids) and all(items[i].get("is_opinion") for i in source_ids)
+        all_opinion = bool(source_ids) and all(
+            items[i].get("is_opinion") or is_opinion_title(items[i].get("title_en") or items[i].get("title"))
+            for i in source_ids
+        )
         store.set(story, uncapped_importance=raw_imp, all_opinion=all_opinion)
         if story["sources_unique"] <= 1:
             cap = 45.0 if all_opinion else 56.0

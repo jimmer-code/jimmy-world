@@ -11,9 +11,9 @@ from .. import cluster as local_cluster
 from .. import config
 from ..llm import LLMClient, LLMError
 from ..validate import fact_view
-from .context import _is_num, _log
+from .context import CJK, StoryMetaStore, _is_num, _log, default_store, is_analysis_story
 from .prompts import SYS_D, SYS_FILL, _FILL_FIELDS
-from .rank import _BJ, _by_rank, _parse_iso, norm_text, published_age_hours
+from .rank import _BJ, _by_rank, _is_multi_source, _parse_iso, norm_text, published_age_hours
 
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -236,16 +236,77 @@ def fit_headline(text: str, low: int = 40, high: int = 80) -> str:
     return cut
 
 
-def ensure_headline(client: LLMClient, headline: str, stories: Sequence[dict]) -> str:
+_HEADLINE_STOP_GRAMS = {
+    "今天", "今日", "全球", "世界", "市场", "宣布", "表示", "最新", "报道", "国际",
+    "美国", "中国", "欧洲", "日本", "影响", "继续", "持续", "方面", "消息",
+}
+
+
+def _event_grams(text: str) -> set[str]:
+    """抽取事件特征词（中文二元组 + 拉丁词 + 关键数字），用于核对 headline 与五件大事是否对齐。"""
+    raw = str(text or "").lower()
+    latin = {w for w in re.findall(r"[a-z][a-z0-9]+", raw) if len(w) >= 3}
+    nums = set(re.findall(r"\d+(?:\.\d+)?%", raw))
+    chars = "".join(CJK.findall(raw))
+    grams = {chars[i : i + 2] for i in range(max(0, len(chars) - 1))}
+    return (latin | nums | grams) - _HEADLINE_STOP_GRAMS
+
+
+def _headline_aligned_with_top(headline: str, stories: Sequence[dict], top: Sequence[int] | None) -> bool:
+    """检查 headline 的新闻分句是否把未入围五件大事的事件写成了主角。"""
+    if not top or not headline:
+        return True
+    top_set = set(top)
+    top_grams = [_event_grams(f"{s.get('title', '')} {str(s.get('brief') or '')[:140]}") for s in stories if s.get("id") in top_set]
+    other_grams = [_event_grams(f"{s.get('title', '')} {str(s.get('brief') or '')[:140]}") for s in stories if s.get("id") not in top_set]
+    if not top_grams or not other_grams:
+        return True
+    overall_top = 0
+    overall_other = 0
+    for clause in re.split(r"[；。！？]+", headline):
+        cg = _event_grams(clause)
+        if len(cg) < 2:
+            continue
+        best_top = max(len(cg & g) for g in top_grams)
+        best_other = max(len(cg & g) for g in other_grams)
+        overall_top = max(overall_top, best_top)
+        overall_other = max(overall_other, best_other)
+        if best_other >= 3 and best_top <= 2 and best_other >= best_top + 2:
+            return False
+    return not (overall_other >= 3 and overall_top < 2)
+
+
+def ensure_headline(
+    client: LLMClient,
+    headline: str,
+    stories: Sequence[dict],
+    top: Sequence[int] | None = None,
+    layers: dict | None = None,
+) -> str:
     headline = norm_text(headline)
-    if 40 <= len(headline) <= 80:
+    aligned = _headline_aligned_with_top(headline, stories, top)
+    if 40 <= len(headline) <= 80 and aligned:
         return headline
-    titles = "；".join(s["title"] for s in sorted(stories, key=lambda s: -s.get("imp", 0))[:6])
+    by_id = {s.get("id"): s for s in stories if "id" in s}
+    if top:
+        anchor = [by_id[i] for i in top if i in by_id]
+    else:
+        anchor = sorted(stories, key=lambda s: -s.get("imp", 0))[:6]
+    titles = "\n".join(
+        f"- {s.get('title', '')}：{str(s.get('brief') or '')[:70]}" if s.get("brief") else f"- {s.get('title', '')}"
+        for s in anchor
+    )
+    facts = ""
+    if layers:
+        fact_lines = (fact_view(layers).get("lines") or [])[:6]
+        if fact_lines:
+            facts = "\n已核实行情事实：\n" + "\n".join(f"- {t}" for t in fact_lines)
+    reason = "原标题提到的新闻不在本期五件大事里，请严格围绕下面五件大事与已核实行情重写" if not aligned else "请按字数要求改写"
     try:
         doc = client.chat_json(
-            "你是中文编辑。把给定的一句话改写成 40-80 个汉字的本期世界与市场总述，"
-            "具体、直白、信息密度高，不要标题党。只输出 JSON：{\"headline\":\"\"}",
-            f"原标题：{headline}\n今天的大事：{titles}",
+            "你是中文编辑。把给定内容改写成 40-80 个汉字的本期世界与市场总述，"
+            "具体、直白、信息密度高，不要标题党；核心新闻事件必须出自给定的五件大事。只输出 JSON：{\"headline\":\"\"}",
+            f"原标题：{headline}\n改写要求：{reason}\n本期五件大事：\n{titles}{facts}",
             "D-headline",
         )
         text = norm_text(str(doc.get("headline") or ""))
@@ -254,7 +315,7 @@ def ensure_headline(client: LLMClient, headline: str, stories: Sequence[dict]) -
     except LLMError as exc:
         _log(f"  stories: 改写 headline 失败（{exc}）")
     headline = fit_headline(headline)
-    _log(f"  stories: headline {len(headline)} 字")
+    _log(f"  stories: headline {len(headline)} 字（对齐={aligned}）")
     return headline
 
 
@@ -274,15 +335,34 @@ def _provisional_status(story: dict, prev: dict | None) -> str:
     return "[新]"
 
 
-def _d_line(story: dict, rank: int, prev: dict | None, generated: str | None) -> str:
-    """D 步每条事件：[#排名/五件大事候选] [北京时间] [新鲜度] [状态] 编号. 标题｜简介｜地点。"""
-    tags = [f"[#{rank}/五件大事候选]" if rank <= 5 and not story.get("_superseded") else f"[#{rank}]",
-            _bj_stamp(story.get("published_at"))]
+def _d_line(
+    story: dict,
+    rank: int,
+    prev: dict | None,
+    generated: str | None,
+    *,
+    top_candidate: bool | None = None,
+    store: StoryMetaStore | None = None,
+) -> str:
+    """D 步每条事件：[#排名/五件大事候选] [N家媒体/M篇] [北京时间] [新鲜度] [状态] 编号. 标题｜简介｜地点。"""
+    store = store or default_store()
+    superseded = bool(store.get(story).superseded)
+    is_top_cand = (rank <= 5 and not superseded) if top_candidate is None else top_candidate
+    tags = [f"[#{rank}/五件大事候选]" if is_top_cand else f"[#{rank}]"]
+    unique = int(story.get("sources_unique") or 0)
+    total = int(story.get("n") or 0)
+    if unique > 0:
+        tags.append(f"[{unique}家媒体/{total}篇]" if total > unique else f"[{unique}家媒体]")
+    elif total > 0:
+        tags.append(f"[{total}篇]")
+    tags.append(_bj_stamp(story.get("published_at")))
     age = published_age_hours(story, generated) if generated else None
     if age is not None:
         tags.append("[旧闻>24h]" if age > 24 else "[24h内]")
     tags.append(_provisional_status(story, prev))
-    if story.get("_superseded"):
+    if is_analysis_story(story, store):
+        tags.append("[分析/评论]")
+    if superseded:
         tags.append("[已被反转]")
     return f"{story['id']}. {' '.join(tags)} {story['title']}｜{str(story.get('brief') or '')[:120]}｜{story.get('place', '')}"
 
@@ -295,8 +375,25 @@ def step_d(
     edition: str | None = None,
     ashare_clues: Sequence[str] = (),
     generated: str | None = None,
+    store: StoryMetaStore | None = None,
 ) -> dict:
-    lines = "\n".join(_d_line(s, rank, prev, generated) for rank, s in enumerate(_by_rank(stories), 1))
+    store = store or default_store()
+    ranked = _by_rank(stories)
+    top_cand_ids: set[int] = set()
+    for story in ranked:
+        if len(top_cand_ids) >= 5:
+            break
+        if _is_multi_source(story) and not store.get(story).superseded and not is_analysis_story(story, store):
+            top_cand_ids.add(story["id"])
+    for story in ranked:
+        if len(top_cand_ids) >= 5:
+            break
+        if story["id"] not in top_cand_ids and not store.get(story).superseded:
+            top_cand_ids.add(story["id"])
+    lines = "\n".join(
+        _d_line(s, rank, prev, generated, top_candidate=(s["id"] in top_cand_ids), store=store)
+        for rank, s in enumerate(ranked, 1)
+    )
     context = previous_context(prev)
     edition_type = config.edition_kind(edition)
     edition_hint = (

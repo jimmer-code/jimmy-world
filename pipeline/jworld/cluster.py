@@ -103,6 +103,100 @@ def _bigram_jaccard(a: str, b: str) -> float:
     return len(ga & gb) / len(ga | gb)
 
 
+_WIRE_PREFIX_RE = re.compile(
+    r"^(?:(?:update|wrapup|refile)\s*\d*|analysis|opinion|commentary|explainer|exclusive|"
+    r"factbox|breaking|corrected|insight|focus|view|special\s+report)\s*[:\-–—|]\s*",
+    re.I,
+)
+_WIRE_SUFFIX_RE = re.compile(
+    r"\s+[-–—|]\s+(?:reuters|ap(?:\s+news)?|associated\s+press|afp|bloomberg|bbc(?:\s+news)?|"
+    r"cnbc|cnn|cna|the\s+japan\s+times|japan\s+times|yahoo(?:\s+news|\s+finance)?|msn|"
+    r"straits\s+times|france\s*24|pbs(?:\s+newshour)?|guardian|the\s+guardian|financial\s+times|"
+    r"wall\s+street\s+journal|new\s+york\s+times|nikkei(?:\s+asia)?|al\s+jazeera|dw)\s*$",
+    re.I,
+)
+
+
+def _media_key(name: str) -> str:
+    name = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(name or ""), flags=re.I).strip()
+    return re.sub(r"[^\w\u4e00-\u9fff]+", "", name).lower() or name.lower()
+
+
+def _wire_title_norm(title: str, source_name: str = "") -> str:
+    """规范化报道原标题用于识别通讯社通稿转载；太短的占位/泛化标题返回空串（不参与通稿折叠）。"""
+    text = re.sub(r"\s+", " ", str(title or "")).strip()
+    if not text:
+        return ""
+    # 剥离尾部的「- 媒体名」「| 媒体名」与通讯社前缀
+    if source_name:
+        clean_src = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(source_name), flags=re.I).strip()
+        if clean_src:
+            text = re.sub(rf"\s+[-–—|]\s+{re.escape(clean_src)}\s*$", "", text, flags=re.I)
+    text = _WIRE_SUFFIX_RE.sub("", text).strip()
+    for _ in range(2):
+        stripped = _WIRE_PREFIX_RE.sub("", text).strip()
+        if stripped == text:
+            break
+        text = stripped
+    cjk_chars = "".join(_CJK.findall(text))
+    latin_words = re.findall(r"[a-z0-9]{2,}", text.lower())
+    compact = re.sub(r"[^\w\u4e00-\u9fff]+", "", text.lower())
+    # 仅对有实质信息量的长标题做通稿指纹，避免泛化短标题（如 "Oil rises"）被误折叠
+    if len(cjk_chars) >= 12 or (len(latin_words) >= 5 and len(compact) >= 24):
+        return compact
+    return ""
+
+
+def count_independent_sources(entries: Sequence[dict]) -> int:
+    """计算独立媒体数：不同媒体逐字/近逐字转载同一通讯社通稿只计 1 个独立信源。
+
+    同时兼容原始素材（`source` / `title_en` / `title`）与 story.sources（`name` / `title`）。
+    """
+    media_articles: dict[str, list[str]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        raw_name = entry.get("source") if entry.get("source") is not None else entry.get("name")
+        media = _media_key(raw_name)
+        if not media:
+            continue
+        raw_title = entry.get("title_en") or entry.get("title") or ""
+        media_articles.setdefault(media, []).append(_wire_title_norm(raw_title, str(raw_name or "")))
+    if len(media_articles) <= 1:
+        return len(media_articles)
+
+    # 将实质长标题按逐字相同或二元组 Jaccard >= 0.88 归入同一通稿等价类
+    groups: list[str] = []
+    group_media: list[set[str]] = []
+    media_classes: dict[str, set[int | tuple[str, int]]] = {}
+    for media, titles in media_articles.items():
+        classes: set[int | tuple[str, int]] = set()
+        for idx, norm in enumerate(titles):
+            if not norm:
+                classes.add((media, idx))
+                continue
+            matched = None
+            for gid, rep in enumerate(groups):
+                if norm == rep or _bigram_jaccard(norm, rep) >= 0.88:
+                    matched = gid
+                    break
+            if matched is None:
+                matched = len(groups)
+                groups.append(norm)
+                group_media.append(set())
+            group_media[matched].add(media)
+            classes.add(matched)
+        media_classes[media] = classes
+
+    # 共享通稿组（出现在 >=2 家媒体）的等价类编号集合
+    shared = {gid for gid, ms in enumerate(group_media) if len(ms) >= 2}
+    # 拥有非共享原创报道的媒体各自算 1 个独立信源；
+    # 仅靠共享通稿出现的媒体按「未被已有独立信源覆盖的通稿组数」补计
+    original_media = {m for m, cls in media_classes.items() if any(c not in shared for c in cls)}
+    uncovered_shared = sum(1 for gid in shared if not (group_media[gid] & original_media))
+    return len(original_media) + uncovered_shared
+
+
 def _title_tokens(title: str) -> set[str]:
     """标题内容词：拉丁词 + 中文二元组（避免「法国/德国」这类单字误判为同题）。"""
     text = re.sub(r"https?://\S+|[^\w\u4e00-\u9fff]+", " ", (title or "").lower())
@@ -571,7 +665,7 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
             "rep_idx": rep,
             "centroid": centroid_out,
             "n": len(ids),
-            "sources_n": len({items[i].get("source") for i in ids if items[i].get("source")}),
+            "sources_n": count_independent_sources([items[i] for i in ids]),
             "min_hours_ago": round(min(hours[i] for i in ids), 1),
             "region_hint": _region(items, ids),
             "is_china_hint": any(_is_china_item(items[i]) for i in ids),

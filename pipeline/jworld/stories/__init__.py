@@ -24,13 +24,14 @@ from typing import Sequence
 
 from .. import cluster as local_cluster
 from .. import config
+from ..cluster import count_independent_sources
 from ..data_notes import build_data_notes
 from ..edition import apply_first_seen, apply_story_status
 from ..geo import Geo
 from ..jev import JevClient
 from ..llm import LLMClient
 from ..validate import apply_severity
-from .context import StageMeta, StoryMetaStore, _log, _seconds
+from .context import StageMeta, StoryMetaStore, _log, _seconds, is_analysis_story, is_opinion_title
 from .dedupe import _core_grams, _dedupe_rep, _same_slot, dedupe_stories, merge_story, slot_overlap
 from .prompts import SYS_C, SYS_C_DEEP, SYS_D, SYS_FILL
 from .rank import (
@@ -105,7 +106,7 @@ def build(
     ][:20]
 
     started = time.time()
-    meta = step_d(client, stories, layers, prev, edition=edition, ashare_clues=ashare_clues, generated=generated)
+    meta = step_d(client, stories, layers, prev, edition=edition, ashare_clues=ashare_clues, generated=generated, store=store)
     timings["D"] = time.time() - started
     write_ashare_policies(layers, meta.get("ashare_policies"))
 
@@ -157,7 +158,7 @@ def build(
         for story in hollow:
             _apply_fill(story, filled.get(story["id"], {}))
     apply_severity(stories)  # 语义化紧急程度，与 imp 解耦，urgent 每版封顶 3 件
-    headline = ensure_headline(client, str(meta.get("headline") or ""), stories)
+    headline = ensure_headline(client, str(meta.get("headline") or ""), stories, top=top, layers=layers)
     _log(
         f"  stories: D 步关联 {len(links)} 条、主线 {len(threads)} 条、"
         f"对上上一版 {len(prev_map)} 件（{_seconds(started)}）"

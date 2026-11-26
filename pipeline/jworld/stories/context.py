@@ -12,9 +12,70 @@ story 字典对外只保留契约字段；`min_hours_ago`、`superseded`、`deca
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from dataclasses import dataclass, fields
+from datetime import datetime, timedelta, timezone
+
+CJK = re.compile(r"[\u4e00-\u9fff]")
+_BJ = timezone(timedelta(hours=8))
+
+_OPINION_TITLE_EN_RE = re.compile(
+    r"^(?:opinion|analysis|commentary|editorial|column|explainer|perspective|breakingviews|view)\s*[:\-–—|]"
+    r"|^why\s+\S+"
+    r"|^for\s+[a-z][a-z\s.'-]{1,28},\s+.+\s+is\s+about\s+.+\bnot\b",
+    re.I,
+)
+_ANALYSIS_TITLE_ZH_RE = re.compile(
+    r"(?:为何|为什么|缘何|何以|背后的|背后逻辑|透视|深度解析|深度分析|如何看待|社评|社论|"
+    r"^(?:评论|观察|解读|分析)[：:])"
+)
+
+
+def norm_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def char_set(text: str | None) -> set[str]:
+    text = text or ""
+    chars = set(CJK.findall(text))
+    if not chars:
+        chars = set(re.findall(r"[0-9a-z]", text.lower()))
+    return chars
+
+
+def jaccard(a: str | None, b: str | None) -> float:
+    left, right = char_set(a), char_set(b)
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def _parse_iso(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def is_opinion_title(title: str | None) -> bool:
+    """判断单条原报道标题是否明显属于评论/分析/解读体裁。"""
+    text = norm_text(str(title or ""))
+    if not text:
+        return False
+    return bool(_OPINION_TITLE_EN_RE.search(text) or _ANALYSIS_TITLE_ZH_RE.search(text))
+
+
+def is_analysis_story(story: dict, store: "StoryMetaStore | None" = None) -> bool:
+    """判断成型事件卡是否属于评论/分析侧写，而非一手突发实事。"""
+    meta = (store or default_store()).get(story)
+    if meta.all_opinion:
+        return True
+    if _ANALYSIS_TITLE_ZH_RE.search(str(story.get("title") or "")):
+        return True
+    sources = [s for s in (story.get("sources") or []) if isinstance(s, dict) and s.get("title")]
+    return bool(sources) and all(is_opinion_title(s.get("title")) for s in sources)
 
 
 def _log(msg: str) -> None:
