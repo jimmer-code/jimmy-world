@@ -65,6 +65,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not items:
         log("没有抓到任何标题，终止（不覆盖 latest.json）")
         return 2
+    ok_feeds = sorted({str(it.get("source") or "").strip() for it in items if it.get("source")})
     for name, value in layer_data.items():
         log(f"layers: {name} = {'null' if value is None else 'ok'}")
 
@@ -87,6 +88,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
     edition_mod.apply_story_status(result["stories"], prev, result["prev_map"])
+    edition_mod.apply_heat_trend(result["stories"], prev, result["prev_map"], ok_feeds)
     edition_mod.apply_thread_history(result["threads"], prev, edition_id, generated,
                                      load_edition=lambda eid: edition_mod.load_edition(out_dir, eid))
 
@@ -98,6 +100,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "clusters": result.get("clusters", 0),
         "jev_calls": result.get("jev_calls", 0),
         "deep_stories": result.get("deep_stories", 0),
+        "ok_feeds": ok_feeds,
     }
     doc = edition_mod.build_edition(
         edition=edition_id,

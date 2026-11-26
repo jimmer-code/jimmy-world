@@ -482,7 +482,11 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
         counts = group_dirs[pos]
         return 1 if counts.get(1, 0) > counts.get(-1, 0) else (-1 if counts.get(-1, 0) > counts.get(1, 0) else 0)
 
+    exclude_roundups = any(item.get("is_roundup") is not True for item in items)
+
     for idx in range(len(items)):
+        if exclude_roundups and items[idx].get("is_roundup") is True:
+            continue
         best, best_score = None, -1.0
         h = hours[idx]
         ents = ent_sets[idx]

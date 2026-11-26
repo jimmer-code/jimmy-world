@@ -17,6 +17,7 @@ import sys
 import time
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 _BJ = timezone(timedelta(hours=8))
@@ -76,6 +77,74 @@ def is_analysis_story(story: dict, store: "StoryMetaStore | None" = None) -> boo
         return True
     sources = [s for s in (story.get("sources") or []) if isinstance(s, dict) and s.get("title")]
     return bool(sources) and all(is_opinion_title(s.get("title")) for s in sources)
+
+
+_TIER0_ALIASES = (
+    "reuters", "路透", "bloomberg", "彭博", "associated press", "ap news", "ap", "美联社",
+    "afp", "agence france presse", "法新", "新华社", "新华网", "xinhua", "央视", "cctv", "cgtn",
+    "financial times", "ft", "金融时报", "wall street journal", "wsj", "华尔街日报",
+    "new york times", "nyt", "纽约时报", "bbc", "british broadcasting corporation", "英国广播公司",
+    "the economist", "economist", "经济学人", "财联社", "华尔街见闻", "wallstreetcn", "wallstreet cn", "wscn",
+)
+_TIER1_ALIASES = (
+    "cnbc", "cnn", "guardian", "the guardian", "卫报", "nikkei", "日经", "澎湃新闻", "澎湃", "the paper",
+    "第一财经", "cbn", "yicai", "人民日报", "people's daily", "al jazeera", "半岛电视台",
+    "dw", "deutsche welle", "德国之声", "cna", "channel news asia", "straits times", "海峡时报",
+    "scmp", "south china morning post", "南华早报", "联合早报", "france 24", "npr", "pbs",
+    "japan times", "yonhap", "rthk", "abc australia", "axios", "politico", "中国新闻网", "中新网",
+)
+_OFFICIAL_DOMAINS = ("imf.org", "un.org", "who.int", "worldbank.org", "oecd.org", "europa.eu")
+
+
+def _media_text(name: str) -> str:
+    return re.sub(r"\s+", " ", str(name or "").lower()).strip()
+
+
+def _has_alias(text: str, alias: str) -> bool:
+    if CJK.search(alias):
+        return alias in text
+    parts = [re.escape(part) for part in alias.split()]
+    pattern = r"(?<![a-z0-9])" + r"[\s._\-]+".join(parts) + r"(?![a-z0-9])"
+    return re.search(pattern, text, re.I) is not None
+
+
+def _url_host(url: str) -> str:
+    text = str(url or "").strip().lower()
+    if not text:
+        return ""
+    host = urlparse(text if "://" in text else "//" + text).netloc.split("@")[-1].split(":")[0].strip(".")
+    return host[4:] if host.startswith("www.") else host
+
+
+def _is_official_host(host: str) -> bool:
+    if not host:
+        return False
+    if host.endswith(".gov") or host.endswith(".int") or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})+$", host):
+        return True
+    return any(host == domain or host.endswith("." + domain) for domain in _OFFICIAL_DOMAINS)
+
+
+def source_authority_tier(name: str, url: str = "") -> int:
+    """来源权威等级（纯函数）：数字越小越接近一手权威来源。"""
+    if _is_official_host(_url_host(url)):
+        return 0
+    text = _media_text(name)
+    if any(_has_alias(text, alias) for alias in _TIER0_ALIASES):
+        return 0
+    if any(_has_alias(text, alias) for alias in _TIER1_ALIASES):
+        return 1
+    return 2
+
+
+def source_sort_key(source: dict) -> tuple[bool, int]:
+    """契约排序键：中文源排前；中文/英文各自内部按权威等级升序。"""
+    return (not bool(source.get("zh")), source_authority_tier(source.get("name", ""), source.get("url", "")))
+
+
+def source_pick_key(source: dict) -> tuple[bool, int, bool]:
+    """同媒体代表稿选择键：先避开评论分析稿，再看权威等级与中文偏好。"""
+    zh_key, tier = source_sort_key(source)
+    return (is_opinion_title(source.get("title")), tier, zh_key)
 
 
 def _log(msg: str) -> None:

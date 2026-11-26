@@ -10,6 +10,8 @@ site/data/
   editions/2026-11-24-09.json
   editions/2026-11-24-21.json
   index.json               # 版次列表，新的在前：[{"id":"2026-11-24-21","generated":"…","headline":"…","stories":28}]
+  feed.xml                 # 本期要闻 RSS 2.0（top 优先 + 其余 deep，最多 15 条）
+  llms.txt                 # 面向 Agent 的 Markdown 站点清单（数据入口 + 本期摘要）
   countries.json           # 国家边界（静态，web 自带一份，pipeline 不生成）
 ```
 
@@ -25,7 +27,8 @@ site/data/
   "generated": "2026-11-24T09:50:05Z",            // UTC ISO
   "stats": {
     "headlines": 780, "feeds": 52, "stories": 28, "links": 24,
-    "clusters": 148, "jev_calls": 162, "deep_stories": 10   // 后三项可选
+    "clusters": 148, "jev_calls": 162, "deep_stories": 10,  // 可选
+    "ok_feeds": ["Reuters", "彭博（中文）"]                  // 可选：本轮成功产出条目的规范化来源名（排序数组）
   },
   "model": "deepseek-v4.1-flash",                 // 实际生成模型：直连 OpenCode Go 为 deepseek-v4.1-flash；回退 Magpie 网关时为 opencode-go/deepseek-v4.1-flash
 
@@ -48,7 +51,9 @@ site/data/
     "scores": {                                   // 可选：慢变量 importance（0-100）+ 快变量 heat（0-100）+ 4 维评分（1-5）
       "importance": 88.4, "heat": 92.1,      // importance 算法：核心影响45%（impact 与 market 取高者，双高略加分）+ durability30% + materiality25%，
                                              // 加权分按 1.2–4.35 映射 0–100；materiality<2.6 打折，涉华实质事件最高 +4，头部再成对校准
-      "impact": 4.4, "materiality": 4.6, "durability": 4.1, "market": 4.8
+      "impact": 4.4, "materiality": 4.6, "durability": 4.1, "market": 4.8,
+      "heat_trend": "up",                          // 可选：new|up|down|flat|unknown；跨版次同事件 heat 可比口径趋势
+      "heat_delta_pct": 23.5                       // 可选：相对上一版 heat 的百分比变化；new/unknown 为 null
     },
     "sources_unique": 7,                          // 可选：归并进来的独立媒体家数
     "pinned": false,                              // 可选：人工置顶（true 时 pick_top 优先）
@@ -279,12 +284,20 @@ site/data/
 }
 ```
 
+## 热度趋势与静态分发
+
+- `stats.ok_feeds` 是可选的排序字符串数组：本轮成功产出新闻条目的规范化来源名。它只用于跨版次热度口径判断，缺失时旧前端与旧校验器必须忽略。
+- `stories[].scores.heat_trend` 是可选的 `new|up|down|flat|unknown`，`heat_delta_pct` 是可选数字或 `null`。同一事件跨版次延续时，只有两版健康信源集合重叠占比 ≥50% 才比较；旧版次还没有 `ok_feeds` 的过渡期，只允许在本版成功信源数相对上一版相差不超过 40% 时比较。`heat` 缺失、为 0 或口径不可比时写 `unknown` 且 `heat_delta_pct=null`，不得把信源抓挂 / 恢复伪造成热度暴涨或暴跌。可比较时 `>15%` 为 `up`、`<-15%` 为 `down`，其余为 `flat`；新事件为 `new`。
+- `data/feed.xml` 是 UTF-8 RSS 2.0：channel 为「今日世界」，`lastBuildDate` 取本版 `generated`；item 以本版 `top` 优先、其余 `tier="deep"` 补足，最多 15 条。每条含标题、`#e=<edition>&s=<story>` 站内链接、`edition:story` guid、`published_at`（缺失回退 `generated`）pubDate、类别与整合 `brief/why/market_reaction/watch_next` 的 description。
+- `data/llms.txt` 是面向 Agent 的 Markdown 清单：站点简介、`latest.json` / `index.json` / `market-live.json` / `calendar-live.json` / `feed.xml` 数据入口表、本期版次 ID 与北京时间更新时间、总述、今日五件大事和核心主线。
+- `feed.xml` 与 `llms.txt` 随每次 `edition.save()` 用同目录临时文件 + `os.replace` 原子重写，并像 JSON 一样同步 `.gz/.zst/.br` 预压缩副本（压缩器存在时）。
+
 ## 规则
 
 - 生成模型默认直连 OpenCode Go：`deepseek-v4.1-flash`（key 取 `OPENCODE_API_KEY`）；key 缺失时回退 Magpie 网关 `opencode-go/deepseek-v4.1-flash`（`MAGPIE_API_KEY`）。`model` 字段如实记录实际所用，`JW_LLM_PROVIDER=magpie|opencode` 可强制指定。
 - 所有给人看的文字都是简体中文。原标题（`sources[].title`、`calendar.*.title_en`）保留原文。
 - 任何字段拿不到就给 `null` 或空数组，不要编。`data` 里某一项抓取失败时，pipeline 可回退使用上一版有效缓存（保留原 `asof` 日期），否则输出 `null`，web 要能隐藏对应图层和面板。
-- 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next` / `scores` / `sources_unique` / `pinned`、顶层 `hot`、`data.markets.world[].extra`、`data.ashare`、`data.calendar`、`data.fed_rates`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
+- 新增字段（`edition_type`、`stories[].tier` / `market_reaction` / `watch_next` / `scores` / `sources_unique` / `pinned`、`stories[].scores.heat_trend` / `heat_delta_pct`、`stats.ok_feeds`、顶层 `hot`、`data.markets.world[].extra`、`data.ashare`、`data.calendar`、`data.fed_rates`、`data_notes.ashare` / `calendar`）全部向后兼容：旧版次缺失时前端优雅降级。
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
