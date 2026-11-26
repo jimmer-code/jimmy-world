@@ -194,6 +194,10 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
     for ref in info["precache"]:
         assert (dist / ref).exists(), f"sw.js 预缓存指向不存在的资产: {ref}"
 
+    # 社交分享与赞赏图片保持固定 img/ 路径，生产发布后可直接被爬虫、浏览器与下载按钮引用
+    for name in ["og-cover.png", "apple-touch-icon.png", "qr-alipay.jpg"]:
+        assert (dist / "img" / name).read_bytes() == (WEB / "img" / name).read_bytes()
+
     if NODE is not None:
         res = subprocess.run([NODE, "--check", str(dist / "sw.js")], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr

@@ -12,6 +12,7 @@ import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
 import { initChangelog } from "./changelog.js";
+import { initSponsor } from "./sponsor.js"; import { initShare } from "./share.js";
 import { createMobileTabs, renderHeadline } from "./mobile-tabs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +24,7 @@ const state = {
   index: [], countries: null, geo: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
   // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
   view: { kind: "tabs" }, stack: [], tab: "news", sel: null, seq: [], marketHtml: "", reader: { open: false, stash: null, trigger: null },
-}; initTheme(document.body); initChangelog({ getEl: $ });
+}; initTheme(document.body); initChangelog({ getEl: $ }); initSponsor({ getEl: $ }); initShare({ getEl: $, state });
 
 const map = createMap({ el: $("map"), on: {
   story: (id) => drawer.openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
@@ -31,7 +32,7 @@ const map = createMap({ el: $("map"), on: {
 } }); const panels = createPanels({ threadsEl: $("threads"), catalogEl: $("catalog"), catalogCountEl: $("catN") });
 const drawer = createDrawer({
   state, map, panels, els: { railEl, sheetEl, sheetBody, scrim, readerEl, readerBody, readerScrim, archiveModal },
-  onThreadClear: (opts) => setThread(null, opts), onModeNews: () => setMode("news"),
+  onThreadClear: (opts) => setThread(null, opts), onModeNews: () => setMode("news"), onStoryStep: (id) => mobileTabs.syncCardToStory(id),
 }); drawer.bindResponsiveHandoff(); const { sortIds, linksOf, threadById, threadIds, threadArcs } = drawer;
 const liveSync = createLiveSync({
   state, getEl: $,
@@ -40,10 +41,7 @@ const liveSync = createLiveSync({
 });
 const mobileTabs = createMobileTabs({
   state, getEl: $, map, drawer,
-  onResetGlobal: () => resetGlobal(),
-  onSyncPulse: () => syncPulse(),
-  onFitStage: () => fitStage(),
-  onPillCheck: () => pillCheck(),
+  onResetGlobal: resetGlobal, onSyncPulse: syncPulse, onFitStage: fitStage, onPillCheck: pillCheck,
 });
 const archive = createArchive({
   state, getEl: $, onFail: fail,
@@ -73,7 +71,7 @@ function setThread(tid, { keepView = false, scroll = false } = {}) {
     map.setThread(null, state.sel != null ? linksOf(state.sel) : []); if (!keepView && state.sel == null) map.home();
     if (!keepView && state.view.kind === "list" && state.view.thread) { state.view = state.stack.pop() || { kind: "tabs" }; drawer.renderRail(); }
   }
-  renderCap(); mobileTabs.renderPeek();
+  renderCap(); mobileTabs.renderCards();
 }
 
 /* ---------- 专题 / 视角 / 地区 / 图例 ---------- */
@@ -87,7 +85,7 @@ function renderModes() {
 function setMode(m) {
   state.mode = m; map.setMode(m); const el = $("modes"); const btns = [...el.querySelectorAll("[data-mode]")];
   btns.forEach((b, i) => { const on = b.dataset.mode === m; b.setAttribute("aria-selected", String(on)); if (on) el.style.setProperty("--i", i); });
-  renderCap(); renderLegend(); map.refresh();
+  renderCap(); renderLegend(); mobileTabs.renderCards(); map.refresh();
 }
 function renderView() {
   const v = map.view(); const el = $("viewSeg"); el.style.setProperty("--i", v === "flat" ? 1 : 0);
@@ -132,7 +130,7 @@ function setRegion(id, { fly = true, source = "button" } = {}) {
   // fly:false 也同步地图的地区状态，避免主线等处改了 main 而地图没跟上
   if (!REGION_ZH[id]) id = "global"; const changed = id !== state.region; state.region = id; map.setRegion(id, { fly });
   // 右栏榜单只列本地区（tabs 视图出现筛选条）
-  panels.setRegion(id); renderRegions(); drawer.renderRail(); mobileTabs.renderPeek();
+  panels.setRegion(id); renderRegions(); drawer.renderRail(); mobileTabs.renderCards();
   if (changed) document.dispatchEvent(new CustomEvent("jw:regionchange", { bubbles: true, detail: { region: id, source } }));
 }
 // 「全球」按钮、右栏「回到全球」、右下角靶心统一走这里：清选中 / 国家 / 主线，右栏退回全球榜单，地图强制飞回全球默认视角
@@ -159,6 +157,7 @@ const ACTIONS = {
   "thread-off": () => setThread(null),
   expand: (el) => { if (state.view.kind === "detail") drawer.openReader(state.view.id, el); },
   "reader-close": () => drawer.closeReader(),
+  "locate-story": (el) => mobileTabs.locateStory(Number(el.dataset.id), () => setMode("news")),
   "to-top": () => window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" }),
 };
 const RULES = [
@@ -168,7 +167,8 @@ const RULES = [
     // 首屏以下点开（判定：触发元素不在 #stage 内）→ 宽抽屉 / 手机抽屉，页面不滚动
     const id = Number(el.dataset.story); const via = el.closest("#stage") ? "stage" : "page"; let seq = null;
     const tc = el.closest(".tcards");
-    if (tc) seq = [...new Set([...tc.querySelectorAll("[data-story]")].map((b) => Number(b.dataset.story)))];  // 跟随当前显示的榜单（含地区筛选）
+    if (el.closest("#globeCards")) seq = mobileTabs.getCardIds();
+    else if (tc) seq = [...new Set([...tc.querySelectorAll("[data-story]")].map((b) => Number(b.dataset.story)))];  // 跟随当前显示的榜单（含地区筛选）
     else if (el.closest("#catalog")) seq = panels.catalogIds();
     else if (el.closest(".th-chips")) seq = sortIds(threadIds(threadById(el.closest(".thread")?.querySelector("[data-thread]")?.dataset.thread)));
     else if (state.view.kind === "list" && el.closest(".rows")) seq = state.view.ids; drawer.openStory(id, { seq, via, trigger: el });

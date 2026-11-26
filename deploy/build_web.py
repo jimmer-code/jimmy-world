@@ -141,7 +141,12 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     (assets / countries_hashed).write_bytes(countries_raw)
     manifest["data/countries.json"] = f"assets/{countries_hashed}"
 
-    # 4. CSS 字体路径重写 + 压缩 + 指纹化
+    # 4. 静态图片素材原样复制（OG 封面、应用图标、赞赏收款码）；路径保持 img/ 便于社交爬虫与长按保存
+    img_src = src / "img"
+    if img_src.exists():
+        shutil.copytree(img_src, out / "img")
+
+    # 5. CSS 字体路径重写 + 压缩 + 指纹化
     css_text = (src / "css" / "app.css").read_text(encoding="utf-8")
     for orig_name, hashed_name in font_map.items():
         css_text = css_text.replace(f"../fonts/{orig_name}", hashed_name)
@@ -150,7 +155,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     (assets / css_hashed).write_bytes(css_min)
     manifest["css/app.css"] = f"assets/{css_hashed}"
 
-    # 5. JS 打包压缩 + 指纹化（不可用时退回原样复制 web/js/）
+    # 6. JS 打包压缩 + 指纹化（不可用时退回原样复制 web/js/）
     js_bundled = _bundle_js(src / "js" / "main.js", esbuild_cmd, bundle)
     bundled_mode = js_bundled is not None
     js_hashed = None
@@ -161,7 +166,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     else:
         shutil.copytree(src / "js", out / "js")
 
-    # 6. 重写 index.html
+    # 7. 重写 index.html
     html = (src / "index.html").read_text(encoding="utf-8")
     html = html.replace(
         '<html lang="zh-CN" data-theme="light">',
@@ -182,7 +187,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
         html = html.replace('src="js/main.js"', f'src="assets/{js_hashed}"')
     (out / "index.html").write_text(html, encoding="utf-8")
 
-    # 7. 生成带构建版本与精确预缓存清单的 sw.js
+    # 8. 生成带构建版本与精确预缓存清单的 sw.js
     build_ver = short_hash(json.dumps(manifest, sort_keys=True).encode("utf-8"))
     precache = [
         f"assets/{css_hashed}",
@@ -199,7 +204,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     )
     (out / "sw.js").write_text(sw_out, encoding="utf-8")
 
-    # 8. 预压缩（.br / .zst / .gz）
+    # 9. 预压缩（.br / .zst / .gz）
     has_br = shutil.which("brotli") is not None
     has_zst = shutil.which("zstd") is not None
     sizes: dict[str, dict[str, int]] = {}

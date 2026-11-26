@@ -1,28 +1,26 @@
-// 手机端底部 Tab Bar 分页控制器（仅 <960px 生效；≥960px 桌面长页完全不变）。
-// 五格分页：地球（默认首屏，满屏 100dvh 不滚动）/ 要闻 / 市场 / 主线 / 数据。
-import { isDesktop, reducedMotion, esc, icon, REGION_ZH } from "./util.js";
+// 手机端底部 4 格 Tab Bar 分页控制器（仅 <960px 生效；≥960px 桌面长页完全不变）。
+// 四格分页：地球（满屏 100dvh + 底部横向五件大事联动卡）/ 要闻（顶部分段：要闻 / 主线）/ 市场 / 数据。
+import { isDesktop, reducedMotion, esc, icon } from "./util.js";
+import { createMobileCards } from "./mobile-cards.js";
 
 export const MOBILE_TABS = [
   { id: "globe", zh: "地球", ic: "globe" },
   { id: "news", zh: "要闻", ic: "news" },
   { id: "market", zh: "市场", ic: "trend" },
-  { id: "threads", zh: "主线", ic: "branch" },
   { id: "data", zh: "数据", ic: "layers" },
 ];
 
-// 站内跳转目标 ID → 归属手机 Tab；供脉搏条、右栏跳转按钮统一复用
+// 站内跳转目标 ID → 归属手机 Tab；主线并入「要闻」顶部分段
 export function tabForTarget(id) {
   if (!id) return "globe";
   if (id === "stage" || id === "map") return "globe";
-  if (id === "rail" || id === "sec-all") return "news";
+  if (id === "rail" || id === "sec-all" || id === "sec-threads") return "news";
   if (id === "sec-briefing" || id === "mkt-live" || id === "baro-ashare" || id === "baro-calendar" || id === "baro-fed") return "market";
-  if (id === "sec-threads") return "threads";
   if (id === "sec-baro" || id.startsWith("baro-")) return "data";
   return "globe";
 }
 
-// 总述切成「首句 + 其余」：手机地球页只露完整首句 + 「全文」按钮，避免两行截断出半截省略号。
-// 桌面（≥960px）仍写纯文本（span 边界会改变中文标点挤压，差 1px 也不要），跨断点时重渲染。返回 [首句, 分隔标点, 其余]。
+// 总述切成「首句 + 其余」：手机地球页点击总述本身展开/收起全文，桌面保持纯文本。
 export function splitHeadline(text) {
   const t = String(text || "").trim();
   const i = t.search(/[；;。]/);
@@ -34,30 +32,62 @@ export function renderHeadline(el, text) {
   if (!el) return;
   el.dataset.text = text || "";
   const [a, p, b] = splitHeadline(text);
-  el.closest(".lead")?.classList.remove("is-open");
-  if (isDesktop()) { el.textContent = text || ""; return; }
-  el.innerHTML = b
-    ? `<span class="hl-a">${esc(a)}</span><span class="hl-p">${esc(p)}</span><span class="hl-b">${esc(b)}</span>`
-      + `<button type="button" class="hl-more" data-act="hl-toggle" aria-expanded="false"><span class="hl-more-l">全文</span>${icon("chevD", 13)}</button>`
-    : esc(a);
+  const lead = el.closest(".lead");
+  lead?.classList.remove("is-open");
+  if (isDesktop() || !b) {
+    el.removeAttribute("data-hl-expand");
+    el.textContent = text || "";
+    return;
+  }
+  el.dataset.hlExpand = "1";
+  el.innerHTML = `<button type="button" class="hl-btn" data-act="hl-toggle" aria-expanded="false">`
+    + `<span class="hl-a">${esc(a)}</span><span class="hl-p">${esc(p)}</span><span class="hl-b">${esc(b)}</span>`
+    + `<span class="hl-cue" aria-hidden="true">${icon("chevD", 14)}</span></button>`;
 }
 
 export function createMobileTabs({
   state, getEl, map, drawer, onResetGlobal, onSyncPulse, onFitStage, onPillCheck,
 }) {
   const barEl = getEl("mtabBar");
-  const peekEl = getEl("globePeek");
+  const newsSegEl = getEl("mNewsSeg");
   const wrapEl = document.querySelector("main.wrap");
   const scrollPos = new Map();
   let active = "globe";
+  let newsSub = "feed"; // 要闻分页二级分段：feed（榜单+全部）| threads（主线进展）
 
+  const cards = createMobileCards({
+    el: getEl("globeCards"),
+    state,
+    map,
+    drawer,
+    onOpenAll: () => setTab("news", { newsSub: "feed", scrollTop: 0 }),
+    onOpenThreads: () => setTab("news", { newsSub: "threads", scrollTop: 0 }),
+  });
+
+  const scrollKey = (tab = active, sub = newsSub) => (tab === "news" ? `news:${sub}` : tab);
+  const hasThreads = () => !getEl("sec-threads")?.hidden && (state.ctx?.threads?.length || 0) > 0;
   const tabVisible = (id) => {
     if (id === "globe" || id === "news") return true;
     if (id === "market") return !getEl("sec-briefing")?.hidden;
-    if (id === "threads") return !getEl("sec-threads")?.hidden;
     if (id === "data") return !getEl("sec-baro")?.hidden;
     return false;
   };
+
+  function syncNewsSeg() {
+    if (!newsSegEl) return;
+    const threadsOk = hasThreads();
+    if (!threadsOk) newsSub = "feed";
+    document.body.dataset.mnews = newsSub;
+    newsSegEl.hidden = !threadsOk;
+    if (!threadsOk) { newsSegEl.innerHTML = ""; return; }
+    const n = state.ctx?.threads?.length || 0;
+    const i = newsSub === "threads" ? 1 : 0;
+    newsSegEl.innerHTML = `<div class="seg seg-fill" role="tablist" aria-label="要闻与主线" style="--n:2;--i:${i}">
+      <i class="seg-thumb" aria-hidden="true"></i>
+      <button type="button" role="tab" data-mnews="feed" aria-selected="${newsSub === "feed"}">要闻</button>
+      <button type="button" role="tab" data-mnews="threads" aria-selected="${newsSub === "threads"}">主线<span class="tab-n num">${n}</span></button>
+    </div>`;
+  }
 
   function syncBar() {
     if (!barEl) return;
@@ -70,84 +100,41 @@ export function createMobileTabs({
         <span class="mtab-ic">${icon(t.ic, 21)}</span><span class="mtab-l">${t.zh}</span>
       </button>`;
     }).join("");
+    syncNewsSeg();
   }
 
-  // 地球首屏底部「今日要闻」把手：显示当前主线 / 地区 / 头条摘要，点按或上拉直接打开底部抽屉
-  function renderPeek() {
-    if (!peekEl || !state.ctx) return;
-    const { byId, top, stories } = state.ctx;
-    let label = "今日五件大事";
-    let title = "";
-    let count = top.length;
-    if (state.thread) {
-      const th = drawer.threadById(state.thread);
-      const ids = th ? drawer.threadIds(th) : [];
-      if (th && ids.length) {
-        label = "当前主线";
-        title = th.name;
-        count = ids.length;
-      }
-    } else if (state.region !== "global") {
-      const rg = REGION_ZH[state.region] || state.region;
-      const inRg = stories.filter((s) => s.region === state.region);
-      label = `${rg}要闻`;
-      title = inRg[0]?.title || "这一地区今天没有大事";
-      count = inRg.length;
-    } else {
-      const lead = byId.get(top[0]) || stories[0];
-      title = lead?.title || "查看今日五件大事";
-      count = top.length || stories.length;
+  function setNewsSub(sub, { scrollTop = null } = {}) {
+    const next = sub === "threads" && hasThreads() ? "threads" : "feed";
+    if (next === newsSub) {
+      if (!isDesktop() && active === "news") wrapEl?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+      return;
     }
-    // 两行：上行「标签 · N 件」小字，下行标题占满整宽，不再被标签和件数挤成半截
-    peekEl.innerHTML = `<span class="gp-grip" aria-hidden="true"></span>
-      <span class="gp-row">
-        <span class="gp-txt">
-          <span class="gp-cap"><span class="gp-tag">${esc(label)}</span><span class="gp-n"><span class="num">${count}</span> 件</span></span>
-          <span class="gp-title">${esc(title)}</span>
-        </span>
-        ${icon("chevR", 16, "gp-ic")}
-      </span>`;
-    peekEl.setAttribute("aria-label", `${label}，${count} 件：${title}。点按或上滑展开`);
-    peekEl.hidden = !stories.length;
+    if (!isDesktop() && wrapEl && active === "news") scrollPos.set(scrollKey("news", newsSub), wrapEl.scrollTop);
+    newsSub = next;
+    syncNewsSeg();
+    if (!isDesktop() && wrapEl && active === "news") {
+      wrapEl.scrollTop = scrollTop != null ? scrollTop : (scrollPos.get(scrollKey("news", newsSub)) || 0);
+    }
   }
 
-  function openPeekSheet() {
-    if (!state.ctx || isDesktop()) return;
-    if (state.thread) {
-      const th = drawer.threadById(state.thread);
-      const ids = th ? drawer.threadIds(th) : [];
-      if (th && ids.length) {
-        drawer.openList({ title: th.name, note: th.note, ids: drawer.sortIds(ids), thread: th.id });
-        return;
-      }
-    }
-    if (state.region !== "global") {
-      const rg = REGION_ZH[state.region] || state.region;
-      const ids = drawer.sortIds(state.ctx.stories.filter((s) => s.region === state.region).map((s) => s.id));
-      if (ids.length) { drawer.openList({ title: `${rg}要闻`, ids }); return; }
-    }
-    const ids = state.ctx.top.length ? state.ctx.top : state.ctx.stories.slice(0, 5).map((s) => s.id);
-    if (ids.length) drawer.openList({ title: "今日五件大事", ids });
-  }
-
-  function setTab(id, { scrollTop = null } = {}) {
+  function setTab(id, { scrollTop = null, newsSub: nextSub = null } = {}) {
     if (!tabVisible(id)) id = "globe";
+    const subChange = id === "news" && nextSub && nextSub !== newsSub;
     const same = id === active;
-    if (same) {
+    if (same && !subChange) {
       if (!isDesktop()) {
         if (id === "globe") onResetGlobal?.();
         else wrapEl?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
       }
       return;
     }
-    if (!isDesktop() && wrapEl && active !== "globe") scrollPos.set(active, wrapEl.scrollTop);
-    // 切换 Tab 时顺手收起手机抽屉，避免详情压在新分页上
+    if (!isDesktop() && wrapEl && active !== "globe") scrollPos.set(scrollKey(), wrapEl.scrollTop);
     if (!isDesktop()) drawer.sheetClose({ silent: true });
-    // 手机「要闻」页签固定展示「要闻」榜单（市场/主线已有独立 Tab）
     if (!isDesktop() && id === "news" && state.tab !== "news") {
       state.tab = "news";
       drawer.renderRail();
     }
+    if (id === "news" && nextSub) newsSub = nextSub === "threads" && hasThreads() ? "threads" : "feed";
     active = id;
     syncBar();
     if (!isDesktop()) {
@@ -156,17 +143,14 @@ export function createMobileTabs({
         map.resize();
         requestAnimationFrame(() => { map.resize(); onSyncPulse?.(); });
       } else if (wrapEl) {
-        wrapEl.scrollTop = scrollTop != null ? scrollTop : (scrollPos.get(id) || 0);
+        wrapEl.scrollTop = scrollTop != null ? scrollTop : (scrollPos.get(scrollKey()) || 0);
       }
     }
   }
 
   function ensureGlobe() {
     if (isDesktop()) return false;
-    if (active !== "globe") {
-      setTab("globe");
-      return true;
-    }
+    if (active !== "globe") { setTab("globe"); return true; }
     return false;
   }
 
@@ -179,7 +163,8 @@ export function createMobileTabs({
       return;
     }
     const dest = tabForTarget(targetId);
-    if (dest !== active) setTab(dest, { scrollTop: 0 });
+    const sub = targetId === "sec-threads" ? "threads" : dest === "news" ? "feed" : null;
+    if (dest !== active || (sub && sub !== newsSub)) setTab(dest, { scrollTop: 0, newsSub: sub });
     if (dest !== "globe") {
       requestAnimationFrame(() => {
         if (targetId === "rail" || targetId === "sec-briefing" || targetId === "sec-threads" || targetId === "sec-baro") {
@@ -193,36 +178,12 @@ export function createMobileTabs({
 
   function resetForEdition() {
     scrollPos.clear();
+    newsSub = "feed";
     if (!isDesktop() && state.tab !== "news") state.tab = "news";
     syncBar();
-    renderPeek();
+    cards.render();
   }
 
-  // 把手交互：点击或向上轻滑 22px 以上即可拉起「今日五件大事」底部抽屉
-  if (peekEl) {
-    let drag = null;
-    let skipClick = false;
-    peekEl.addEventListener("pointerdown", (e) => {
-      if (e.button > 0) return;
-      drag = { y0: e.clientY, fired: false };
-    });
-    peekEl.addEventListener("pointermove", (e) => {
-      if (!drag || drag.fired) return;
-      if (drag.y0 - e.clientY > 22) {
-        drag.fired = true;
-        skipClick = true;
-        openPeekSheet();
-      }
-    });
-    peekEl.addEventListener("pointerup", () => { drag = null; });
-    peekEl.addEventListener("pointercancel", () => { drag = null; });
-    peekEl.addEventListener("click", () => {
-      if (skipClick) { skipClick = false; return; }
-      openPeekSheet();
-    });
-  }
-
-  // 地区栏放不下时加 is-overflow（右缘渐隐提示可横滑），滑到底去掉
   const regionsEl = getEl("regions");
   const syncRegionFade = () => {
     if (!regionsEl) return;
@@ -234,23 +195,23 @@ export function createMobileTabs({
     regionsEl.addEventListener("scroll", syncRegionFade, { passive: true });
   }
 
-  // 总述「全文 / 收起」：只在手机地球页可见，展开后地球按剩余高度自动缩放
   document.querySelector(".lead")?.addEventListener("click", (e) => {
     const btn = e.target.closest('[data-act="hl-toggle"]');
     if (!btn) return;
     const open = btn.closest(".lead").classList.toggle("is-open");
     btn.setAttribute("aria-expanded", String(open));
-    btn.querySelector(".hl-more-l").textContent = open ? "收起" : "全文";
+    requestAnimationFrame(() => map.resize());
   });
 
-  if (barEl) {
-    barEl.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-mtab]");
-      if (btn) setTab(btn.dataset.mtab);
-    });
-  }
+  barEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mtab]");
+    if (btn) setTab(btn.dataset.mtab);
+  });
+  newsSegEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mnews]");
+    if (btn) setNewsSub(btn.dataset.mnews);
+  });
 
-  // 跨 960px 断点切换时恢复布局与地球尺寸
   matchMedia("(min-width: 960px)").addEventListener("change", () => {
     const hl = getEl("headline");
     if (hl?.dataset.text != null) renderHeadline(hl, hl.dataset.text);
@@ -260,18 +221,32 @@ export function createMobileTabs({
     } else {
       if (state.tab !== "news") { state.tab = "news"; drawer.renderRail(); }
       syncBar();
-      renderPeek();
+      cards.render();
       if (active === "globe") requestAnimationFrame(() => { map.resize(); onSyncPulse?.(); });
       onPillCheck?.();
     }
   });
 
+  function locateStory(id, onModeNews) {
+    if (!state.ctx?.byId.has(id)) return;
+    drawer.sheetClose({ silent: true });
+    ensureGlobe();
+    if (state.mode !== "news") onModeNews?.();
+    state.sel = id;
+    map.select(id, drawer.linksOf(id), { fly: true });
+    cards.syncToStory(id);
+  }
+
   document.body.dataset.mtab = active;
+  document.body.dataset.mnews = newsSub;
   return {
     getTab: () => active,
     setTab,
     syncBar,
-    renderPeek,
+    renderCards: () => { cards.render(); if (!isDesktop() && active === "globe") requestAnimationFrame(() => map.resize()); },
+    syncCardToStory: (id) => cards.syncToStory(id),
+    getCardIds: () => cards.getIds(),
+    locateStory,
     ensureGlobe,
     jumpTo,
     resetForEdition,

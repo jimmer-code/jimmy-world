@@ -6,6 +6,20 @@
 <meta name="theme-color" content="#f5f5f7">
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="今日世界要闻：可拖动旋转的交互式地球、五件大事、A 股复盘、今晚美股日程与全球数据。">
+<link rel="canonical" href="https://world.acity.me/">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="今日世界">
+<meta property="og:title" content="今日世界 — 10 秒看懂今日世界与市场">
+<meta property="og:description" content="可拖动旋转的 3D 交互地球，每日要闻与主线进展，配套 A 股复盘、美股日程与全球数据。">
+<meta property="og:url" content="https://world.acity.me/">
+<meta property="og:image" content="https://world.acity.me/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="今日世界 — 10 秒看懂今日世界与市场">
+<meta name="twitter:description" content="可拖动旋转的 3D 交互地球，每日要闻与主线进展，配套 A 股复盘、美股日程与全球数据。">
+<meta name="twitter:image" content="https://world.acity.me/img/og-cover.png">
 <title>今日世界</title>
 <script>try{if(localStorage.getItem("jworld.theme")==="dark"){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#07090e"}}catch(e){}</script>
 <link rel="preload" href="fonts/jetbrains-mono-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -35,6 +49,9 @@
 <link rel="modulepreload" href="js/livecal.js">
 <link rel="modulepreload" href="js/marketlive.js">
 <link rel="modulepreload" href="js/archive.js">
+<link rel="modulepreload" href="js/sponsor.js">
+<link rel="modulepreload" href="js/share.js">
+<link rel="modulepreload" href="js/mobile-cards.js">
 <link rel="modulepreload" href="js/mobile-tabs.js">
 <!-- dev-modulepreload:end -->
 <script defer src="vendor/d3-geo.min.js" fetchpriority="high"></script>
@@ -55,6 +72,7 @@
         <button type="button" class="ib" id="edNext" data-ed-nav="next" aria-label="下一版" disabled><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg></button>
       </div>
       <span class="ed-time" id="edTime"></span>
+      <button type="button" class="sp-btn" id="sponsorBtn" aria-haspopup="dialog" aria-label="请作者喝杯咖啡" title="请作者喝杯咖啡"><svg class="ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9h11v5.5a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4z"/><path d="M15.5 10.5h1a2.5 2.5 0 0 1 0 5h-1"/><path d="M7.5 4.5c0 1 1 1 1 2M11.5 4.5c0 1 1 1 1 2"/></svg><span class="sp-lbl">请喝咖啡</span></button>
       <button type="button" class="cl-btn" id="changelogBtn" aria-haspopup="dialog" aria-label="更新日志" title="更新日志"><svg class="ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6.5h9M8 12h9M8 17.5h6"/><circle cx="4.8" cy="6.5" r=".9" fill="currentColor" stroke="none"/><circle cx="4.8" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="4.8" cy="17.5" r=".9" fill="currentColor" stroke="none"/></svg><span class="cl-lbl">更新日志</span></button>
       <div class="theme-sw" role="group" aria-label="主题">
         <button type="button" data-theme-set="light" aria-pressed="true" aria-label="浅色"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/></svg></button>
@@ -77,6 +95,9 @@
     <p>数据加载失败，请检查网络后重试。</p>
     <button class="btn-tint" type="button" id="retryBtn">重试</button>
   </div>
+
+  <!-- 手机「要闻」分页顶部二级分段（要闻 / 主线），桌面端隐藏 -->
+  <div class="mnews-seg" id="mNewsSeg" hidden></div>
 
   <section class="stage" id="stage" aria-label="交互式地球">
     <div class="globe" id="map" data-inset="#rail">
@@ -106,7 +127,7 @@
       <div class="gtip" id="maptip" role="status" hidden></div>
       <div class="map-skeleton" id="mapSkeleton"><i></i></div>
     </div>
-    <button type="button" class="globe-peek" id="globePeek" aria-label="拉起今日要闻" hidden></button>
+    <section class="globe-cards" id="globeCards" role="region" aria-roledescription="carousel" aria-label="今日五件大事" hidden></section>
     <aside class="rail" id="rail" aria-label="今日要闻与市场"></aside>
   </section>
 
@@ -175,6 +196,48 @@
       </form>
     </header>
     <div class="cl-list" id="changelogList"></div>
+  </div>
+</dialog>
+
+<dialog class="sponsor" id="sponsorModal" closedby="any" aria-labelledby="sponsorTitle">
+  <div class="sp-in">
+    <header class="ar-h">
+      <div><h2 id="sponsorTitle">请作者喝杯咖啡</h2><p class="ar-note">背后是一条每天自动开工的新闻与数据流水线，不接广告也不卖课，全靠热情和 Token 续命。</p></div>
+      <form method="dialog">
+        <button type="submit" class="ib ar-x" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+      </form>
+    </header>
+    <div class="sp-body">
+      <img class="sp-qr" id="sponsorQr" alt="支付宝收款码" loading="lazy" decoding="async">
+      <p class="sp-hint">电脑可直接扫码；手机可长按保存图片，再用支付宝扫一扫</p>
+      <a class="btn-tint sp-download" id="sponsorDownload" download="今日世界-支付宝收款码.jpg" href="img/qr-alipay.jpg">保存收款码</a>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="share" id="shareModal" closedby="any" aria-labelledby="shareTitle">
+  <div class="sh-in">
+    <header class="ar-h sh-h">
+      <h2 id="shareTitle">分享卡片</h2>
+      <form method="dialog">
+        <button type="submit" class="ib ar-x" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+      </form>
+    </header>
+    <div class="sh-body">
+      <div class="seg seg-fill sh-seg" id="shareSeg" role="group" aria-label="分享内容" style="--n:2;--i:0">
+        <i class="seg-thumb" aria-hidden="true"></i>
+        <button type="button" data-share-mode="story" aria-pressed="true">本条要闻</button>
+        <button type="button" data-share-mode="edition" aria-pressed="false">今日整期</button>
+      </div>
+      <div class="sh-stage">
+        <img class="share-preview" id="sharePreview" alt="今日世界分享卡片预览" decoding="async">
+      </div>
+      <p class="sp-hint">手机可长按图片直接保存或转发，扫码直达今日世界</p>
+      <div class="sh-actions">
+        <button type="button" class="btn-solid" id="shareDownload">保存分享图</button>
+        <button type="button" class="btn-sub" id="shareLink">分享链接</button>
+      </div>
+    </div>
   </div>
 </dialog>
 

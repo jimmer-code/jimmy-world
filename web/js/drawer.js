@@ -2,7 +2,7 @@
 import { isDesktop, reducedMotion, writeHash } from "./util.js";
 import { renderDetail, renderList } from "./detail.js";
 
-export function createDrawer({ state, map, panels, els, onThreadClear, onModeNews }) {
+export function createDrawer({ state, map, panels, els, onThreadClear, onModeNews, onStoryStep }) {
   const { railEl, sheetEl, sheetBody, scrim, readerEl, readerBody, readerScrim, archiveModal } = els;
   const ctxFor = (host) => ({ ...state.ctx, host });
   const linksOf = (id) => (state.ed.links || []).filter((l) => l.a === id || l.b === id).map((l) => [id, l.a === id ? l.b : l.a]);
@@ -53,12 +53,13 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
     scrim.hidden = false;
     sheetEl.style.transform = "";
     sheetBody.scrollTop = 0;
-    if (!was) { sheetEl.classList.remove("full", "open"); requestAnimationFrame(() => requestAnimationFrame(() => sheetEl.classList.add("open"))); }
+    sheetBody.querySelector(".v-body")?.scrollTo?.(0, 0);
+    if (!was) { sheetEl.classList.remove("open"); requestAnimationFrame(() => requestAnimationFrame(() => sheetEl.classList.add("open"))); }
     document.body.classList.add("sheet-on");
   }
   function sheetClose({ silent = false } = {}) {
     if (sheetEl.hidden) return;
-    sheetEl.classList.remove("open", "full");
+    sheetEl.classList.remove("open");
     sheetEl.hidden = true;
     scrim.hidden = true;
     document.body.classList.remove("sheet-on");
@@ -73,31 +74,41 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
   }
   sheetEl.querySelector(".sheet-x").addEventListener("click", () => sheetClose());
   scrim.addEventListener("click", () => sheetClose());
+  // 全屏阅读页顶部下拉关闭：在顶栏空白处或正文滚动到顶部时向下拖出阈值即可平滑收起
   (function bindSheetDrag() {
-    const handle = sheetEl.querySelector(".sheet-handle");
     let drag = null;
-    handle.addEventListener("pointerdown", (e) => {
-      drag = { y0: e.clientY, dy: 0, t: e.timeStamp };
-      handle.setPointerCapture?.(e.pointerId);
-      sheetEl.classList.add("dragging");
+    sheetEl.addEventListener("pointerdown", (e) => {
+      if (e.button > 0 || e.target.closest("button, a, input, summary, details")) return;
+      const inBar = !!e.target.closest(".v-bar");
+      const vBody = sheetBody.querySelector(".v-body");
+      if (!inBar && (!vBody || vBody.scrollTop > 2)) return;
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dy: 0, t: e.timeStamp, active: false, inBar };
     });
-    handle.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      drag.dy = e.clientY - drag.y0;
-      sheetEl.style.transform = `translateY(${Math.max(drag.dy, -60)}px)`;
+    sheetEl.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dy = e.clientY - drag.y0;
+      const dx = Math.abs(e.clientX - drag.x0);
+      if (!drag.active) {
+        if (dy < 10) return;
+        if (!drag.inBar && dy < dx * 1.4) { drag = null; return; }
+        drag.active = true;
+        sheetEl.classList.add("dragging");
+      }
+      drag.dy = Math.max(0, dy);
+      sheetEl.style.transform = `translateY(${drag.dy}px)`;
     });
     const end = (e) => {
-      if (!drag) return;
-      const fast = drag.dy / Math.max(1, e.timeStamp - drag.t) > 0.6;
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      drag = null;
+      if (!d.active) return;
+      const fast = d.dy / Math.max(1, e.timeStamp - d.t) > 0.55;
       sheetEl.classList.remove("dragging");
       sheetEl.style.transform = "";
-      if (drag.dy > 110 || (fast && drag.dy > 30)) sheetClose();
-      else if (drag.dy < -36) sheetEl.classList.add("full");
-      else if (Math.abs(drag.dy) < 4) sheetEl.classList.toggle("full");
-      drag = null;
+      if (d.dy > 105 || (fast && d.dy > 32)) sheetClose();
     };
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
+    sheetEl.addEventListener("pointerup", end);
+    sheetEl.addEventListener("pointercancel", end);
   })();
 
   /* ---------- 宽阅读抽屉（桌面，首屏以下点开详情） ----------
@@ -206,6 +217,7 @@ export function createDrawer({ state, map, panels, els, onThreadClear, onModeNew
       map.select(id, linksOf(id), { fly: document.body.dataset.mtab === "globe" });
       state.view = { kind: "detail", id, container: "sheet" };
       sheetOpen(renderDetail(s, { ...ctxFor("sheet"), pos: seqPos(id), hasBack: state.stack.length > 0 }));
+      onStoryStep?.(id);
     }
     writeHash({ e: state.keepE ? state.ed.id : null, s: id });
   }
