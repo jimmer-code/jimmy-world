@@ -10,8 +10,8 @@
 [上游] panel.kangupiao.cn (live/panel) + news.acity.me/world-feed.json + 免费公开源
    ├── 慢轨（InstaBox cron，每天 7 档）
    │     news.py + layers/ (→ basis.py / facts.py) → stories/ (rank→write→dedupe→synthesize)
-   │     → data_notes.py → edition.py → validation/ (schema + normalizers + 11条规则闸门)
-   │     → 同步 editions/ + latest.json + index.json → tencent /var/www/world/data/
+   │     → data_notes.py → edition.py (+ syndication.py) → validation/ (schema + normalizers + 13条规则闸门)
+   │     → 同步 editions/ + latest.json + index.json + feed.xml + llms.txt → tencent /var/www/world/data/
    ├── 快轨（tencent 常驻 systemd，纯标准库单文件，零 LLM）
    │     calendar_live.py → /var/www/world/data/calendar-live.json（慢轨 layers/calendar.py 单向复用）
    │     market_live.py   → /var/www/world/data/market-live.json（直读本机 /var/www/panel/nt/live.json）
@@ -25,12 +25,13 @@
 |---|---|
 | `pipeline/jworld/layers/` | 插件化数据层：`base`/`cache`/`runner`（`LAYERS` + `POST_FETCH_HOOKS`）+ 7 个独立源模块 + 纯确定性内核 `basis.py`/`facts.py` |
 | `pipeline/jworld/stories/` | 显式阶段新闻流水线：`prompts` / `context`（`StageMeta`）/ `rank` / `write` / `dedupe` / `synthesize` / `translate` |
-| `pipeline/jworld/validation/` | 契约校验与三段式语义事实闸门：`schema` / `normalizers` / `rules`（11 条 `Rule` 注册表）/ `gate`；`validate.py` 为兼容门面 |
+| `pipeline/jworld/validation/` | 契约校验与三段式语义事实闸门：`schema` / `normalizers` / `rules`（13 条 `Rule` 注册表，含 `wording`/`grounding`）/ `gate`；`validate.py` 为兼容门面 |
+| `pipeline/jworld/syndication.py` | 纯标准库静态分发产物生成：RSS 2.0（`feed.xml`）与 Agent 清单（`llms.txt`），随 `edition.save()` 原子写出 |
 | `pipeline/jworld/{calendar,market}_live.py` | tencent 常驻双快轨采集器（**纯标准库单文件**，独立部署） |
 | `web/` | 纯静态网站（零构建）：`index.html` + `web/js/map/`（投影/相机/纯几何布局/浮卡/三专题策略）+ `drawer`/`live-sync`/`archive` 等模块 |
 | `docs/data-contract.md` | pipeline → web 数据契约，两边均以它为准，改格式先改这里 |
 | `docs/ux.md` | 界面规范、跨模块契约与前端模块表 |
-| `deploy/` | 部署脚本（`publish.sh`、`run-remote.sh`、`calendar-live/`、`market-live/`）与 Caddy 片段 |
+| `deploy/` | 部署脚本（`publish.sh`、`run-remote.sh`、`run-beta.sh`、`calendar-live/`、`market-live/`）与 Caddy 片段（含 `world-beta.acity.me` 灰度站） |
 
 ## 架构红线（由 `pipeline/tests/test_architecture.py` + `test_map_layout_js.py` 自动守门）
 
@@ -53,10 +54,13 @@
 cd pipeline && .venv/bin/pytest                                      # 跑全部流水线、架构守卫与前端纯函数测试
 cd pipeline && .venv/bin/python -m jworld run --out ../web/data      # 跑一轮，写 web/data/latest.json 等
 cd web && python3 -m http.server 8080                                # 本地看
-bash deploy/publish.sh [all|web|pipeline]                            # 发布网页到 tencent / 流水线到 InstaBox
+bash deploy/publish.sh [all|web|pipeline|caddy|beta]                 # 发布正式站 / Caddy / 隔离灰度站 world-beta.acity.me
+ssh instabox-agent-browser-x1dg 'bash /data/home/world-beta/run-beta.sh'  # 手动触发一轮灰度流水线（不挂 cron，零污染正式数据与缓存）
 ```
 
 ## 运维登记
+
+- 灰度环境：`https://world-beta.acity.me`（首尔 `/var/www/world-beta` + InstaBox `/data/home/world-beta`，软链共用正式站双快轨，大版本上线前先用 `bash deploy/publish.sh beta` 与手动跑 `run-beta.sh` 做同源 A/B 验收，确认正向优化后再推正式站）。
 
 - 日程快轨：tencent systemd `world-calendar-live`（`/opt/world-calendar-live/calendar_live.py`，来源 `pipeline/jworld/calendar_live.py`）写 `/var/www/world/data/calendar-live.json`；发布 `bash deploy/calendar-live/deploy.sh`。
 - 实时大盘：tencent systemd `world-market-live`（`/opt/world-market-live/market_live.py`，来源 `pipeline/jworld/market_live.py`）写 `/var/www/world/data/market-live.json`；发布 `bash deploy/market-live/deploy.sh`。
