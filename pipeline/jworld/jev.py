@@ -62,6 +62,11 @@ _DIM_INSTRUCTIONS = {
     ),
 }
 
+_BLIND_INSTRUCTION = (
+    "Publication and outlet names are intentionally omitted. Rate the event itself from the text, "
+    "not the reputation, reach, or authority of any media brand."
+)
+
 # 旧版单维打分标准（兼容旧缓存响应解析）
 _IMPORTANCE_CRITERIA = [
     "low: minor local, routine, sports, entertainment, or fluff item",
@@ -365,7 +370,7 @@ class JevClient:
         for dim in SCORE_DIMS:
             questions[dim] = {
                 "type": "score",
-                "instructions": _DIM_INSTRUCTIONS[dim],
+                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim],
                 "criteria": _DIM_CRITERIA[dim],
             }
 
@@ -374,10 +379,9 @@ class JevClient:
             lines = []
             for i in ids:
                 it = items[i]
-                src = it.get("source", "")
                 title = it.get("title", "")
                 summary = str(it.get("summary") or "")[:120]
-                lines.append(f"[{src}] {title}" + (f" — {summary}" if summary else ""))
+                lines.append(f"{title}" + (f" — {summary}" if summary else ""))
             text = "\n".join(lines)[:1200]
             result = self.decide(text, questions, f"score-{index}") if self.available() else {}
             if not result:
