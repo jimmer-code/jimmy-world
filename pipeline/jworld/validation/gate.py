@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 
 from .normalizers import (
@@ -27,7 +28,7 @@ def _log(msg: str) -> None:
 
 _GATE_SYS = """你是中文事实校对。下面这段给普通读者看的文字里，有被确定性数据证伪或违反写作规范的地方。
 按给出的「已核实事实」改写：只允许与事实一致的表述，删不掉的就整句删除。
-禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；
+禁止出现「材料未提供」「行情快照」「暂无可用」「根据材料」等元语言；严禁标题党与 AI 套话（如「重磅」「炸裂」「史诗级」「引发广泛关注」）；具体数字必须能在当期事件或已核实事实中找到出处；
 除机构名/指数名/币种/通行缩写外不得残留英文单词；不要新增任何事实。
 时间一律以北京时间为准：股指涨跌照抄已核实事实括号里的口径（如「北京时间11月25日01:06盘中」）；不同交易日的涨跌不得写成「同日」「当天」；
 市值增减、连跌连涨、入熊这类说法分不清盘中还是收盘时，宁可删掉这一说法，也不要猜。
@@ -136,6 +137,29 @@ def fact_view(data: dict | None) -> dict:
     return view
 
 
+def _build_grounding_corpus(doc: dict) -> str:
+    """拼 headline / threads.note 的溯源语料：当期事件文本 + 确定性事实 + 数据层数值摘要。"""
+    parts: list[str] = []
+    for story in doc.get("stories") or []:
+        if not isinstance(story, dict):
+            continue
+        for field in ("title", "brief", "why", "market_reaction", "watch_next"):
+            value = story.get(field)
+            if isinstance(value, str) and value.strip():
+                parts.append(value)
+    data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
+    parts.extend(line for line in fact_view(data).get("lines") or [] if isinstance(line, str) and line.strip())
+    for key in ("markets", "fx", "ashare", "yields", "fed_rates", "calendar", "derived_facts"):
+        value = data.get(key)
+        if not value:
+            continue
+        try:
+            parts.append(json.dumps(value, ensure_ascii=False, default=str))
+        except (TypeError, ValueError):
+            parts.append(str(value))
+    return "\n".join(part for part in parts if part.strip())
+
+
 def _text_targets(doc: dict):
     """所有给人看的文字字段：(obj, field)。sources[].title 属原文不查。"""
     yield doc, "headline"
@@ -166,6 +190,9 @@ def _text_targets(doc: dict):
 def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dict, field: str = "",
                   context: str = "") -> str | None:
     user = "已核实事实：\n" + "\n".join(f"- {line}" for line in facts.get("lines") or ["（无）"])
+    corpus = facts.get("grounding_corpus")
+    if isinstance(corpus, str) and corpus.strip():
+        user += "\n\n当期事件与数据原文（数字出处）：\n" + corpus[:6000]
     user += "\n\n违规点：\n" + "\n".join(f"- [{check}] {detail}" for check, detail in problems)
     cap = _FIELD_MAX.get(field)
     if cap:
@@ -217,6 +244,10 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
                 report["found"] += 1
                 report["fixed"] += 1
 
+    thread_ids = {id(thread) for thread in doc.get("threads") or [] if isinstance(thread, dict)}
+    grounding_corpus = _build_grounding_corpus(doc) if stories else ""
+    grounding_on = bool(stories and grounding_corpus.strip())
+
     bad_links: set[int] = set()
     for obj, field in _text_targets(doc):
         text = obj.get(field)
@@ -225,6 +256,9 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         is_title = field == "title" and id(obj) in story_ids
         skip = SAME_DAY_CHECKS if is_title and _story_is_past(obj, doc) else frozenset()
         context = str(obj.get("brief") or "") if is_title else ""
+        field_facts = facts
+        if grounding_on and ((obj is doc and field == "headline") or (field == "note" and id(obj) in thread_ids)):
+            field_facts = {**facts, "grounding_corpus": grounding_corpus}
         if is_title and _title_needs_repair(text):
             repaired = _repair_title_text(text, context)
             if repaired != text:
@@ -240,11 +274,11 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             obj[field] = text
             report["found"] += n_pct
             report["fixed"] += n_pct
-        problems = find_violations(text, facts, skip)
+        problems = find_violations(text, field_facts, skip)
         if not problems:
             continue
         report["found"] += len(problems)
-        fixed_text = _gate_rewrite(client, text, problems, facts, field, context) if client else None
+        fixed_text = _gate_rewrite(client, text, problems, field_facts, field, context) if client else None
         if fixed_text and field != "title":
             fixed_text = annotate_index_basis(fixed_text, facts.get("indices"))[0]
         cap = _FIELD_MAX.get(field)
@@ -252,12 +286,12 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             fixed_text = None   # 超长的改写不算修好（曾把标题改成 49 字的行情罗列）
         if fixed_text is not None and is_title:
             fixed_text = _repair_title_text(fixed_text, context)
-        if fixed_text is not None and fixed_text.strip() and not (is_title and _title_needs_repair(fixed_text)) and not find_violations(fixed_text, facts, skip):   # 空串不算修好
+        if fixed_text is not None and fixed_text.strip() and not (is_title and _title_needs_repair(fixed_text)) and not find_violations(fixed_text, field_facts, skip):   # 空串不算修好
             obj[field] = fixed_text
             report["fixed"] += len(problems)
             report["rewrites"] += 1
             continue
-        cleaned = _drop_violating_sentences(text, facts, skip)
+        cleaned = _drop_violating_sentences(text, field_facts, skip)
         report["drops"] += 1
         report["fixed"] += len(problems)
         if cleaned:
@@ -273,8 +307,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             bad_links.add(id(obj))
         else:
             obj[field] = ""
-        if find_violations(obj.get(field) or "", facts, skip):
-            report["residual"] += len(find_violations(obj[field], facts, skip))
+        if find_violations(obj.get(field) or "", field_facts, skip):
+            report["residual"] += len(find_violations(obj[field], field_facts, skip))
 
     if bad_links:
         doc["links"] = [link for link in doc.get("links") or [] if id(link) not in bad_links]

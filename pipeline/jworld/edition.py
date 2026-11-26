@@ -13,6 +13,7 @@ from typing import Sequence
 
 from . import config
 from .layers.basis import basis_tag, index_rows_at
+from .syndication import write_syndication
 from .validation import annotate_index_basis, find_violations, index_view
 
 LATEST = "latest.json"
@@ -208,6 +209,70 @@ def apply_story_status(stories: Sequence[dict], prev: dict | None, prev_map: dic
         story["status"] = "developing" if similarity < 0.72 or int(story.get("n") or 0) >= old_n + 2 else "ongoing"
 
 
+def _numeric(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _feed_names(value) -> set[str]:
+    if not isinstance(value, (list, tuple, set)):
+        return set()
+    return {str(item).strip() for item in value if str(item).strip()}
+
+
+def apply_heat_trend(
+    stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int], ok_feeds=None
+) -> None:
+    """给跨版次延续的事件标注可比口径热度趋势；信源口径不可比时诚实标 unknown。"""
+    prev = prev if isinstance(prev, dict) else {}
+    previous = {
+        row.get("id"): row for row in prev.get("stories") or [] if isinstance(row, dict)
+    }
+    old_stats = prev.get("stats") if isinstance(prev.get("stats"), dict) else {}
+    old_has_ok_feeds = "ok_feeds" in old_stats
+    old_ok = _feed_names(old_stats.get("ok_feeds"))
+    cur_ok = _feed_names(ok_feeds)
+    old_feed_count = _numeric(old_stats.get("feeds"))
+    cur_feed_count = float(len(cur_ok)) if ok_feeds is not None else None
+
+    for story in stories:
+        scores = story.get("scores") if isinstance(story, dict) else None
+        if not isinstance(scores, dict):
+            continue
+        old = previous.get(prev_map.get(story.get("id")))
+        if not old:
+            scores["heat_trend"] = "new"
+            scores["heat_delta_pct"] = None
+            continue
+
+        old_scores = old.get("scores") if isinstance(old.get("scores"), dict) else {}
+        old_heat = _numeric(old_scores.get("heat"))
+        cur_heat = _numeric(scores.get("heat"))
+        comparable = old_heat is not None and old_heat > 0 and cur_heat is not None
+        if comparable:
+            if old_has_ok_feeds:
+                comparable = bool(old_ok and cur_ok)
+                if comparable:
+                    overlap_ratio = len(old_ok & cur_ok) / max(len(old_ok | cur_ok), 1)
+                    comparable = overlap_ratio >= 0.5
+            else:
+                comparable = (
+                    old_feed_count is not None
+                    and cur_feed_count is not None
+                    and old_feed_count > 0
+                    and abs(cur_feed_count - old_feed_count) / old_feed_count <= 0.4
+                )
+
+        if not comparable:
+            scores["heat_trend"] = "unknown"
+            scores["heat_delta_pct"] = None
+            continue
+        delta_pct = round((cur_heat - old_heat) / old_heat * 100, 1)
+        scores["heat_delta_pct"] = delta_pct
+        scores["heat_trend"] = "up" if delta_pct > 15.0 else "down" if delta_pct < -15.0 else "flat"
+
+
 def build_edition(
     *,
     edition: str,
@@ -320,10 +385,11 @@ def prune_editions(
 
 
 def save(out_dir: str | Path, edition: dict) -> dict:
-    """写 editions/<id>.json、latest.json、index.json。返回路径。"""
+    """写 editions/<id>.json、latest.json、index.json、feed.xml、llms.txt。返回路径。"""
     out_dir = Path(out_dir)
     edition_path = out_dir / EDITIONS / f"{edition['id']}.json"
     atomic_write_json(edition_path, edition)
     atomic_write_json(out_dir / LATEST, edition)
     rebuild_index(out_dir)
-    return {"edition": str(edition_path), "latest": str(out_dir / LATEST)}
+    syndication = write_syndication(out_dir, edition)
+    return {"edition": str(edition_path), "latest": str(out_dir / LATEST), **syndication}

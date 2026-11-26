@@ -18,6 +18,7 @@ from jworld.validation import schema
 EXPECTED_RULE_IDS = (
     "volume", "team", "inversion", "fx", "natgas", "oil",
     "index_basis", "cap_basis", "streak_basis", "meta", "english",
+    "wording", "grounding",
 )
 
 NDX_FACTS = [
@@ -68,6 +69,8 @@ TRIGGERS = {
     "streak_basis": ("标普500四连跌。", {}),
     "meta": ("材料未提供相关数据。", {}),
     "english": ("这是一项 plurilateral 协定。", {}),
+    "wording": ("市场传出重磅炸裂消息。", {}),
+    "grounding": ("纳指上涨3.45%。", {"grounding_corpus": "纳指下跌2.02%。"}),
 }
 
 

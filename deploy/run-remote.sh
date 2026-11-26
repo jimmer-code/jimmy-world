@@ -46,6 +46,8 @@ precompress() {
 }
 precompress "$OUT/latest.json"
 precompress "$OUT/index.json"
+precompress "$OUT/feed.xml"
+precompress "$OUT/llms.txt"
 for ef in "$OUT"/editions/*.json; do
   [[ -f "$ef" ]] || continue
   [[ -f "${ef}.gz" ]] || precompress "$ef"
@@ -53,5 +55,5 @@ done
 
 # 顺序固定：历史版次 → latest → index，网页不会读到指向不存在文件的 index
 rsync -az --chmod=D755,F644 "$OUT/editions/" "$TENCENT_HOST:$REMOTE/editions/"
-rsync -az --delete --include='latest.json' --include='latest.json.*' --include='index.json' --include='index.json.*' --exclude='*' --chmod=D755,F644 "$OUT/" "$TENCENT_HOST:$REMOTE/"
+rsync -az --delete --include='latest.json' --include='latest.json.*' --include='index.json' --include='index.json.*' --include='feed.xml' --include='feed.xml.*' --include='llms.txt' --include='llms.txt.*' --exclude='*' --chmod=D755,F644 "$OUT/" "$TENCENT_HOST:$REMOTE/"
 echo "=== world $(date -u +%FT%TZ) done ==="

@@ -16,7 +16,7 @@ from .. import config
 from ..cluster import count_independent_sources
 from ..geo import Geo, is_china
 from ..llm import LLMClient, LLMError
-from .context import StoryMetaStore, _is_num, _log, default_store, is_opinion_title
+from .context import StoryMetaStore, _is_num, _log, default_store, is_opinion_title, source_pick_key, source_sort_key
 from .prompts import SYS_C, SYS_C_DEEP
 from .rank import _BJ, _STALE_HOURS, _imp, _media_key, _parse_iso, imp_from_importance, norm_text
 from .synthesize import (
@@ -155,11 +155,13 @@ def step_c(
 
     def _card_key(sid: int) -> str:
         group = groups[sid]
-        tier = "deep" if (deep_ids is None or sid in deep_ids) else "brief"
+        deep = is_deep(sid)
+        tier = "deep" if deep else "brief"
+        prompt_hash = hashlib.sha256((SYS_C + (SYS_C_DEEP if deep else "")).encode("utf-8")).hexdigest()[:12]
         source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
         markers = sorted(str(items[i].get("url") or items[i].get("title") or "") for i in source_ids)
         raw = "\x00".join(
-            [str(getattr(client, "model", "") or ""), tier, _count_bucket(len(source_ids))]
+            [str(getattr(client, "model", "") or ""), tier, prompt_hash, _count_bucket(len(source_ids))]
             + markers[:6]
         )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -358,25 +360,34 @@ def _published_at(source_ids: Iterable[int], items: Sequence[dict]) -> str | Non
 
 
 def _cap_source_list(sources: Iterable[dict], limit: int = 8) -> list[dict]:
-    """来源列表去重截断：每家独立媒体先取 1 条（中文源排前），不足 limit 再补同媒体第 2 条。"""
+    """来源列表去重截断：中文排前、权威优先；每媒体先取 1 条，不足 limit 再补第 2 条。"""
     per_media: dict[str, list[dict]] = {}
     seen: set[str] = set()
-    for source in sorted(sources, key=lambda s: not bool(s.get("zh"))):
+    for source in sorted(sources, key=source_pick_key):
         key = source.get("url") or source.get("title")
         if not key or key in seen:
             continue
         seen.add(key)
         per_media.setdefault(_media_key(source.get("name")), []).append(source)
-    out = [entries[0] for entries in per_media.values()]
+    reps = sorted((entries[0] for entries in per_media.values()), key=source_sort_key)
+    out = reps[:limit]
     if len(out) < limit:
-        out.extend(entries[1] for entries in per_media.values() if len(entries) > 1)
-    out.sort(key=lambda s: not s["zh"])  # 中文源排前面
+        second = sorted((entries[1] for entries in per_media.values() if len(entries) > 1), key=source_sort_key)
+        out.extend(second[: limit - len(out)])
+    out.sort(key=source_sort_key)
     return out[:limit]
 
 
 def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -> list[dict]:
+    def item_key(index: int) -> tuple[bool, int, bool]:
+        item = items[index]
+        base = source_sort_key({"zh": item.get("zh"), "name": item.get("source", ""), "url": item.get("url", "")})
+        opinion = bool(item.get("is_opinion")) or is_opinion_title(item.get("title_en") or item.get("title"))
+        zh_key, tier = base
+        return (opinion, tier, zh_key)
+
     entries = []
-    for index in sorted(source_ids, key=lambda i: not bool(items[i].get("zh"))):
+    for index in sorted(source_ids, key=item_key):
         item = items[index]
         name = re.sub(
             r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(item.get("source", "")), flags=re.I

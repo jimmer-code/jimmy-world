@@ -56,6 +56,21 @@ _CAP_BASIS = re.compile(r"盘中|一度|峰值|最高|收盘|盘初|早盘|尾�
 _STREAK = re.compile(r"(?:[二三四五六七八九十两]|\d{1,2})连(?:跌|涨|阴|阳)|(?:进入|步入|陷入|跌入|入|转)熊(?:市)?|(?:进入|步入|入|转)牛(?:市)?")
 _STREAK_BASIS = re.compile(r"盘中|一度|收盘|盘初|早盘|尾盘|开盘|此前|曾|一度|\d{1,2}月\d{1,2}日|\d{1,2}日|势将|或将|恐将|逼近|濒临|终结|结束|止住")
 
+# 12. 读者禁词：只拦明确标题党 / AI 套话；「重磅炸弹」「历史性协议」等原词不放过
+_WORDING_RE = re.compile(
+    r"重磅(?!\s*(?:炸弹|弹头|炮弹))|炸裂|引爆(?:市场|全球)|史诗级|震动全球|掀翻市场|"
+    r"引发(?:市场)?广泛关注|引发市场高度关注|值得高度关注|令人瞩目|堪称历史性"
+)
+_WORDING_LITERAL_RE = re.compile(r"(?:管道|锅炉|轮胎|水管|血管|玻璃|冰面|岩石|山体|电缆|气球)[^。；，]{0,4}炸裂")
+
+# 数字溯源：抽取高特异性数值时用；千分位逗号、% 与亿 / 万量级都按同一入口解析
+_GROUND_NUM_RE = re.compile(
+    r"(?<![\d.])(?P<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![\d.])"
+    r"(?P<mag>\s*(?:万亿|千亿|百亿|亿|万))?(?P<pct>\s*[%％])?"
+    r"(?P<curr>\s*(?:美元|人民币|欧元|英镑|日元|港元|港币|元))?"
+)
+_GROUND_MAG_SCALE = {"万": 1e4, "亿": 1e8, "百亿": 1e10, "千亿": 1e11, "万亿": 1e12}
+
 # 正文里允许残留的拉丁词：机构/指数/公司/币种/单位等专有名词与通行缩写
 _EN_ALLOW = {
     "ai", "etf", "etfs", "gdp", "cpi", "ppi", "pmi", "ipo", "ceo", "cfo", "coo", "cto",
@@ -248,6 +263,92 @@ def _check_english(sent: str, facts: dict) -> list[tuple[str, str]]:
     return out
 
 
+
+def _check_wording(sent: str, facts: dict) -> list[tuple[str, str]]:
+    """12. 标题党 / AI 腔禁词；物理语境的「炸裂」不按修辞禁词处理。"""
+    out: list[tuple[str, str]] = []
+    for match in _WORDING_RE.finditer(sent):
+        word = match.group(0)
+        if word == "炸裂" and _WORDING_LITERAL_RE.search(sent[max(0, match.start() - 8):match.end()]):
+            continue
+        out.append(("wording", f"标题党或 AI 套话「{word}」"))
+        break
+    return out
+
+
+def _grounding_exempt(text: str, match: re.Match) -> bool:
+    """年份、北京时间日期/时分、期限与「N连跌」不是需要溯源的财经数值。"""
+    start, end = match.span("num")
+    num = match.group("num")
+    decorated = any((match.group("mag"), match.group("pct"), match.group("curr")))
+    tail = text[end:end + 8]
+    if not decorated:
+        if re.match(r"\s*(?:年|月|日|时|分|秒)", tail) or re.match(r"\s*连[跌涨阴阳]", tail):
+            return True
+        if start and text[start - 1] in ":：月":
+            return True
+        if end < len(text) and text[end] in ":：":
+            return True
+        if "." not in num and 1900 <= int(num.replace(",", "")) <= 2099:
+            if end >= len(text) or text[end] not in "人点例起艘架名辆吨户间倍":
+                return True
+    prefix = text[max(0, start - 2):start]
+    if (start and text[start - 1].isascii() and text[start - 1].isalpha()) or re.search(r"[A-Za-z][-_]$", prefix):
+        return True   # GPT-4.5、DeepSeek-V3.2 这类型号版本号不是财经数值
+    return bool(end < len(text) and text[end].isascii() and text[end].isalpha())
+
+
+def _grounding_mentions(text: str, selective: bool) -> list[tuple[str, float, int, float]]:
+    """返回 (原文, 数值, 小数位, 量级倍率)；selective 只保留高特异性数值。"""
+    out: list[tuple[str, float, int, float]] = []
+    for match in _GROUND_NUM_RE.finditer(text or ""):
+        if _grounding_exempt(text or "", match):
+            continue
+        num = match.group("num")
+        mag = (match.group("mag") or "").strip()
+        digits = num.replace(",", "").replace(".", "").lstrip("0")
+        specific = bool(match.group("pct") or "." in num or mag or match.group("curr") or len(digits) >= 3)
+        if selective and not specific:
+            continue
+        decimals = len(num.partition(".")[2])
+        scale = _GROUND_MAG_SCALE.get(mag, 1.0) if mag else 1.0
+        raw = text[match.start():match.end()].strip()
+        out.append((raw, float(num.replace(",", "")), decimals, scale))
+    return out
+
+
+def _grounding_supported(mention: tuple[str, float, int, float], corpus: list[tuple[str, float, int, float]]) -> bool:
+    """统一按真实量级（原值 × 万/亿/万亿倍率）与目标小数位四舍五入容差比对，避免 2.5万亿 误匹配 2.5%。"""
+    _, value, decimals, scale = mention
+    target = value * scale
+    tol = 0.5 * (10 ** -decimals) * scale
+    eps = 1e-9 * max(1.0, abs(target))
+    corpus_values = {cvalue * cscale for _, cvalue, _, cscale in corpus}
+    return any(abs(target - cvalue) <= tol + eps for cvalue in corpus_values)
+
+
+def find_ungrounded_figures(text: str, corpus: str) -> list[tuple[str, str]]:
+    """找出 text 里 corpus 无法支撑的高特异性数字，返回闸门风格的 (check, detail)。"""
+    corpus_mentions = _grounding_mentions(corpus, selective=False)
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for mention in _grounding_mentions(text, selective=True):
+        raw = mention[0]
+        if raw in seen or _grounding_supported(mention, corpus_mentions):
+            continue
+        seen.add(raw)
+        out.append(("grounding", f"数字「{raw}」未在当期事件或已核实事实中出现"))
+    return out
+
+
+def _check_grounding(sent: str, facts: dict) -> list[tuple[str, str]]:
+    """仅当调用方注入 grounding_corpus 时启用；缺语料保持旧行为。"""
+    corpus = facts.get("grounding_corpus")
+    if not isinstance(corpus, str) or not corpus.strip():
+        return []
+    return find_ungrounded_figures(sent, corpus)
+
+
 # ---------------------------------------------------------------- 规则表
 @dataclass(frozen=True)
 class Rule:
@@ -275,6 +376,8 @@ RULES: tuple[Rule, ...] = (
     Rule("streak_basis", "always", _check_streak_basis),
     Rule("meta", "always", _check_meta),
     Rule("english", "always", _check_english),
+    Rule("wording", "always", _check_wording),
+    Rule("grounding", "always", _check_grounding),
 )
 
 # 「当日盘面」类检查：标题所属事件本身是旧闻（正文写上周 / 此前，或发布早于当期交易日）时不对标题套用
