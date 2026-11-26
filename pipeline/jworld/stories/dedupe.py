@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from .. import config
+from ..cluster import count_independent_sources
 from ..jev import JevClient
 from .context import StoryMetaStore, _is_num, _log, default_store
 from .rank import (
@@ -38,7 +39,7 @@ def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
         merged["brief"] = drop["brief"]
     pool = _cap_source_list(list(a.get("sources", [])) + list(b.get("sources", [])), limit=10**6)
     merged["sources"] = pool[:8]
-    merged["sources_unique"] = len({_media_key(s.get("name")) for s in pool})
+    merged["sources_unique"] = count_independent_sources(pool)
     raw_imp = _uncapped_importance_of(keep, store)
     all_opinion = bool(meta_a.all_opinion) and bool(meta_b.all_opinion)
     meta.uncapped_importance = raw_imp

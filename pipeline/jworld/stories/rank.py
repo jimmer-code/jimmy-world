@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import math
-import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Sequence
 
 from .. import config
 from .. import jev as jev_mod
-from .context import StoryMetaStore, _is_num, _log, _seconds, default_store
-
-
-CJK = re.compile(r"[\u4e00-\u9fff]")
+from ..cluster import _media_key, count_independent_sources
+from .context import (
+    CJK, _BJ, StoryMetaStore, _is_num, _log, _parse_iso, _seconds,
+    char_set, default_store, is_analysis_story, jaccard, norm_text,
+)
 
 
 # 权威一手信源：预排序加成，防止刚爆发的 1-2 源重磅实质新闻被截死
@@ -22,25 +22,6 @@ _AUTHORITY_SOURCES = (
     "bbc", "guardian", "nyt", "new york times", "wsj", "wall street journal", "economist",
     "cnbc", "afp", "nikkei", "财联社", "华尔街见闻", "新华社", "新华", "澎湃", "央视", "人民日报",
 )
-
-
-def norm_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip()
-
-
-def char_set(text: str | None) -> set[str]:
-    text = text or ""
-    chars = set(CJK.findall(text))
-    if not chars:
-        chars = set(re.findall(r"[0-9a-z]", text.lower()))
-    return chars
-
-
-def jaccard(a: str | None, b: str | None) -> float:
-    left, right = char_set(a), char_set(b)
-    if not left or not right:
-        return 0.0
-    return len(left & right) / len(left | right)
 
 
 def _imp(value, default: int = 5) -> int:
@@ -96,21 +77,9 @@ def compute_heat(sources_unique, n, status, age_hours) -> float:
     return round(min(100.0, 100.0 * volume * decay), 1)
 
 
-def _media_key(name: str) -> str:
-    name = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(name or ""), flags=re.I).strip()
-    return re.sub(r"[^\w\u4e00-\u9fff]+", "", name).lower() or name.lower()
-
-
 def _is_authority(item: dict) -> bool:
     name = f" {str(item.get('source') or '').lower()} "
     return any(key in name for key in _AUTHORITY_SOURCES)
-
-
-def _parse_iso(value) -> datetime | None:
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
 
 
 def published_age_hours(story: dict, generated: str | datetime | None) -> float | None:
@@ -168,7 +137,6 @@ def apply_staleness_decay(
 _SUPERSEDED_FACTOR = 0.6         # 被反转旧簇的 importance 折扣
 _SUPERSEDED_RANK_PENALTY = 25.0  # 被反转旧簇的预选综合分扣减
 _STALE_HOURS = 24.0  # 早于本版交易日收盘前 24h 的报道只当背景，不得解释当日行情
-_BJ = timezone(timedelta(hours=8))
 
 
 def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
@@ -197,7 +165,7 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
                 a, b = clusters[a_idx], clusters[b_idx]
                 a["ids"] = sorted(set(a["ids"]) | set(b["ids"]))
                 a["n"] = len(a["ids"])
-                a["sources_n"] = len({items[i].get("source") for i in a["ids"] if items[i].get("source")})
+                a["sources_n"] = count_independent_sources([items[i] for i in a["ids"]])
                 a["has_zh"] = a.get("has_zh") or b.get("has_zh")
                 a["is_china_hint"] = a.get("is_china_hint") or b.get("is_china_hint")
                 b["_merged"] = True
@@ -345,13 +313,26 @@ def _is_multi_source(story: dict) -> bool:
     return (story.get("n") or 0) >= 2
 
 
+def _thread_lead_score(story: dict, store: StoryMetaStore) -> float:
+    """同主线代表事件优选分：重要度为主，高热度与多独立媒体加分，纯评论/分析降权。"""
+    imp = _importance_of(story)
+    scores = story.get("scores")
+    has_heat = isinstance(scores, dict) and _is_num(scores.get("heat"))
+    heat = float(scores["heat"]) if has_heat else 0.0
+    unique = int(story.get("sources_unique") or story.get("n") or 1)
+    coverage = 3.0 * math.log2(max(1, min(unique, 16)))
+    penalty = 8.0 if is_analysis_story(story, store) else 0.0
+    return imp + (0.15 * heat if has_heat else 0.0) + coverage - penalty
+
+
 def pick_top(
     stories: Sequence[dict], n: int = 5, store: StoryMetaStore | None = None
 ) -> list[int]:
     """今日大事：严格按 scores.importance（无则退回 imp）从高到低取 n 件。
 
     硬约束：① 优先多源（sources_unique>=2，缺该字段时退回 n>=2，单源仅在全版不足时补位）；
-    ② 同一 thread 最多占 1 席（pinned=True 优先）。落盘顺序按 importance 单调不增。
+    ② 同一 thread 最多占 1 席（pinned=True 优先），同主线多条多源事件先选高覆盖一手主新闻代表该主线；
+    ③ 落盘顺序按 importance 单调不增。
     """
     store = store or default_store()
     pool = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s), s.get("id", 0)))
@@ -374,12 +355,26 @@ def pick_top(
             break
         if story.get("pinned"):
             take(story)
-    for story in pool:
+
+    # 多源候选：同主线多条事件先选出最具代表性的主新闻，并沿用该主线最高多源重要度参与全版竞争
+    eligible = [s for s in pool if id(s) not in chosen_ids and _is_multi_source(s) and not store.get(s).superseded]
+    by_thread: dict[str, list[dict]] = {}
+    multi_candidates: list[tuple[float, dict]] = []
+    for story in eligible:
+        thread = story.get("thread")
+        if not thread:
+            multi_candidates.append((_importance_of(story), story))
+        elif thread not in used_threads:
+            by_thread.setdefault(thread, []).append(story)
+    for members in by_thread.values():
+        lead = max(members, key=lambda s: (_thread_lead_score(s, store), _importance_of(s), -s.get("id", 0)))
+        multi_candidates.append((max(_importance_of(m) for m in members), lead))
+    multi_candidates.sort(key=lambda pair: (-pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
+    for _, story in multi_candidates:
         if len(chosen) >= n:
             break
-        if id(story) in chosen_ids or not _is_multi_source(story) or store.get(story).superseded:
-            continue
         take(story)
+
     for story in pool:  # 全版多源不足时单源补位（被反转的旧走势不补位）
         if len(chosen) >= n:
             break
