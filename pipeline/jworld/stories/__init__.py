@@ -19,6 +19,7 @@ monkeypatch `stories.config` / `stories.JevClient` / `stories.local_cluster` /
 
 from __future__ import annotations
 
+import concurrent.futures as cf
 import time
 from typing import Sequence
 
@@ -31,9 +32,10 @@ from ..geo import Geo
 from ..jev import JevClient
 from ..llm import LLMClient
 from ..validate import apply_severity
+from ..validation.rules import find_ungrounded_figures
 from .context import StageMeta, StoryMetaStore, _log, _seconds, is_analysis_story, is_opinion_title
 from .dedupe import _core_grams, _dedupe_rep, _same_slot, dedupe_stories, merge_story, slot_overlap
-from .prompts import SYS_C, SYS_C_DEEP, SYS_D, SYS_FILL
+from .prompts import SYS_C, SYS_C_DEEP, SYS_CAUSE, SYS_D, SYS_FILL
 from .rank import (
     CJK, _BJ, _STALE_HOURS, _SUPERSEDED_FACTOR, _SUPERSEDED_RANK_PENALTY, _by_rank, _heat_of, _imp,
     _importance_of, _is_multi_source, _is_num, _media_key, _parse_iso, _published_factor,
@@ -80,6 +82,50 @@ def _fill_prev_map(stories: list[dict], prev: dict | None, prev_map: dict[int, i
                 prev_map[story["id"]] = old["id"]
                 taken.add(old["id"])
                 break
+
+
+def name_thread_causes(client, stories: list[dict], top: Sequence[int]) -> int:
+    """五件大事里的经济 / 行情卡若同主线有政策起因（国常会、央行、证监会……），改写 brief / why 点明它。
+    只换不新增数字：改写稿里出现原卡与同主线卡都没有的数字就整条作废，保留原文。返回改写件数。"""
+    by_id = {s["id"]: s for s in stories}
+    jobs = []
+    for sid in top:
+        story = by_id.get(sid)
+        if not story or story.get("cat") != "economy" or not story.get("thread"):
+            continue
+        sibs = sorted((s for s in stories if s.get("thread") == story["thread"] and s["id"] != sid),
+                      key=lambda s: -_importance_of(s))[:5]
+        if sibs:
+            jobs.append((story, sibs))
+
+    def one(job):
+        story, sibs = job
+        block = (f"事件 {story['id']}：标题「{story.get('title', '')}」\n简介：{story.get('brief', '')}\nwhy：{story.get('why', '')}\n\n同主线其他事件：\n"
+                 + "\n".join(f"- 事件 {s['id']}：「{s.get('title', '')}」{s.get('brief', '')}" for s in sibs))
+        try:
+            doc = client.chat_json(SYS_CAUSE, block, f"D-cause-{story['id']}")
+        except Exception as exc:  # 尽力而为，失败保留原文
+            _log(f"  stories: 事件 {story['id']} 起因点明失败（{exc}）")
+            return 0
+        doc = doc if isinstance(doc, dict) else {}
+        brief, why = norm_text(str(doc.get("brief") or "")), norm_text(str(doc.get("why") or ""))
+        cid = doc.get("cause_id")
+        if not brief or not _is_num(cid) or int(cid) not in {s["id"] for s in sibs}:
+            return 0
+        corpus = " ".join(str(x.get(k) or "") for x in [story, *sibs] for k in ("title", "brief", "why"))
+        if find_ungrounded_figures(brief + " " + why, corpus):
+            _log(f"  stories: 事件 {story['id']} 起因改写带了新数字，弃用")
+            return 0
+        story["brief"] = brief
+        story["why"] = why or story.get("why", "")
+        return 1
+
+    if not jobs:
+        return 0
+    with cf.ThreadPoolExecutor(max_workers=max(1, int(getattr(client, "concurrency", 1) or 1))) as pool:
+        done = sum(pool.map(one, jobs))
+    _log(f"  stories: 五件大事起因点明 {len(jobs)} 件候选，改写 {done} 件")
+    return done
 
 
 def build(
@@ -177,6 +223,7 @@ def build(
         filled = fill_deep_fields(client, [(s["id"], _story_block(s)) for s in hollow], layers, tag="D-fill")
         for story in hollow:
             _apply_fill(story, filled.get(story["id"], {}))
+    name_thread_causes(client, stories, top)  # 行情卡点明同主线的政策起因
     apply_severity(stories)  # 语义化紧急程度，与 imp 解耦，urgent 每版封顶 3 件
     headline = ensure_headline(client, str(meta.get("headline") or ""), stories, top=top, layers=layers)
     _log(
