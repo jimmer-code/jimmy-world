@@ -26,7 +26,7 @@ from .. import cluster as local_cluster
 from .. import config
 from ..cluster import count_independent_sources
 from ..data_notes import build_data_notes
-from ..edition import apply_first_seen, apply_story_status
+from ..edition import apply_first_seen, apply_story_status, bigram_jaccard
 from ..geo import Geo
 from ..jev import JevClient
 from ..llm import LLMClient
@@ -61,6 +61,25 @@ def _strip_internal_keys(stories: Sequence[dict]) -> None:
     for story in stories:
         for key in _INTERNAL_KEYS:
             story.pop(key, None)
+
+
+def _fill_prev_map(stories: list[dict], prev: dict | None, prev_map: dict[int, int]) -> None:
+    """总编的 prev 对应偶有漏配（同一件事标题一字不差也被当成新事件，first_seen 与 RSS guid 跟着重置）：
+    对没配上的事件按「共享原文链接」或「标题字符二元组 Jaccard ≥0.8」确定性补配，每个上一版事件只配一次。"""
+    olds = [s for s in (prev or {}).get("stories") or [] if isinstance(s, dict) and isinstance(s.get("id"), int)]
+    taken = set(prev_map.values())
+    for story in stories:
+        if story["id"] in prev_map:
+            continue
+        urls = {src.get("url") for src in story.get("sources") or [] if isinstance(src, dict) and src.get("url")}
+        for old in olds:
+            if old["id"] in taken:
+                continue
+            old_urls = {src.get("url") for src in old.get("sources") or [] if isinstance(src, dict)}
+            if urls & old_urls or bigram_jaccard(old.get("title"), story.get("title")) >= 0.8:
+                prev_map[story["id"]] = old["id"]
+                taken.add(old["id"])
+                break
 
 
 def build(
@@ -129,6 +148,7 @@ def build(
         and isinstance(row.get("prev"), (int, float))
         and int(row["id"]) in ids
     }
+    _fill_prev_map(stories, prev, prev_map)
     apply_first_seen(stories, prev, prev_map, generated)
     apply_story_status(stories, prev, prev_map)
     # 隔日 ongoing 旧闻温和衰减 importance + 计算 heat + 重导 imp，然后统一重排重发 id

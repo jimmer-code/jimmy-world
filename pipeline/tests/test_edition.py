@@ -277,3 +277,22 @@ def test_breadth_figures_synced_and_conflicting_history_clause_dropped():
     # 钟点、指数名里的数字、不同名词都不算同一量
     assert drop_conflicting_clauses("17:42 英伟达停供；科创50涨15%；5艘船", "20:04 英伟达停供；科创50涨11%；370万名工人") \
         == "17:42 英伟达停供；科创50涨15%；5艘船"
+
+
+def test_fill_prev_map_rescues_missed_same_event():
+    """总编漏配：标题一字不差或共享原文链接的事件补配到上一版，first_seen / event_key 不重置。"""
+    from jworld.stories import _fill_prev_map
+
+    prev = {"id": "2026-11-27-15", "generated": "2026-11-27T08:31:36Z", "stories": [
+        {"id": 0, "title": "缅甸称不执行国际法院裁决部分", "first_seen": "2026-11-26T22:00:09Z", "event_key": "k-mm"},
+        {"id": 1, "title": "澳立法要求LNG出口商预留20%内销", "sources": [{"url": "https://a/lng"}], "event_key": "k-lng"},
+        {"id": 2, "title": "另一件事", "event_key": "k-other"}]}
+    stories = [{"id": 5, "title": "缅甸称不执行国际法院裁决部分"},
+               {"id": 6, "title": "澳大利亚通过液化天然气储备法", "sources": [{"url": "https://a/lng"}]},
+               {"id": 7, "title": "全新事件"}, {"id": 8, "title": "另一件事的后续", "sources": []}]
+    prev_map = {8: 2}
+    _fill_prev_map(stories, prev, prev_map)
+    assert prev_map == {8: 2, 5: 0, 6: 1}
+    ed.apply_first_seen(stories, prev, prev_map, "2026-11-27T08:57:59Z")
+    assert [s["event_key"] for s in stories] == ["k-mm", "k-lng", "2026-11-27T08:57:59Z#7", "k-other"]
+    assert stories[0]["first_seen"] == "2026-11-26T22:00:09Z"
