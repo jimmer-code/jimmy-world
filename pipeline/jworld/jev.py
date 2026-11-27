@@ -67,6 +67,18 @@ _BLIND_INSTRUCTION = (
     "not the reputation, reach, or authority of any media brand."
 )
 
+# 「对中国读者的重要性」视角（JW_JEV_LENS=china，灰度）：加在 impact / durability 维与成对校准上
+_CHINA_LENS = (
+    "Judge from the standpoint of a general reader in mainland China: consequences for China's economy, markets, "
+    "policy, livelihoods, or foreign relations weigh as much as global consequences. A landed major national policy "
+    "of China (State Council, PBOC, CSRC, NDRC, Politburo) is a national-level event of a major economy, not a regional item."
+)
+
+
+def china_lens(lens: str | None = None) -> bool:
+    return (lens if lens is not None else config.JEV_LENS) == "china"
+
+
 # 旧版单维打分标准（兼容旧缓存响应解析）
 _IMPORTANCE_CRITERIA = [
     "low: minor local, routine, sports, entertainment, or fluff item",
@@ -85,12 +97,13 @@ def materiality_gate(materiality: float) -> float:
     return 0.72 + (materiality - 1.8) / 0.8 * 0.28
 
 
-def weighted_importance(dims: dict, china_relevance: float = 0.0) -> float:
+def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | None = None) -> float:
     """4 维 1..5 → 0-100 慢变量重要性（含实质性门控与温和涉华加成），保留 1 位小数。
 
     market_impact 不当必考项：核心影响轴取事件影响与市场影响的较大值，仅两者
     都高时给小幅奖励，市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在
-    1.2..4.35，按 [1.2, 4.35] 平滑拉伸到 0..100。涉华加成仅给实质事件。
+    1.2..4.35，按 [1.2, 4.35] 平滑拉伸到 0..100。涉华加成仅给实质事件：
+    默认 china_relevance ≥ 0.70 时最多 +4；china 视角放宽到 ≥ 0.60、最多 +8。
     """
     impact = float(dims.get("impact", 3.0))
     materiality = float(dims.get("materiality", 3.0))
@@ -102,7 +115,10 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0) -> float:
     )
     raw = 0.45 * eff_impact + 0.30 * durability + 0.25 * materiality
     base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(materiality)
-    if china_relevance >= 0.70 and materiality >= 3.0:
+    if china_lens(lens):
+        if china_relevance >= 0.60 and materiality >= 2.6:
+            base += 8.0 * ((china_relevance - 0.60) / 0.40)
+    elif china_relevance >= 0.70 and materiality >= 3.0:
         base += 4.0 * ((china_relevance - 0.70) / 0.30)
     return round(max(0.0, min(100.0, base)), 1)
 
@@ -370,7 +386,8 @@ class JevClient:
         for dim in SCORE_DIMS:
             questions[dim] = {
                 "type": "score",
-                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim],
+                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim]
+                + (" " + _CHINA_LENS if china_lens() and dim in ("impact", "durability") else ""),
                 "criteria": _DIM_CRITERIA[dim],
             }
 
@@ -458,6 +475,7 @@ class JevClient:
                         "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
                         "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
                         "or speculation. Answer true if Event A is the more substantively important one."
+                        + (" " + _CHINA_LENS if china_lens() else "")
                     ),
                 }
             },

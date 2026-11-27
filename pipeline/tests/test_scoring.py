@@ -557,3 +557,15 @@ def test_merge_story_lifts_single_source_cap_when_multi_source():
     assert still_single["sources_unique"] == 1
     assert still_single["scores"]["importance"] == 56.0
     assert still_single["imp"] == 6
+
+
+def test_china_lens_raises_domestic_bonus_only_when_enabled():
+    # 国常会那条的真实四维：materiality 3.03 / impact 3.13 / durability 3.97
+    dims = {"impact": 3.13, "materiality": 3.03, "durability": 3.97, "market_impact": 3.0}
+    base = jev_mod.weighted_importance(dims, china_relevance=0.0, lens="global")
+    assert jev_mod.weighted_importance(dims, china_relevance=1.0, lens="global") == round(base + 4.0, 1)
+    assert jev_mod.weighted_importance(dims, china_relevance=1.0, lens="china") == round(base + 8.0, 1)
+    assert jev_mod.weighted_importance(dims, china_relevance=0.65, lens="global") == base
+    assert jev_mod.weighted_importance(dims, china_relevance=0.65, lens="china") > base
+    assert jev_mod.weighted_importance(dims, china_relevance=0.2, lens="china") == base
+    assert not jev_mod.china_lens() and jev_mod.config.JEV_LENS == "global"  # 默认不开
