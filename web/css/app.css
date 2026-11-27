@@ -941,6 +941,7 @@ input { caret-color: var(--accent); }
 .fs-v em { font-style: normal; font-weight: 600; color: var(--ink-2); flex: none; }
 .fed-sc small { font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.4; }
 .fed-subh { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); margin-bottom: 6px; }
+.fed-subh small { display: block; font-weight: 400; margin-top: 2px; }
 .fed-path ul { display: grid; }
 .fed-path li { display: grid; grid-template-columns: 88px 72px minmax(40px, 1fr) 48px; align-items: center; gap: 10px; padding: 7px 0; }
 .fed-path li + li { border-top: 0.5px solid var(--line-2); }
@@ -1024,6 +1025,7 @@ input { caret-color: var(--accent); }
 .schip.more { color: var(--ink-2); }
 /* 往期回顾：与本期 note 明确区隔的一段，版次标签做成柔和胶囊 */
 .th-past { margin-top: 2px; padding-top: 14px; border-top: 0.5px solid var(--line); }
+.th-past h4 small { margin-left: 8px; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-3); }
 .th-hist { display: grid; gap: 8px; margin-top: 10px; }
 .th-hist li { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: start; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
 .th-ed { display: inline-flex; align-items: center; justify-self: start; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }

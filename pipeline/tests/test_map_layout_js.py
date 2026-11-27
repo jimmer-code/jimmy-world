@@ -350,3 +350,23 @@ def test_refactored_frontend_file_size_guards():
                 continue
             code_lines += 1
         assert code_lines <= limit, f"{path.relative_to(ROOT)}: {code_lines} 行代码（不计纯注释 / 空行），上限 {limit}"
+
+
+def test_barometer_breadth_and_calendar_title_honesty():
+    """平盘拿不到（null）时不写「平盘 0 家」；晚报日程没有美股相关条目时不冠「今晚美股」。"""
+    script = r'''
+const { renderBriefing } = await import(process.argv[1]);
+const asia = { asof: "2026-11-27T07:01:49Z", window_label: "今晚美股与未来 24 小时", economic: [
+  { time_bj: "2026-11-27 07:30", country_zh: "日本", title: "11月东京CPI同比", impact: "high", status: "released", actual: "2.8%" }],
+  fed_speakers: [], earnings: [] };
+const ed = { id: "2026-11-27-15", edition_type: "pm", data: { calendar: asia, ashare: { trade_date: "2026-11-27", session: "closed",
+  indices: [{ id: "sse", name: "上证指数", price: 3606.49, change_pct: 3.73 }],
+  breadth: { up: 5025, down: 181, flat: null, limit_up: 422, limit_down: 0 } } } };
+const html = renderBriefing(ed);
+const us = renderBriefing({ ...ed, data: { ...ed.data, calendar: { ...asia, economic: [...asia.economic,
+  { time_bj: "2026-11-27 21:30", country_zh: "美国", title: "初请失业金人数", impact: "high" }] } } });
+console.log(JSON.stringify({ flat0: html.includes("平盘 0"), label: (/aria-label="(上涨[^"]*)"/.exec(html) || [])[1],
+  asiaTitle: html.includes("今晚美股要关注什么"), asiaPill: html.includes("今晚美股与未来 24 小时"), usTitle: us.includes("今晚美股要关注什么") }));'''
+    out = json.loads(run_node(script, (WEB_JS / "barometer.js").as_uri()))
+    assert out["flat0"] is False and out["label"] == "上涨 5025 家，下跌 181 家"
+    assert out["asiaTitle"] is False and out["asiaPill"] is False and out["usTitle"] is True

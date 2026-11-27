@@ -110,7 +110,7 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
         <ul class="th-chips">${items.slice(0, 8).map((s) =>
           `<li><button type="button" class="schip ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i>${esc(s.title)}</button></li>`).join("")}
           ${items.length > 8 ? `<li><button type="button" class="schip more" data-thread="${esc(t.id)}">+${items.length - 8}</button></li>` : ""}</ul>
-        ${hist.length ? `<div class="th-past"><h4>往期回顾</h4><ol class="th-hist">${hist.map((h) =>
+        ${hist.length ? `<div class="th-past"><h4>往期回顾<small>各版当时的写法，后续可能已更正，以本版为准</small></h4><ol class="th-hist">${hist.map((h) =>
           `<li><span class="th-ed">${esc(editionLabel(h.edition, { clock: true }))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol></div>` : ""}
       </article>`;
     }).join("");

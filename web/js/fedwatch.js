@@ -74,9 +74,22 @@ function scenarioCell(title, sc) {
   return `<div class="fed-sc"><span class="fs-k">${esc(title)}</span><div class="fs-v">${head}</div>${note}</div>`;
 }
 
+// 各档 <0.5% 的尾部不单列，但合并成一行保留：分布要能加总，偏鸽/偏鹰情景也要能在条形里对上
+function tailRow(tail) {
+  const sum = tail.reduce((t, row) => t + Math.max(0, num(row.prob) ?? 0), 0);
+  if (sum < 0.05) return null;
+  const bps = tail.map((row) => num(row.bp));
+  const label = tail.length === 1 ? tail[0].label || tail[0].key
+    : bps.every((bp) => bp != null && bp < 0) ? "降息（各档合计）"
+      : bps.every((bp) => bp != null && bp > 0) ? "加息（其余合计）" : "其余（合计）";
+  return { key: "_tail", label, prob: Math.round(sum * 10) / 10 };
+}
+
 function barsHtml(outcomes, consensusKey) {
-  const rows = (Array.isArray(outcomes) ? outcomes : [])
-    .filter((row) => row && ((num(row.prob) ?? 0) >= 0.5 || row.key === consensusKey))
+  const all = (Array.isArray(outcomes) ? outcomes : []).filter(Boolean);
+  const keep = (row) => (num(row.prob) ?? 0) >= 0.5 || row.key === consensusKey;
+  const tail = tailRow(all.filter((row) => !keep(row)));
+  const rows = all.filter(keep).concat(tail ? [tail] : [])
     .sort((a, b) => (num(b.prob) ?? 0) - (num(a.prob) ?? 0));
   if (!rows.length) return "";
   return `<ul class="fed-bars">${rows.map((row) => {
@@ -94,7 +107,7 @@ function followPathHtml(meetings, nextId) {
   const all = (Array.isArray(meetings) ? meetings : []).filter((x) => x && x.consensus_label);
   const rest = all.filter((m, idx) => (nextId ? m.id !== nextId : idx > 0)).slice(0, 3);
   if (!rest.length) return "";
-  return `<div class="fed-path"><div class="fed-subh">后续议息路径</div><ul>${rest.map((m) => {
+  return `<div class="fed-path"><div class="fed-subh">后续议息路径<small>每场是当次决议最可能的结果（相对那时的利率），不是累计幅度</small></div><ul>${rest.map((m) => {
     const prob = Math.min(100, Math.max(0, num(m.consensus_prob) ?? 0));
     return `<li><span class="fp-d"><b class="num">${esc(mdOnly(m.time_bj || m.date))}</b>${m.has_sep ? `<i>SEP</i>` : ""}</span>
       <span class="fp-l">${esc(m.consensus_label)}</span>
@@ -194,7 +207,15 @@ export function dotPlotHtml(dp, current) {
       + (med != null ? `<text class="fd-xm num" x="${cx}" y="${H - B + 35}">${med.toFixed(2)}%</text>` : "") + sub;
   }).join("");
 
-  const meta = [dp.label ? `${dp.label}发布` : "", dp.participants ? `${dp.participants} 位委员` : ""].filter(Boolean).join(" · ");
+  // 远期年份常有官员不填（如 2026 年 9 月：2028、2029 年各 17 点），点数不足的列单独注明，免得被当成漏画
+  const colN = (c) => c.dots.reduce((t, d) => t + Math.max(0, Math.round(num(d?.[1]) ?? 0)), 0);
+  const total = Math.max(num(dp.participants) ?? 0, ...cols.map(colN));
+  const short = total ? cols.filter((c) => colN(c) < total) : [];
+  const colName = (c) => `${c.label || c.key}${/^\d{4}$/.test(String(c.key)) ? " 年" : ""}`;
+  const shortNote = !short.length ? ""
+    : new Set(short.map(colN)).size === 1 ? `${short.map(colName).join("、")}各 ${colN(short[0])} 位给出预测`
+      : `${short.map((c) => `${colName(c)} ${colN(c)} 位`).join("、")}给出预测`;
+  const meta = [dp.label ? `${dp.label}发布` : "", total ? `${total} 位官员` : "", shortNote].filter(Boolean).join(" · ");
   return `<section class="fed-dots">
     <div class="fd-head"><h4>美联储官方点阵图（SEP）</h4>${meta ? `<span class="fd-meta">${esc(meta)}</span>` : ""}</div>
     <div class="fd-wrap"><svg class="fd-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="美联储 FOMC 官方利率点阵图">
