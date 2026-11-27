@@ -11,9 +11,9 @@ from .. import config
 from .base import _parse_when
 from .chokepoints import CHOKEPOINT_ZH
 
-# 低频数据层磁盘 TTL 缓存：yields/chokepoints 按秒过期；ashare 只复用当日收盘快照。
+# 低频数据层磁盘 TTL 缓存：yields/chokepoints/us_macro 按秒过期；ashare 只复用当日收盘快照。
 # markets/fx/quakes/disasters/calendar 每轮实时抓，不进缓存。
-LAYER_CACHE_TTL_S = {"yields": 4 * 3600, "chokepoints": 6 * 3600}
+LAYER_CACHE_TTL_S = {"yields": 4 * 3600, "chokepoints": 6 * 3600, "us_macro": 6 * 3600}
 _LAYER_CACHEABLE = frozenset(LAYER_CACHE_TTL_S) | {"ashare"}
 
 

@@ -7,7 +7,7 @@ import { MARKET_LIVE_URL } from "./marketlive.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, renderBriefing, marketTab, FX_KEY } from "./barometer.js";
+import { renderPulse, renderBarometer, renderBriefing, marketTab, FX_KEY, fitShips, watchShipsFit } from "./barometer.js";
 import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
@@ -190,7 +190,7 @@ const RULES = [
     try { localStorage.setItem(FX_KEY, el.dataset.fx === "usd" ? "usd" : "cny"); } catch { /* 忽略 */ }
     // 只重渲染汇率卡，保住其它卡的展开状态
     const tmp = document.createElement("div"); tmp.innerHTML = renderBarometer(state.ed, map.geo());
-    const next = tmp.querySelector("#baro-fx"), cur = $("baro-fx"); if (next && cur) cur.replaceWith(next);
+    const next = tmp.querySelector("#baro-fx"), cur = $("baro-fx"); if (next && cur) cur.replaceWith(next); fitShips();
   }],
   ["#pulseToggle", (el) => {
     const paused = pulseWrap.classList.toggle("is-paused"); const label = paused ? "继续行情滚动" : "暂停行情滚动";
@@ -198,7 +198,7 @@ const RULES = [
   }],
   ["[data-expand]", (el) => {
     const card = el.closest(".tile"); const open = card.classList.toggle("open"); el.dataset.label ??= el.textContent;
-    el.textContent = open ? "收起" : el.dataset.label;
+    el.textContent = open ? "收起" : el.dataset.label; if (!open && card.id === "baro-ships") fitShips();
   }],
 ];
 /* ---------- 全局点击 ---------- */
@@ -219,7 +219,7 @@ function fitStage() {
   const top = $("stage").getBoundingClientRect().top + scrollY;
   document.documentElement.style.setProperty("--stage-top", `${Math.round(top)}px`);
 }
-addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTimeout(() => { fitStage(); syncPulse(); }, 80); });
+addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTimeout(() => { fitStage(); syncPulse(); }, 80); }); watchShipsFit($("baro"));
 // 脉搏条无缝横向滚动：按首组实际像素宽克隆足量副本并计算匀速时长（46px/s），避免任何尺寸出现空段或跳帧
 const PULSE_SPEED = 46; let lastPulseHtml = "";
 function makePulseClone(setEl) {
@@ -303,7 +303,7 @@ function renderAll() {
     $("briefing").innerHTML = liveSync.marketLiveHtml() + briefing; $("sec-briefing").hidden = !$("briefing").children.length;
     $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
     panels.renderBelowFold(); const baro = renderBarometer(ed, map.geo() || state.geo);
-    $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; renderJump(); mobileTabs.syncBar(); syncPulse();
+    $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; fitShips(); renderJump(); mobileTabs.syncBar(); syncPulse();
   });
 }
 function fail(err) {

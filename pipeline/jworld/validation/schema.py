@@ -349,16 +349,9 @@ def validate_edition(
             err(f"data.chokepoints[{index}] 缺少 name/name_zh")
         elif item.get("lag_days") is not None and (not _is_int(item["lag_days"]) or item["lag_days"] < 0):
             err(f"data.chokepoints[{index}].lag_days 必须是非负整数")
-    if data.get("yields") is not None and not isinstance(data["yields"], dict):
-        err("data.yields 必须是对象或 null")
-    if data.get("fx") is not None and not isinstance(data["fx"], dict):
-        err("data.fx 必须是对象或 null")
-    if data.get("markets") is not None and not isinstance(data["markets"], dict):
-        err("data.markets 必须是对象或 null")
-    if data.get("ashare") is not None and not isinstance(data["ashare"], dict):
-        err("data.ashare 必须是对象或 null")
-    if data.get("calendar") is not None and not isinstance(data["calendar"], dict):
-        err("data.calendar 必须是对象或 null")
+    for key in ("yields", "fx", "markets", "ashare", "calendar", "us_macro"):
+        if data.get(key) is not None and not isinstance(data[key], dict):
+            err(f"data.{key} 必须是对象或 null")
     ashare = data.get("ashare")
     if isinstance(ashare, dict):
         if ashare.get("session") is not None and ashare.get("session") not in ("closed", "intraday", "prev_close"):
@@ -378,6 +371,9 @@ def validate_edition(
         for key in ("economic", "fed_speakers", "earnings"):
             if calendar.get(key) is not None and not isinstance(calendar[key], list):
                 err(f"data.calendar.{key} 必须是数组")
+    us_macro = data.get("us_macro")
+    if isinstance(us_macro, dict) and (not isinstance(us_macro.get("items"), list) or any(not isinstance(r, dict) or not isinstance(r.get("id"), str) or not _is_num(r.get("value")) for r in us_macro["items"])):
+        err("data.us_macro.items 必须是数组，且每项含 id 与数值 value")
     fed_rates = data.get("fed_rates")
     if fed_rates is not None:
         if not isinstance(fed_rates, dict): err("data.fed_rates 必须是对象或 null")

@@ -906,6 +906,28 @@ input { caret-color: var(--accent); }
 .cal-row.is-done .cal-r span:not(.act) b { color: var(--ink-2); font-weight: 500; }
 .cal-link { display: inline-flex !important; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--fs-sm); font-weight: 600; }
 
+/* 日程卡 + 美国经济速览同栏：整列与左边 A 股复盘等高，最后一张卡吃掉剩余高度 */
+.brief-col { grid-column: span 6; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.brief-col > .tile:last-child { flex: 1 1 auto; }
+.t-usm { display: flex; flex-direction: column; }
+.usm { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; margin-top: 14px; }
+/* 手机上保持两列：去掉小走势线，数值和前值照常显示 */
+@container (max-width: 420px) { .usm-sp { display: none; } .usm-c { padding: 10px; } .usm-v { font-size: 20px; } }
+.usm > li { display: flex; min-width: 0; }
+.usm-c { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--fill-2); color: var(--ink); transition: background-color 160ms, transform 160ms var(--ease-out); }
+.usm-c:active { transform: scale(0.985); }
+.usm-k { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); }
+.usm-k b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usm-k small { flex: none; font-size: 11px; color: var(--ink-2); }
+.usm-m { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.usm-v { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.usm-v small { margin-left: 2px; font-family: var(--font-ui); font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); }
+.usm-sp { flex: none; width: 80px; height: 26px; }
+.usm-sp path { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; opacity: 0.85; }
+.usm-d { display: flex; gap: 8px; font-size: var(--fs-xs); color: var(--ink-2); }
+.usm-d i { font-style: normal; color: var(--ink); font-weight: 600; }
+.usm-h { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* 美联储利率预期与 FOMC（左栏市场押注与路径，右栏官方 SEP 点阵图，统一底栏） */
 .t-fed { grid-column: span 12; }
 .t-fed .tile-h .sub em { margin-left: 6px; font-style: normal; color: var(--accent-ink); font-weight: 600; }
@@ -1052,13 +1074,15 @@ input { caret-color: var(--accent); }
 .baro .t-markets { grid-column: span 8; }
 .baro .t-fx { grid-column: span 4; }
 .baro .t-ships { grid-column: span 5; }
-.baro .t-yields { grid-column: span 3; }
-.baro .t-quakes { grid-column: span 4; }
+.baro .t-yields, .baro .t-quakes { grid-column: span 7; }
+/* 海上咽喉在左边纵跨两行，国债与地震灾害在右边上下叠；咽喉显示的条数由 fitShips 按右栏高度补齐，不留白 */
+.baro:has(.t-yields):has(.t-quakes) .t-ships { grid-row: span 2; }
 /* 旧版次没有全球市场卡：改成 4+8 / 6+6 两行，不留半行空白 */
 @media (min-width: 1280px) {
-  .baro:not(:has(.t-markets)) .t-ships { grid-column: span 8; }
+  .baro:not(:has(.t-markets)) .t-ships { grid-column: span 8; grid-row: auto; }
   .baro:not(:has(.t-markets)) .t-yields, .baro:not(:has(.t-markets)) .t-quakes { grid-column: span 6; }
 }
+/* 旧版次没有全球市场卡：改成 4+8 / 6+6 两行，不留半行空白 */
 .mk-groups { display: grid; gap: 18px; margin-top: 14px; }
 @container (min-width: 620px) { .mk-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; } }
 .mk-groups .stock { gap: 10px; }
@@ -1083,6 +1107,12 @@ input { caret-color: var(--accent); }
 .fx-seg > button { height: 24px; padding: 0 10px; font-size: var(--fs-xs); }
 
 .ychart { display: block; width: 100%; max-width: 460px; height: auto; margin: 14px auto 4px; overflow: visible; }
+/* 卡够宽时曲线与表格左右并排，省一半高度 */
+@container (min-width: 600px) {
+  .yl-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: center; margin-top: 10px; }
+  .yl-body .ychart { margin: 0 auto; }
+  .yl-body .ytab { margin-top: 0; }
+}
 .ychart text { font-family: var(--font-num, ui-monospace, monospace); font-size: 10px; fill: var(--ink-2); }
 .ychart .yc-yl { text-anchor: end; }
 .ychart .yc-xl { text-anchor: middle; }
@@ -1395,6 +1425,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .schip:hover { background: var(--fill); }
   .thcard:hover { transform: translateY(-1px); box-shadow: var(--shadow-float); }
   .thm-row:hover { background: var(--fill); }
+  .usm-c:hover { background: var(--fill); }
   .ccard:hover { transform: translateY(-2px); box-shadow: var(--shadow-float); }
   .jump-pill button:hover { background: var(--fill-2); color: var(--ink); }
   .ar-item:hover { transform: translateY(-1px); box-shadow: var(--shadow-float); }
@@ -1403,12 +1434,15 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 /* ---------- 响应式 ---------- */
 @media (max-width: 1279px) {
   .baro .t-markets { grid-column: span 12; }
-  .baro .t-fx, .baro .t-ships { grid-column: span 6; }
-  .baro .t-yields, .baro .t-quakes { grid-column: span 6; }
+  /* 中屏：汇率 + 国债在左边上下叠，海上咽喉在右边纵跨两行补齐高度，地震灾害独占一行 */
+  .baro .t-fx, .baro .t-ships, .baro .t-yields { grid-column: span 6; }
+  .baro .t-quakes { grid-column: span 12; }
+  .baro:has(.t-yields):has(.t-quakes) .t-ships { grid-row: auto; }
+  .baro:has(.t-fx):has(.t-yields) .t-ships { grid-row: span 2; }
   .threads .tile { grid-column: span 6; }
 }
 @media (max-width: 1099px) {
-  .brief-grid .tile { grid-column: span 12; }
+  .brief-grid .tile, .brief-grid .brief-col { grid-column: span 12; }
 }
 @media (max-width: 959px) {
   /* 手机端原生 App 式外壳：100dvh 固定框架 + 底部 4 格 Tab Bar；地球首屏不纵向滚动 */

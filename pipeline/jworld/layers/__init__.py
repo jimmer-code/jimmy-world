@@ -95,6 +95,7 @@ from .calendar import (
     calendar,
 )
 from .fed_dotplot import latest_sep_url, parse_dot_plot
+from .us_macro import build_item, parse_fred_csv, us_macro
 from .fed_rates import (
     build_fed_rates,
     fed_rates,

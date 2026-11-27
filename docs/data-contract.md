@@ -243,6 +243,20 @@ site/data/
       }
     },
 
+    "us_macro": {                               // 可选：美国经济基本面（2026-11-27 新增，抓不到为 null）。来源圣路易斯联储 FRED 公开 CSV，免注册；
+      "asof": "2026-11-27T10:00:00Z",           // 同比 / 环比 / 月度增量 / 单位换算全部由 pipeline 确定性算好，web 只展示；单项抓不到就不出那一项
+      "source": "fred", "source_label": "圣路易斯联储 FRED",
+      "items": [                                // 顺序与 id：cpi / core_cpi / core_pce（同比 %）、unemployment（%）、payrolls（较上月增量，万人）、
+                                                // jobless_claims（周度，万人）、gdp（实际 GDP 季环比折年率 %）、retail_sales（环比 %）、mortgage30（%）、sentiment（指数）
+        { "id": "cpi", "series": "CPIAUCSL", "name": "CPI 同比", "value": 3.7, "prev": 3.4, "change": 0.3,
+          "unit": "%",                          // % | 万人 | ""（指数）
+          "freq": "M",                          // M 月 | Q 季 | W 周
+          "period": "2026-09-01",               // 该值所属期：月度 = 当月 1 日、季度 = 季初、周度 = 截止日；缺同比基期的月份（如 FRED 缺 2025-10 CPI）自动往前退一期
+          "spark": [2.9, 3.0],                  // 最近 24 月 / 26 周 / 12 季，和 value 同口径
+          "url": "https://fred.stlouisfed.org/series/CPIAUCSL" }
+      ]
+    },
+
     // 新：确定性事实层。全部由 layers.compute_derived_facts(data) 用纯 Python 从上面的数据算出，LLM 只能引用、不许自己推。
     // 每项都有 text：可以直接写进正文的中文陈述；数据缺失时 state="unknown"，text 写明「缺失：禁止判断…」，web 不展示 derived_facts
     "derived_facts": {
