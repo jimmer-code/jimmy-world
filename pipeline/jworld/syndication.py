@@ -8,11 +8,17 @@ import tempfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+from html import escape
 from pathlib import Path
 
-MAX_RSS_ITEMS = 15
+MAX_RSS_ITEMS = 15          # 每一版取 top + deep 最多 15 条
+MAX_FEED_ITEMS = 60         # 合并近 24 小时后整个 feed 的上限
 DEFAULT_SITE_URL = "https://world.acity.me"
 BEIJING = timezone(timedelta(hours=8))
+ATOM_NS = "http://www.w3.org/2005/Atom"
+CAT_ZH = {"conflict": "冲突", "politics": "政治", "economy": "经济", "tech": "科技",
+          "disaster": "灾害", "society": "社会", "science": "科学"}
+ET.register_namespace("atom", ATOM_NS)
 
 
 def _xml_text(value) -> str:
@@ -67,23 +73,14 @@ def _stories(edition: dict) -> list[dict]:
 
 
 def _rss_stories(edition: dict) -> list[dict]:
+    """top 在前、其余 deep 补足，按 id 去重。"""
     stories = _stories(edition)
     by_id = {story.get("id"): story for story in stories}
-    ordered: list[dict] = []
-    seen = set()
-
-    def add(story: dict | None) -> None:
-        if not story or story.get("id") in seen:
-            return
-        seen.add(story.get("id"))
-        ordered.append(story)
-
-    for story_id in (edition or {}).get("top") or []:
-        add(by_id.get(story_id))
-    for story in stories:
-        if story.get("tier") == "deep":
-            add(story)
-    return ordered[:MAX_RSS_ITEMS]
+    picks: dict = {}
+    for story in [by_id.get(i) for i in (edition or {}).get("top") or []] + [s for s in stories if s.get("tier") == "deep"]:
+        if story:
+            picks.setdefault(story.get("id"), story)
+    return list(picks.values())[:MAX_RSS_ITEMS]
 
 
 def _story_link(site: str, edition_id: str, story: dict) -> str:
@@ -91,47 +88,66 @@ def _story_link(site: str, edition_id: str, story: dict) -> str:
 
 
 def _description(story: dict) -> str:
+    """HTML 正文（阅读器按 HTML 渲染，段落不会挤成一团）；文字先转义再拼标签。"""
     parts = []
     brief = _inline(story.get("brief"))
     if brief:
-        parts.append(brief)
-    for key, label in (
-        ("why", "为什么重要"),
-        ("market_reaction", "市场反应"),
-        ("watch_next", "后续看点"),
-    ):
+        parts.append(f"<p>{escape(brief, quote=False)}</p>")
+    for key, label in (("why", "为什么重要"), ("market_reaction", "市场反应"), ("watch_next", "后续看点")):
         text = _inline(story.get(key))
         if text:
-            parts.append(f"{label}：{text}")
-    return "\n\n".join(parts)
+            parts.append(f"<p><strong>{label}</strong>：{escape(text, quote=False)}</p>")
+    place = _inline(story.get("place") or story.get("country"))
+    if place:
+        parts.append(f"<p><small>地点：{escape(place, quote=False)}</small></p>")
+    return "".join(parts)
 
 
-def build_rss(edition: dict, site_url: str = DEFAULT_SITE_URL) -> str:
-    """本期 top 优先、其余 deep 补足（最多 15 条）的 RSS 2.0 XML。"""
+def _guid(edition_id: str, story: dict) -> str:
+    """跨版次稳定：同一件事沿用 event_key，7 档版次只推一次；旧版次没有 event_key 时退回「版次:序号」。"""
+    return str(story.get("event_key") or f"{edition_id}:{story.get('id')}")
+
+
+def feed_items(edition: dict, recent: list[dict] | None = None) -> list[tuple[str, str, dict]]:
+    """本版（top 在前）+ 近 24 小时往期版次（新的在前）的 (guid, 版次 id, 事件)；同一 guid 只留最新一版的写法。"""
+    seen: set[str] = set()
+    rows: list[tuple[str, str, dict]] = []
+    for doc in [edition or {}, *(recent or [])]:
+        edition_id = str(doc.get("id") or "")
+        for story in _rss_stories(doc):
+            guid = _guid(edition_id, story)
+            if guid not in seen:
+                seen.add(guid)
+                rows.append((guid, edition_id, story))
+    return rows[:MAX_FEED_ITEMS]
+
+
+def build_rss(edition: dict, site_url: str = DEFAULT_SITE_URL, recent: list[dict] | None = None) -> str:
+    """近 24 小时各版 top 优先、deep 补足的事件合成一个 RSS 2.0：一件事一条，guid 跨版次稳定。"""
     site = _site(site_url)
-    edition_id = str((edition or {}).get("id") or "")
     root = ET.Element("rss", {"version": "2.0"})
     channel = ET.SubElement(root, "channel")
     _sub(channel, "title", "今日世界")
     _sub(channel, "link", site + "/")
+    ET.SubElement(channel, f"{{{ATOM_NS}}}link",
+                  {"href": f"{site}/data/feed.xml", "rel": "self", "type": "application/rss+xml"})
     _sub(channel, "description", (edition or {}).get("headline") or "今日世界上发生了什么")
     _sub(channel, "language", "zh-CN")
     built = _rfc2822((edition or {}).get("generated"))
     if built:
         _sub(channel, "lastBuildDate", built)
-
-    for story in _rss_stories(edition or {}):
+    for guid_text, edition_id, story in feed_items(edition or {}, recent):
         item = ET.SubElement(channel, "item")
-        story_id = story.get("id")
         _sub(item, "title", story.get("title") or "未命名事件")
         _sub(item, "link", _story_link(site, edition_id, story))
         guid = ET.SubElement(item, "guid", {"isPermaLink": "false"})
-        guid.text = _xml_text(f"{edition_id}:{story_id}")
-        published = _rfc2822(story.get("published_at"), (edition or {}).get("generated"))
+        guid.text = _xml_text(guid_text)
+        # 首次进入本站的时间：原始报道时间可能早一天，阅读器里会被排到后面像旧闻
+        published = _rfc2822(story.get("first_seen"), (edition or {}).get("generated"))
         if published:
             _sub(item, "pubDate", published)
         if story.get("cat"):
-            _sub(item, "category", story.get("cat"))
+            _sub(item, "category", CAT_ZH.get(story.get("cat"), story.get("cat")))
         _sub(item, "description", _description(story))
 
     ET.indent(root, space="  ")
@@ -223,11 +239,11 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
-def write_syndication(out_dir: str | Path, edition: dict) -> dict:
-    """原子写出 out_dir/feed.xml 与 out_dir/llms.txt，返回路径。"""
+def write_syndication(out_dir: str | Path, edition: dict, recent: list[dict] | None = None) -> dict:
+    """原子写出 out_dir/feed.xml 与 out_dir/llms.txt，返回路径；recent 是近 24 小时往期版次（新的在前）。"""
     out_dir = Path(out_dir)
     feed_path = out_dir / "feed.xml"
     llms_path = out_dir / "llms.txt"
-    _atomic_write_text(feed_path, build_rss(edition))
+    _atomic_write_text(feed_path, build_rss(edition, recent=recent))
     _atomic_write_text(llms_path, build_llms_txt(edition))
     return {"feed": str(feed_path), "llms": str(llms_path)}

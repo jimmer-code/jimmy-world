@@ -181,15 +181,19 @@ def test_build_rss_is_parseable_escaped_ordered_and_capped():
     assert first.findtext("link") == "https://world.acity.me/#e=2026-11-24-21&s=5"
     assert first.findtext("guid") == "2026-11-24-21:5"
     assert first.find("guid").get("isPermaLink") == "false"
-    assert parsedate_to_datetime(first.findtext("pubDate")).isoformat() == "2026-11-24T13:00:00+00:00"  # published_at 缺失回退 generated
-    assert first.findtext("category") == "economy"
+    assert parsedate_to_datetime(first.findtext("pubDate")).isoformat() == "2026-11-24T13:00:00+00:00"  # first_seen 缺失回退 generated
+    assert first.findtext("category") == "经济"
     description = first.findtext("description")
-    for expected in ("第5段。", "为什么重要：影响链条5", "市场反应：市场反应5", "后续看点：后续看点5"):
+    for expected in ("<p>第5段。", "<strong>为什么重要</strong>：影响链条5", "<strong>市场反应</strong>：市场反应5",
+                     "<strong>后续看点</strong>：后续看点5", "地点：北京，中国"):
         assert expected in description
+    assert channel.find("{http://www.w3.org/2005/Atom}link").get("href") == "https://world.acity.me/data/feed.xml"
 
     second = items[1]
     assert second.findtext("title") == "事件2"
-    assert parsedate_to_datetime(second.findtext("pubDate")).isoformat() == "2026-11-24T12:00:00+00:00"
+    doc["stories"][2]["first_seen"] = "2026-11-24T07:00:00Z"   # pubDate = 首次进入本站的时间，不是原始报道时间
+    second = ET.fromstring(build_rss(doc)).findall("./channel/item")[1]
+    assert parsedate_to_datetime(second.findtext("pubDate")).isoformat() == "2026-11-24T07:00:00+00:00"
 
 
 def test_build_rss_includes_top_first_then_only_deep_stories():
@@ -288,3 +292,36 @@ def test_syndication_module_stdlib_only_and_file_size_caps():
     }
     for file, cap in caps.items():
         assert len(file.read_text(encoding="utf-8").splitlines()) <= cap
+
+
+def test_rss_one_item_per_event_across_editions_within_24h(tmp_path):
+    """同一件事 7 档版次只推一次（guid = event_key），近 24 小时往期独有的事件并进来，更早的或无 event_key 的旧版次不混。"""
+    from jworld import edition as ed
+
+    def doc(eid, gen, stories):
+        return {"id": eid, "generated": gen, "headline": "h", "top": [s["id"] for s in stories], "stories": stories}
+
+    old = doc("2026-11-27-12", "2026-11-27T04:00:00Z", [
+        {"id": 0, "title": "旧写法", "event_key": "k-fcc", "first_seen": "2026-11-27T01:00:00Z", "cat": "tech"},
+        {"id": 1, "title": "只在午间版", "event_key": "k-noon", "first_seen": "2026-11-27T04:00:00Z", "cat": "tech"}])
+    stale = doc("2026-11-26-09", "2026-11-26T01:00:00Z", [{"id": 0, "title": "超过一天", "event_key": "k-old"}])
+    legacy = doc("2026-11-27-09", "2026-11-27T01:00:00Z", [{"id": 0, "title": "旧版无 key"}])
+    cur = doc("2026-11-27-15", "2026-11-27T07:00:00Z", [
+        {"id": 0, "title": "新写法", "event_key": "k-fcc", "first_seen": "2026-11-27T01:00:00Z", "cat": "tech"}])
+    for d in (old, stale, legacy, cur):
+        ed.atomic_write_json(tmp_path / "editions" / f"{d['id']}.json", d)
+    recent = ed.recent_editions(tmp_path, cur)
+    assert [d["id"] for d in recent] == ["2026-11-27-12"]
+    items = ET.fromstring(build_rss(cur, recent=recent)).findall("./channel/item")
+    assert [(i.findtext("guid"), i.findtext("title")) for i in items] == [("k-fcc", "新写法"), ("k-noon", "只在午间版")]
+    assert items[1].findtext("link").endswith("#e=2026-11-27-12&s=1")
+
+
+def test_first_seen_carries_event_key_and_legacy_guid():
+    from jworld import edition as ed
+
+    prev = {"id": "2026-11-27-12", "generated": "2026-11-27T04:00:00Z",
+            "stories": [{"id": 3, "first_seen": "2026-11-27T01:00:00Z", "event_key": "k1"}, {"id": 4}]}
+    stories = [{"id": 0}, {"id": 1}, {"id": 2}]
+    ed.apply_first_seen(stories, prev, {0: 3, 1: 4}, "2026-11-27T07:00:00Z")
+    assert [s["event_key"] for s in stories] == ["k1", "2026-11-27-12:4", "2026-11-27T07:00:00Z#2"]
