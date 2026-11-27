@@ -83,7 +83,7 @@
   --g-nodata: rgba(120, 120, 128, 0.16);
 
   /* 地球：浅色「瓷质图集」 */
-  --g-ocean-hi: #eff5fc; --g-ocean-mid: #d2e1f2; --g-ocean-lo: #adc4df;
+  --g-ocean-hi: #f4f9fe; --g-ocean-mid: #dceaf7; --g-ocean-lo: #b7cde6;
   --g-land: #fdfcf8; --g-land-dim: rgba(40, 40, 45, 0.055); --g-border: rgba(118, 106, 88, 0.42);
   --g-grat: rgba(60, 90, 130, 0.1); --g-outline: rgba(60, 90, 130, 0.22);
   --g-atmo: rgba(150, 188, 245, 0.5); --g-atmo-mid: rgba(160, 196, 246, 0.18); --g-atmo-0: rgba(170, 200, 248, 0);
@@ -96,6 +96,9 @@
   --g-sel: rgba(0, 113, 227, 0.17); --g-sel-line: rgba(0, 102, 204, 0.55); --g-hover: rgba(0, 113, 227, 0.09); --g-thread: rgba(88, 86, 214, 0.11);
   --g-label-bg: rgba(255, 255, 255, 0.95); --g-label-ink: #1d1d1f; --g-label-line: rgba(0, 0, 0, 0.08); --g-label-shadow: rgba(15, 25, 45, 0.14);
   --g-ring: #ffffff; --g-pin-shadow: rgba(15, 25, 45, 0.3); --g-bubble: #ffffff; --g-bubble-ink: #1d1d1f;
+  /* 地球表面质感（map/surface.js）：海洋深度分层 / 赤道与回归线 / 陆地浮起投影 / 极地冰盖 / 球缘菲涅尔辉光；浅色不画城市灯光与晨昏暖边 */
+  --g-depth-1: rgba(64, 120, 196, 0.15); --g-depth-2: rgba(40, 88, 176, 0.13);
+  --g-lat: rgba(60, 100, 150, 0.3); --g-land-lift: rgba(48, 78, 125, 0.2); --g-ice: #edf4fc; --g-fresnel: rgba(196, 218, 250, 0.4);
 }
 
 [data-theme="dark"] {
@@ -153,19 +156,23 @@
   --lv-red: #ff453a; --lv-orange: #ff9f0a; --lv-green: #30d158; --qk: #ff9f0a;
 
   /* 地球：深色「轨道之夜」 */
-  --g-ocean-hi: #1b3462; --g-ocean-mid: #0f2142; --g-ocean-lo: #060e1f;
+  --g-ocean-hi: #21406f; --g-ocean-mid: #142a50; --g-ocean-lo: #08142a;
   --g-land: #34425b; --g-land-dim: rgba(0, 0, 0, 0.3); --g-border: rgba(165, 195, 245, 0.3);
   --g-grat: rgba(130, 168, 235, 0.085); --g-outline: rgba(130, 168, 235, 0.22);
   --g-atmo: rgba(70, 132, 255, 0.58); --g-atmo-mid: rgba(60, 120, 250, 0.2); --g-atmo-0: rgba(50, 110, 240, 0);
   --g-shadow: initial; --g-rim: rgba(125, 175, 255, 0.6); --g-shade: rgba(0, 0, 0, 0.42);
   --g-spec: rgba(150, 190, 255, 0.11); --g-spec-0: rgba(150, 190, 255, 0);
-  --g-night: #000000; --g-night-a: 0.3; --g-stars: 1; --g-star: #dfe8ff;
+  --g-night: #000000; --g-night-a: 0.42; --g-stars: 1; --g-star: #dfe8ff;
   --g-heat-1: rgba(10, 132, 255, 0.14); --g-heat-2: rgba(10, 132, 255, 0.24); --g-heat-3: rgba(10, 132, 255, 0.36); --g-heat-4: rgba(10, 132, 255, 0.5); --g-heat-5: rgba(10, 132, 255, 0.66);
   --g-count: #409cff; --g-label-sub: #a1a1a6;
   --g-lane: #4aa3ff; --g-ship: #8cc8ff;
   --g-sel: rgba(10, 132, 255, 0.3); --g-sel-line: rgba(64, 156, 255, 0.75); --g-hover: rgba(10, 132, 255, 0.15); --g-thread: rgba(125, 122, 255, 0.17);
   --g-label-bg: rgba(26, 31, 42, 0.93); --g-label-ink: #f5f5f7; --g-label-line: rgba(255, 255, 255, 0.12); --g-label-shadow: rgba(0, 0, 0, 0.55);
   --g-ring: #f5f5f7; --g-pin-shadow: rgba(0, 0, 0, 0.65); --g-bubble: #1b2130; --g-bubble-ink: #f5f5f7;
+  --g-depth-1: rgba(2, 8, 24, 0.3); --g-depth-2: rgba(1, 4, 16, 0.3);
+  --g-lat: rgba(140, 175, 240, 0.16); --g-land-lift: rgba(0, 0, 0, 0.5); --g-ice: #59687f; --g-fresnel: rgba(78, 140, 255, 0.5);
+  /* 夜面城市灯光（亮度 0 即关闭）与晨昏线暖边 */
+  --g-city: 255, 204, 140; --g-city-a: 0.9; --g-dusk: rgba(255, 160, 90, 0.3);
 }
 
 .cc-conflict { --cat: var(--c-conflict); --cat-pin: var(--c-conflict-pin); --cat-t: var(--c-conflict-t); --cat-on: var(--c-conflict-on); --cat-soft: var(--c-conflict-soft); }

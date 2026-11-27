@@ -3,7 +3,7 @@
 - 为所有不可变静态资源生成 8 位 SHA-256 内容指纹，输出到 <out>/assets/（支持 Cache-Control: immutable 一年强缓存）
 - 将 web/js/main.js 打包压缩为单文件 assets/app.<hash>.js（消除 23 个模块请求；esbuild 不可用时自动退回按文件压缩）
 - 压缩 web/css/app.css 并重写内部字体路径为指纹路径 assets/<font>.<hash>.woff2
-- 重写 index.html 引用与 data-countries-src，并生成带构建版本号与预缓存清单的 sw.js
+- 重写 index.html 引用与 data-countries-src / data-cities-src / data-bathy-src，并生成带构建版本号与预缓存清单的 sw.js
 - 对所有文本/JSON/JS/CSS/HTML 资源生成最高压缩比 .br / .zst / .gz 预压缩文件，配合 Caddy file_server precompressed 零 CPU 响应
 """
 
@@ -141,6 +141,17 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     (assets / countries_hashed).write_bytes(countries_raw)
     manifest["data/countries.json"] = f"assets/{countries_hashed}"
 
+    # 3b. 地球表面数据（cities.json 夜面城市灯光 / bathy.json 海洋等深面）：前端低优先级懒加载，不进预缓存
+    surface_attrs = ""
+    for name in ("cities", "bathy"):
+        data_src = src / "data" / f"{name}.json"
+        if data_src.exists():
+            data_raw = data_src.read_bytes()
+            data_hashed = f"{name}.{short_hash(data_raw)}.json"
+            (assets / data_hashed).write_bytes(data_raw)
+            manifest[f"data/{name}.json"] = f"assets/{data_hashed}"
+            surface_attrs += f' data-{name}-src="assets/{data_hashed}"'
+
     # 4. 静态图片素材原样复制（OG 封面、应用图标、赞赏收款码）；路径保持 img/ 便于社交爬虫与长按保存
     img_src = src / "img"
     if img_src.exists():
@@ -173,7 +184,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     html = (src / "index.html").read_text(encoding="utf-8")
     html = html.replace(
         '<html lang="zh-CN" data-theme="light">',
-        f'<html lang="zh-CN" data-theme="light" data-countries-src="assets/{countries_hashed}">',
+        f'<html lang="zh-CN" data-theme="light" data-countries-src="assets/{countries_hashed}"{surface_attrs}>',
         1,
     )
     for orig_name, hashed_name in font_map.items():

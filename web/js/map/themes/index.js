@@ -5,6 +5,7 @@ import { TAU, NE_Y } from "../projection.js";
 import { createNewsTheme } from "./news.js";
 import { createShippingTheme } from "./shipping.js";
 import { createStocksTheme } from "./stocks.js";
+import { createSurface, shadeStops } from "../surface.js";
 
 export function createThemes(rc) {
   const news = createNewsTheme(rc);
@@ -12,6 +13,7 @@ export function createThemes(rc) {
   const stocks = createStocksTheme(rc);
   const byMode = { news, ships: shipping, stocks };
   const active = () => byMode[rc.st.mode] || news;
+  const surface = createSurface(rc);
   let starCache = null;
   let gradCache = null;
 
@@ -38,7 +40,7 @@ export function createThemes(rc) {
 
   function sceneGrads(cx, cy, R, isFlat) {
     const { ctx, pal } = rc;
-    const key = `${cx.toFixed(1)}|${cy.toFixed(1)}|${R.toFixed(1)}|${isFlat ? 1 : 0}|${pal.oceanHi}|${pal.atmo}|${pal.shade}|${pal.shadow}`;
+    const key = `${cx.toFixed(1)}|${cy.toFixed(1)}|${R.toFixed(1)}|${isFlat ? 1 : 0}|${pal.oceanHi}|${pal.atmo}|${pal.shade}|${pal.fresnel}|${pal.shadow}`;
     if (gradCache && gradCache.key === key) return gradCache;
     let shadow = null;
     if (pal.shadow) {
@@ -64,8 +66,7 @@ export function createThemes(rc) {
       ocean.addColorStop(1, pal.oceanMid);
     }
     const shade = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R);
-    shade.addColorStop(0, "rgba(0,0,0,0)");
-    shade.addColorStop(1, pal.shade);
+    for (const [t, c] of shadeStops(pal.shade, pal.fresnel)) shade.addColorStop(t, c);
     const spec = ctx.createRadialGradient(cx - R * 0.42, cy - R * 0.5, 0, cx - R * 0.42, cy - R * 0.5, R * 0.95);
     spec.addColorStop(0, pal.spec);
     spec.addColorStop(1, pal.spec0);
@@ -227,20 +228,16 @@ export function createThemes(rc) {
     path(rc.SPHERE);
     ctx.fillStyle = grads.ocean;
     ctx.fill();
+    surface.ocean();  // 海洋深度分层
     // 经纬网（只露在海面上）
     ctx.beginPath();
     path(rc.GRAT);
     ctx.lineWidth = 0.5;
     ctx.strokeStyle = pal.grat;
     ctx.stroke();
-    // 陆地 + 国界：一次几何
-    ctx.beginPath();
-    path(rc.LAND);
-    ctx.fillStyle = pal.land;
-    ctx.fill();
-    ctx.lineWidth = 0.5;
-    ctx.strokeStyle = pal.border;
-    ctx.stroke();
+    surface.lats();
+    // 陆地 + 国界：一次几何（含纸面浮起投影与极地冰盖）
+    surface.land();
 
     // 第一阶段：专题国家色批（要闻热度 / 股市涨跌与无数据斜纹）必须在夜影与球体光照之下。
     // 冲突国家 / 主线国家 / 选中国家 / 汇率色阶
@@ -261,6 +258,7 @@ export function createThemes(rc) {
       ctx.globalAlpha = pal.nightA / 4;
       for (const ring of rc.projection.nightPaths()) { ctx.beginPath(); path(ring); ctx.fill(); }
       ctx.globalAlpha = 1;
+      surface.night(R);
     }
     // 球体明暗：边缘暗角 + 左上高光 + 边缘光
     if (gl > 0.01) {

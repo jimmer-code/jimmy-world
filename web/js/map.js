@@ -89,6 +89,9 @@ export function createMap({ el, on }) {
       // 航运警示色（--g-ship-*）与股市无数据底（--g-nodata）由 app.css 提供；缺失时用内置兜底，不报错
       shipOk: g("--g-ship-ok", dark ? "#8198b3" : "#7487a0"), shipWarn: g("--g-ship-warn", dark ? "#ff9f0a" : "#ff9500"), shipDanger: g("--g-ship-danger", dark ? "#ff453a" : "#ff3b30"),
       nodata: g("--g-nodata", dark ? "rgba(255,255,255,0.07)" : "rgba(110,110,115,0.10)"),
+      // 表面质感（map/surface.js）：变量缺省即关闭对应效果
+      depth: [1, 2].map((i) => g(`--g-depth-${i}`)), lat: g("--g-lat"), landLift: g("--g-land-lift"), ice: g("--g-ice"), fresnel: g("--g-fresnel"),
+      city: g("--g-city"), cityA: Number(g("--g-city-a", "0")) || 0, dusk: g("--g-dusk"),
       lv: { red: g("--lv-red"), orange: g("--lv-orange"), green: g("--lv-green") }, qk: g("--qk"),
       cat: Object.fromEntries(CAT_KEYS.map((k) => [k, { c: g(`--c-${k}`), pin: g(`--c-${k}-pin`), on: g(`--c-${k}-on`, "#fff") }])),
     }; rc.pal.nodataPat = hatch(rc.pal.nodata); rc.textCache.clear(); rc.groupsCache = null;

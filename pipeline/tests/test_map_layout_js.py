@@ -263,17 +263,19 @@ def test_china_feature_includes_taiwan_geometry():
 
 
 def test_xmas_schedule_beijing_boundaries_and_overrides():
-    """圣诞皮肤按北京时间 12/1 00:00 自动开启、12/27 00:00 结束；world-beta 常开，?xmas= 可强制开关。"""
+    """圣诞季按北京时间 12/1 00:00 开始、12/27 00:00 结束；正式站自动开启受 XMAS_AUTO 总开关控制（当前关）；world-beta 常开，?xmas= 可强制开关。"""
     mod = WEB_JS / "xmas" / "schedule.js"
     out = json.loads(run_node(
         """
         const m = await import(process.argv[1]);
         const d = (iso) => new Date(iso);
         console.log(JSON.stringify({
-          beforeStartProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-11-30T15:59:59Z") }),
-          atStartProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-11-30T16:00:00Z") }),
-          atEndProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-26T15:59:59Z") }),
-          afterEndProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-26T16:00:00Z") }),
+          auto: m.XMAS_AUTO,
+          beforeStart: m.isChristmasSeason(d("2026-11-30T15:59:59Z")),
+          atStart: m.isChristmasSeason(d("2026-11-30T16:00:00Z")),
+          atEnd: m.isChristmasSeason(d("2026-12-26T15:59:59Z")),
+          afterEnd: m.isChristmasSeason(d("2026-12-26T16:00:00Z")),
+          prodInSeason: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-10T03:00:00Z") }),
           betaBeforeStart: m.shouldEnableXmas({ hostname: "world-beta.acity.me", now: d("2026-11-27T03:00:00Z") }),
           betaForceOff: m.shouldEnableXmas({ hostname: "world-beta.acity.me", search: "?xmas=0", now: d("2026-12-10T03:00:00Z") }),
           prodForceOn: m.shouldEnableXmas({ hostname: "world.acity.me", search: "?xmas=1", now: d("2026-06-01T03:00:00Z") }),
@@ -286,10 +288,12 @@ def test_xmas_schedule_beijing_boundaries_and_overrides():
         mod.as_uri(),
     ))
     assert out == {
-        "beforeStartProd": False,
-        "atStartProd": True,
-        "atEndProd": True,
-        "afterEndProd": False,
+        "auto": False,
+        "beforeStart": False,
+        "atStart": True,
+        "atEnd": True,
+        "afterEnd": False,
+        "prodInSeason": False,  # 总开关关闭：正式站季内也不自动开启
         "betaBeforeStart": True,
         "betaForceOff": False,
         "prodForceOn": True,
@@ -298,6 +302,26 @@ def test_xmas_schedule_beijing_boundaries_and_overrides():
         "daysXmas": 0,
         "daysDec26": None,
     }
+
+
+def test_globe_surface_pure_helpers():
+    """地球表面质感：辉光预合成进暗角渐变（端点与 alpha 单调）、夜面城市按晨昏线筛选。"""
+    surface = WEB_JS / "map" / "surface.js"
+    out = json.loads(run_node(
+        "globalThis.d3={geoNaturalEarth1Raw:()=>[1,1]};const m=await import(process.argv[1]);"
+        "const a=(c)=>Number(/,([\\d.]+)\\)$/.exec(c)[1]);"
+        "const s=m.shadeStops('rgba(40, 65, 105, 0.17)','rgba(196, 218, 250, 0.6)');"
+        "const plain=m.shadeStops('rgba(0, 0, 0, 0.42)','');"
+        "const n=m.nightCities([120,0,4, -60,0,3, 30,0,1],[120,0]);"
+        "console.log(JSON.stringify({ts:s.map(x=>x[0]),as:s.map(x=>a(x[1])),last:s.at(-1)[1],plain,n}));",
+        surface.as_uri(),
+    ))
+    assert out["ts"] == sorted(out["ts"]) and out["ts"][0] == 0 and out["ts"][-1] == 1
+    assert out["as"] == sorted(out["as"]) and out["as"][0] == 0
+    assert out["as"][-1] == pytest.approx(0.6 + 0.17 * 0.4, abs=1e-3)  # 球缘：辉光 over 暗角
+    assert out["plain"] == [[0, "rgba(0,0,0,0)"], [1, "rgba(0, 0, 0, 0.42)"]]  # 无辉光退回原两色标
+    n = out["n"]  # 夜心城市全亮；恰在晨昏线上的淡淡亮一点；昼面（距夜心 180°）的滤掉
+    assert n[:4] == [120, 0, 4, 1] and n[4:7] == [30, 0, 1] and 0.1 < n[7] < 0.2 and len(n) == 8
 
 
 def test_refactored_frontend_file_size_guards():
