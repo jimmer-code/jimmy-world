@@ -13,6 +13,8 @@ exec 9>/tmp/jimmy-world-beta.lock
 flock -n 9 || { echo "=== beta skipped: previous run still active ==="; exit 0; }
 
 set -a; . "$PROD_ENV"; set +a
+# 灰度实验：按「对中国读者的重要性」打分（正式站默认 global）
+export JW_JEV_LENS="${JW_JEV_LENS:-china}"
 
 echo "=== world-beta $(date -u +%FT%TZ) start ==="
 mkdir -p "$OUT/editions"
