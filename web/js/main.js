@@ -12,7 +12,7 @@ import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
 import { initChangelog } from "./changelog.js";
-import { initSponsor } from "./sponsor.js"; import { initShare } from "./share.js";
+import { initSponsor } from "./sponsor.js"; import { initShare } from "./share.js"; import { initXmas } from "./xmas/index.js";
 import { createMobileTabs, renderHeadline } from "./mobile-tabs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +29,7 @@ const state = {
 const map = createMap({ el: $("map"), on: {
   story: (id) => drawer.openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
   country: (ids, zh, iso) => drawer.openList({ title: zh, ids: drawer.sortIds(ids), country: iso }),
-} }); const panels = createPanels({ threadsEl: $("threads"), catalogEl: $("catalog"), catalogCountEl: $("catN") });
+} }); initXmas(); const panels = createPanels({ threadsEl: $("threads"), catalogEl: $("catalog"), catalogCountEl: $("catN") });
 const drawer = createDrawer({
   state, map, panels, els: { railEl, sheetEl, sheetBody, scrim, readerEl, readerBody, readerScrim, archiveModal },
   onThreadClear: (opts) => setThread(null, opts), onModeNews: () => setMode("news"), onStoryStep: (id) => mobileTabs.syncCardToStory(id),

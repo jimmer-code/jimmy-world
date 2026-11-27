@@ -146,8 +146,11 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     if img_src.exists():
         shutil.copytree(img_src, out / "img")
 
-    # 5. CSS 字体路径重写 + 压缩 + 指纹化
+    # 5. CSS 字体路径重写 + 季节样式并入 + 压缩 + 指纹化（生产保持单文件 CSS 零额外请求）
     css_text = (src / "css" / "app.css").read_text(encoding="utf-8")
+    xmas_css = src / "css" / "xmas.css"
+    if xmas_css.exists():
+        css_text += "\n" + xmas_css.read_text(encoding="utf-8")
     for orig_name, hashed_name in font_map.items():
         css_text = css_text.replace(f"../fonts/{orig_name}", hashed_name)
     css_min = _minify_css(css_text.encode("utf-8"), esbuild_cmd, bundle)
@@ -177,6 +180,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
         html = html.replace(f'href="fonts/{orig_name}"', f'href="assets/{hashed_name}"')
     html = html.replace('href="data/countries.json"', f'href="assets/{countries_hashed}"')
     html = html.replace('href="css/app.css"', f'href="assets/{css_hashed}"')
+    html = re.sub(r'\n?<link rel="stylesheet" href="css/xmas\.css">', "", html)
     html = html.replace('src="vendor/d3-geo.min.js"', f'src="assets/{d3_hashed}"')
     if bundled_mode and js_hashed:
         html = re.sub(

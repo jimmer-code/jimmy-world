@@ -13,6 +13,7 @@ import { createTooltip } from "./map/tooltip.js";
 import { createThemes } from "./map/themes/index.js";
 
 const MORPH_MS = 900; const VIEW_KEY = "jworld.view"; const AUTO_KEY = "jworld.autorotate";
+const mapIso = (iso) => (iso === "TWN" || iso === "HKG" || iso === "MAC" ? "CHN" : iso);
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, val) { try { localStorage.setItem(k, val); } catch { /* 无痕模式不记 */ } },
@@ -172,7 +173,7 @@ export function createMap({ el, on }) {
       rc.ed = edition; const all = (edition.stories || []).filter((s) => s && s.id != null); rc.byId = new Map(all.map((s) => [s.id, s]));
       rc.topRank = new Map((edition.top || []).filter((id) => rc.byId.has(id)).slice(0, 5).map((id, i) => [id, i]));
       rc.stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)); rc.storyIso = new Map();
-      for (const s of all) if (s.iso3) { if (!rc.storyIso.has(s.iso3)) rc.storyIso.set(s.iso3, []); rc.storyIso.get(s.iso3).push(s.id); }
+      for (const s of all) { const iso = mapIso(s.iso3); if (iso) { if (!rc.storyIso.has(iso)) rc.storyIso.set(iso, []); rc.storyIso.get(iso).push(s.id); } }
       rc.lanes = (edition.data?.chokepoints || []).length ? buildLanes(edition.data.chokepoints) : []; rc.st.focusQ = null;
       if (countries !== rc.mountedCountries) {
         rc.feats = (countries?.features || []).filter((f) => f.properties?.iso);
@@ -196,7 +197,7 @@ export function createMap({ el, on }) {
     },
     setThread(ids, arcs = []) {
       rc.st.thread = ids ? new Set(ids) : null; rc.st.arcs = arcs;
-      rc.threadIso = new Set((ids || []).map((id) => rc.byId.get(id)?.iso3).filter(Boolean)); rc.groupsCache = null; rc.tt.hideTip(true);
+      rc.threadIso = new Set((ids || []).map((id) => mapIso(rc.byId.get(id)?.iso3)).filter(Boolean)); rc.groupsCache = null; rc.tt.hideTip(true);
       if (ids?.length) {
         const t = rc.camera.fitTarget(ids.map((id) => rc.byId.get(id)).filter(Boolean).map((s) => [s.lng, s.lat]), { maxZ: 3 });
         if (t) rc.camera.flyTo(t);

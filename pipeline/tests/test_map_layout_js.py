@@ -227,12 +227,86 @@ def test_share_card_pure_helpers():
     assert out["edition"]["mode"] == "edition" and out["edition"]["url"] == "https://world.acity.me/"
 
 
+def test_china_feature_includes_taiwan_geometry():
+    """countries.json 中台湾归入中国 CHN MultiPolygon，点击与着色均与中国联动。"""
+    vendor = ROOT / "web" / "vendor" / "d3-geo.min.js"
+    countries = ROOT / "web" / "data" / "countries.json"
+    out = json.loads(run_node(
+        """
+        import fs from "node:fs";
+        import { createRequire } from "node:module";
+        const req = createRequire(import.meta.url);
+        req(process.argv[1]);
+        const doc = JSON.parse(fs.readFileSync(process.argv[2], "utf-8"));
+        const chn = doc.features.find((f) => f.properties?.iso === "CHN");
+        const twn = doc.features.find((f) => f.properties?.iso === "TWN");
+        console.log(JSON.stringify({
+          hasTwn: Boolean(twn),
+          chnType: chn?.geometry?.type,
+          polyCount: chn?.geometry?.coordinates?.length,
+          hasBeijing: d3.geoContains(chn, [116.4, 39.9]),
+          hasHainan: d3.geoContains(chn, [109.7, 19.2]),
+          hasTaiwan: d3.geoContains(chn, [121.0, 23.7]),
+        }));
+        """,
+        str(vendor),
+        str(countries),
+    ))
+    assert out == {
+        "hasTwn": False,
+        "chnType": "MultiPolygon",
+        "polyCount": 3,
+        "hasBeijing": True,
+        "hasHainan": True,
+        "hasTaiwan": True,
+    }
+
+
+def test_xmas_schedule_beijing_boundaries_and_overrides():
+    """圣诞皮肤按北京时间 12/1 00:00 自动开启、12/27 00:00 结束；world-beta 常开，?xmas= 可强制开关。"""
+    mod = WEB_JS / "xmas" / "schedule.js"
+    out = json.loads(run_node(
+        """
+        const m = await import(process.argv[1]);
+        const d = (iso) => new Date(iso);
+        console.log(JSON.stringify({
+          beforeStartProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-11-30T15:59:59Z") }),
+          atStartProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-11-30T16:00:00Z") }),
+          atEndProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-26T15:59:59Z") }),
+          afterEndProd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-26T16:00:00Z") }),
+          betaBeforeStart: m.shouldEnableXmas({ hostname: "world-beta.acity.me", now: d("2026-11-27T03:00:00Z") }),
+          betaForceOff: m.shouldEnableXmas({ hostname: "world-beta.acity.me", search: "?xmas=0", now: d("2026-12-10T03:00:00Z") }),
+          prodForceOn: m.shouldEnableXmas({ hostname: "world.acity.me", search: "?xmas=1", now: d("2026-06-01T03:00:00Z") }),
+          daysDec1: m.daysUntilChristmas(d("2026-12-01T02:00:00Z")),
+          daysEve: m.daysUntilChristmas(d("2026-12-24T02:00:00Z")),
+          daysXmas: m.daysUntilChristmas(d("2026-12-25T02:00:00Z")),
+          daysDec26: m.daysUntilChristmas(d("2026-12-26T02:00:00Z")),
+        }));
+        """,
+        mod.as_uri(),
+    ))
+    assert out == {
+        "beforeStartProd": False,
+        "atStartProd": True,
+        "atEndProd": True,
+        "afterEndProd": False,
+        "betaBeforeStart": True,
+        "betaForceOff": False,
+        "prodForceOn": True,
+        "daysDec1": 24,
+        "daysEve": 1,
+        "daysXmas": 0,
+        "daysDec26": None,
+    }
+
+
 def test_refactored_frontend_file_size_guards():
     files = [
         WEB_JS / "map.js", WEB_JS / "main.js", WEB_JS / "drawer.js", WEB_JS / "live-sync.js",
         WEB_JS / "archive.js", WEB_JS / "changelog.js", WEB_JS / "sponsor.js", WEB_JS / "share.js",
         WEB_JS / "mobile-tabs.js", WEB_JS / "mobile-cards.js", WEB_JS / "fedwatch.js",
         *sorted((WEB_JS / "map").rglob("*.js")),
+        *sorted((WEB_JS / "xmas").rglob("*.js")),
     ]
     for path in dict.fromkeys(files):
         limit = 250 if path.name == "map.js" and path.parent == WEB_JS else 300 if path.name in {"main.js", "share.js"} else 180 if path.name == "sponsor.js" else 450

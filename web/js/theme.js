@@ -2,13 +2,16 @@
 // 地球 canvas 监听 <html data-theme> 的变化自己重读调色板，这里不用通知它。
 const KEY = "jworld.theme";
 const META = { light: "#f5f5f7", dark: "#07090e" };
+const XMAS_META = { light: "#f6f2ea", dark: "#07100c" };
 
 export const getTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 
 export function setTheme(t) {
   const theme = t === "dark" ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", META[theme]);
+  const r = document.documentElement;
+  r.dataset.theme = theme;
+  const pal = r.dataset.season === "xmas" ? XMAS_META : META;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", pal[theme]);
   try { localStorage.setItem(KEY, theme); } catch { /* 无痕模式记不住，不影响切换 */ }
   syncButtons();
 }

@@ -21,12 +21,13 @@
 <meta name="twitter:description" content="可拖动旋转的 3D 交互地球，每日要闻与主线进展，配套 A 股复盘、美股日程与全球数据。">
 <meta name="twitter:image" content="https://world.acity.me/img/og-cover.png">
 <title>今日世界</title>
-<script>try{if(localStorage.getItem("jworld.theme")==="dark"){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]').content="#07090e"}}catch(e){}</script>
+<script>try{var r=document.documentElement,d=localStorage.getItem("jworld.theme")==="dark",q=new URLSearchParams(location.search).get("xmas"),b=new Date(Date.now()+288e5),x=q==="0"||q==="off"||q==="false"?0:q==="1"||q==="on"||q==="true"||/^world-beta\./i.test(location.hostname)||(b.getUTCMonth()===11&&b.getUTCDate()>=1&&b.getUTCDate()<=26);if(d)r.dataset.theme="dark";if(x)r.dataset.season="xmas";var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=x?(d?"#07100c":"#f6f2ea"):(d?"#07090e":"#f5f5f7")}catch(e){}</script>
 <link rel="preload" href="fonts/jetbrains-mono-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="data/countries.json" as="fetch" crossorigin fetchpriority="high">
 <link rel="preload" href="data/latest.json" as="fetch" crossorigin fetchpriority="high">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%230071e3'/%3E%3Cpath d='M3.6 12h16.8M12 3.4c2.4 2.3 3.6 5.2 3.6 8.6s-1.2 6.3-3.6 8.6M12 3.4C9.6 5.7 8.4 8.6 8.4 12s1.2 6.3 3.6 8.6' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/xmas.css">
 <!-- dev-modulepreload:start -->
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/util.js">
@@ -53,6 +54,10 @@
 <link rel="modulepreload" href="js/share.js">
 <link rel="modulepreload" href="js/mobile-cards.js">
 <link rel="modulepreload" href="js/mobile-tabs.js">
+<link rel="modulepreload" href="js/xmas/index.js">
+<link rel="modulepreload" href="js/xmas/schedule.js">
+<link rel="modulepreload" href="js/xmas/scene.js">
+<link rel="modulepreload" href="js/xmas/below.js">
 <!-- dev-modulepreload:end -->
 <script defer src="vendor/d3-geo.min.js" fetchpriority="high"></script>
 <script type="module" src="js/main.js" fetchpriority="high"></script>

@@ -174,6 +174,9 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
     assert 'data-countries-src="assets/countries.' in html
     assert "vendor/d3-geo.min.js" not in html
     assert "css/app.css" not in html
+    assert "css/xmas.css" not in html
+    css_file = dist / info["manifest"]["css/app.css"]
+    assert re.search(r'data-season="?xmas"?', css_file.read_text(encoding="utf-8"))
     if info["bundled"]:
         assert "dev-modulepreload:start" not in html
         assert 'src="assets/app.' in html

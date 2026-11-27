@@ -1,0 +1,167 @@
+/* 圣诞季节皮肤（仅 html[data-season="xmas"] 生效，其余时间零侵入）：
+   1. 区分市场红绿的规则：红涨绿跌、类别色、航运警示色一个都不改；
+   2. 界面强调色与新闻热度改为香槟金；底色为暖羊皮纸浅色 / 深云杉夜色；
+   3. 圣诞红（蔓越莓深红）与云杉墨绿只用在画出来的装饰元素上。 */
+
+html[data-season="xmas"]:not([data-theme="dark"]) {
+  --bg: #f6f2ea; --surface: #fffcf6; --surface-2: #fdfaf3; --sunk: #f6f2ea;
+  --ink: #241f1a; --ink-2: #6b6259; --ink-3: #8a8178;
+  --line: rgba(60, 45, 25, 0.1); --line-2: rgba(60, 45, 25, 0.06);
+  --accent: #94661b; --accent-ink: #7f5716; --accent-soft: rgba(160, 112, 34, 0.11);
+  --focus: rgba(148, 102, 27, 0.55); --select: rgba(160, 112, 34, 0.17);
+  --glass: rgba(255, 252, 246, 0.74); --glass-strong: rgba(253, 250, 243, 0.88); --glass-rail: rgba(255, 252, 246, 0.84); --glass-line: rgba(60, 45, 25, 0.09);
+  --stage-bg: radial-gradient(105% 92% at 46% 42%, #fffdf8 0%, #f8f4ec 50%, #eee8dd 100%);
+  --g-ocean-hi: #e8f0eb; --g-ocean-mid: #c5d8cd; --g-ocean-lo: #95b3a4;
+  --g-land: #fffaf0; --g-border: rgba(125, 100, 70, 0.42);
+  --g-grat: rgba(60, 85, 65, 0.1); --g-outline: rgba(60, 85, 65, 0.22);
+  --g-atmo: rgba(238, 214, 165, 0.45); --g-atmo-mid: rgba(240, 220, 175, 0.15); --g-atmo-0: rgba(240, 220, 175, 0);
+  --g-shade: rgba(50, 60, 45, 0.15); --g-night: #22302a;
+  --g-heat-1: #f6edd5; --g-heat-2: #eedba8; --g-heat-3: #e2c27a; --g-heat-4: #d0a44c; --g-heat-5: #b5852c;
+  --g-count: #7f5716; --g-lane: #94661b; --g-ship: #7f5716;
+  --g-sel: rgba(160, 112, 34, 0.17); --g-sel-line: rgba(127, 87, 22, 0.55); --g-hover: rgba(160, 112, 34, 0.09);
+
+  --xm-spruce-1: #143a2c; --xm-spruce-2: #1c4a38; --xm-spruce-3: #275d47; --xm-spruce-4: #377257; --xm-spruce-5: #5a8d6f;
+  --xm-holly: #1b4a37; --xm-holly-hi: #3f7a5e;
+  --xm-berry: #a3182f; --xm-berry-hi: #e46374; --xm-berry-lo: #5e0c1b;
+  --xm-gold: #c39a45; --xm-gold-hi: #f6e3ae; --xm-gold-lo: #86611f;
+  --xm-bulb: 236, 168, 64; --xm-snow: 120, 140, 128; --xm-snowfield: #ffffff; --xm-snowshade: #ebe6dc;
+  --xm-cap-top: #ffffff; --xm-cap-bot: #f2f5f3; --xm-cap-rim: rgba(255, 255, 255, 0.95);
+  --xm-cap-sh1: rgba(78, 92, 84, 0.22); --xm-cap-sh2: rgba(78, 92, 84, 0.08);
+  --xm-foil-line: rgba(178, 134, 52, 0.34); --xm-foil-glow: rgba(226, 184, 98, 0.11);
+  --xm-wire: rgba(120, 92, 48, 0.34);
+}
+
+html[data-season="xmas"][data-theme="dark"] {
+  --bg: #07100c; --surface: #0f1814; --surface-2: #131e19; --sunk: #0a130f;
+  --ink: #f4f2ea; --ink-2: #a8ada4; --ink-3: #8e938a;
+  --accent: #9a6d20; --accent-ink: #e7bf6e; --accent-soft: rgba(230, 180, 90, 0.14);
+  --focus: rgba(231, 191, 110, 0.6); --select: rgba(230, 180, 90, 0.26);
+  --glass: rgba(14, 24, 19, 0.62); --glass-strong: rgba(16, 26, 21, 0.86); --glass-rail: rgba(13, 22, 18, 0.78);
+  --stage-bg: radial-gradient(100% 90% at 46% 40%, #12241c 0%, #08120e 54%, #050a08 100%);
+  --g-ocean-hi: #173530; --g-ocean-mid: #0c2220; --g-ocean-lo: #051110;
+  --g-land: #3a4038; --g-border: rgba(230, 220, 190, 0.24);
+  --g-grat: rgba(220, 215, 180, 0.07); --g-outline: rgba(220, 215, 180, 0.18);
+  --g-atmo: rgba(230, 190, 120, 0.3); --g-atmo-mid: rgba(230, 190, 120, 0.1); --g-atmo-0: rgba(230, 190, 120, 0);
+  --g-rim: rgba(240, 210, 150, 0.42); --g-spec: rgba(240, 215, 170, 0.08); --g-spec-0: rgba(240, 215, 170, 0); --g-star: #fbf1dc;
+  --g-heat-1: rgba(232, 192, 112, 0.16); --g-heat-2: rgba(232, 192, 112, 0.26); --g-heat-3: rgba(232, 192, 112, 0.38); --g-heat-4: rgba(232, 192, 112, 0.52); --g-heat-5: rgba(232, 192, 112, 0.68);
+  --g-count: #e7bf6e; --g-lane: #e7bf6e; --g-ship: #f3dca8;
+  --g-sel: rgba(230, 180, 90, 0.28); --g-sel-line: rgba(231, 191, 110, 0.75); --g-hover: rgba(230, 180, 90, 0.14);
+  --g-label-bg: rgba(18, 28, 23, 0.93); --g-bubble: #17231d;
+
+  --xm-spruce-1: #0c2219; --xm-spruce-2: #133126; --xm-spruce-3: #1d4434; --xm-spruce-4: #2b5c47; --xm-spruce-5: #4a7f64;
+  --xm-holly: #24553f; --xm-holly-hi: #4f8a6c;
+  --xm-berry: #c02a40; --xm-berry-hi: #f08a99; --xm-berry-lo: #6e1121;
+  --xm-gold: #d9b66f; --xm-gold-hi: #fbedc4; --xm-gold-lo: #94702f;
+  --xm-bulb: 255, 204, 128; --xm-snow: 232, 238, 230; --xm-snowfield: #1d2a24; --xm-snowshade: #15201b;
+  --xm-cap-top: rgba(206, 224, 214, 0.34); --xm-cap-bot: rgba(46, 70, 58, 0.06); --xm-cap-rim: rgba(232, 244, 236, 0.44);
+  --xm-cap-sh1: rgba(0, 0, 0, 0.42); --xm-cap-sh2: rgba(0, 0, 0, 0.18);
+  --xm-foil-line: rgba(226, 188, 112, 0.28); --xm-foil-glow: rgba(226, 188, 112, 0.075);
+  --xm-wire: rgba(210, 184, 130, 0.26);
+}
+
+/* 顶栏：圣诞倒计时 + 戴圣诞帽的地球标 */
+[data-season="xmas"] .xm-count {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; white-space: nowrap;
+  font-size: var(--fs-xs); font-weight: 600; color: var(--accent-ink); background: var(--accent-soft);
+}
+[data-season="xmas"] .xm-count svg { flex: none; }
+[data-season="xmas"] .xm-count .num { font-size: 12.5px; }
+[data-season="xmas"] .brand-mark { overflow: visible; }
+[data-season="xmas"] .brand-mark .xm-hat { fill: var(--xm-berry); stroke: none; }
+[data-season="xmas"] .brand-mark .xm-trim { fill: #fff; stroke: rgba(0, 0, 0, 0.18); stroke-width: 0.5; }
+@media (max-width: 599px) { [data-season="xmas"] .xm-count { display: none; } }
+
+/* 卡片悬停极轻暖金边 */
+@media (hover: hover) {
+  [data-season="xmas"] .tile:hover,
+  [data-season="xmas"] .ccard:hover { border-color: color-mix(in srgb, var(--xm-gold) 34%, var(--line-2)); }
+}
+
+/* 区块标题后的微插画 */
+[data-season="xmas"] .xm-hico { display: inline-block; width: 25px; height: 25px; margin-left: 8px; vertical-align: -3px; transform-origin: 50% 15%; }
+[data-season="xmas"] .xm-hico svg { width: 100%; height: 100%; display: block; overflow: visible; }
+[data-season="xmas"] .sec:hover .xm-hico { animation: xm-wiggle 900ms var(--ease-out) 1; }
+@keyframes xm-wiggle { 0% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 55% { transform: rotate(7deg); } 80% { transform: rotate(-3deg); } 100% { transform: rotate(0); } }
+
+/* 卡片样式 1：烫金冬日信笺框 */
+[data-season="xmas"] .tile.xm-foil,
+[data-season="xmas"] .ccard.xm-foil {
+  position: relative;
+  border-color: var(--xm-foil-line);
+  background-image: radial-gradient(240px 150px at 100% 0%, var(--xm-foil-glow), transparent 72%);
+  box-shadow: var(--shadow-1), inset 0 0 0 1px color-mix(in srgb, var(--xm-gold) 16%, transparent);
+}
+[data-season="xmas"] .xm-foil-mark {
+  position: absolute; right: 12px; bottom: 10px; pointer-events: none;
+  color: var(--xm-gold); opacity: 0.36; line-height: 0;
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+}
+[data-season="xmas"] .xm-foil:hover .xm-foil-mark { opacity: 0.72; transform: rotate(15deg) scale(1.08); }
+
+/* 卡片样式 2：檐角半幅薄雪 */
+[data-season="xmas"] .tile.xm-snowy,
+[data-season="xmas"] .ccard.xm-snowy { position: relative; }
+[data-season="xmas"] #catalog .cgrid > li:has(.xm-snowy) { content-visibility: visible; }
+[data-season="xmas"] .xm-cap { position: absolute; left: 0; right: 0; top: -6px; height: 18px; pointer-events: none; z-index: 2; }
+[data-season="xmas"] .xm-cap svg { display: block; overflow: visible; }
+[data-season="xmas"] .xm-cap-fill { filter: drop-shadow(0 0.6px 0.7px var(--xm-cap-sh1)) drop-shadow(0 1.6px 2.2px var(--xm-cap-sh2)); }
+[data-season="xmas"] .xm-cap-rim { fill: none; stroke: var(--xm-cap-rim); stroke-width: 0.9; stroke-linecap: round; }
+[data-season="xmas"] .xm-cap i {
+  position: absolute; top: 8px; width: 2.8px; height: 2.8px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 0.5px rgba(70, 88, 78, 0.25); opacity: 0;
+}
+html[data-season="xmas"][data-theme="dark"] .xm-cap i { background: rgba(232, 242, 236, 0.85); box-shadow: none; }
+[data-season="xmas"] .xm-snowy:hover .xm-cap i { animation: xm-fall 1400ms ease-in var(--d) 1; }
+@keyframes xm-fall { 0% { opacity: 0; transform: translate(0, 0); } 12% { opacity: 0.95; } 100% { opacity: 0; transform: translate(var(--x), 42px); } }
+
+/* 卡片样式 3：檐下极细微光串灯 */
+[data-season="xmas"] .tile.xm-lit { position: relative; }
+[data-season="xmas"] .xm-lights { position: absolute; left: 0; right: 0; top: -1px; height: 18px; pointer-events: none; z-index: 2; }
+[data-season="xmas"] .xm-lights svg { display: block; overflow: visible; }
+[data-season="xmas"] .xm-lwire { fill: none; stroke: var(--xm-wire); stroke-width: 0.85; stroke-linecap: round; }
+[data-season="xmas"] .xm-lh { fill: rgba(var(--xm-bulb), 0.34); }
+[data-season="xmas"] .xm-lc { fill: #fff6dc; stroke: rgba(var(--xm-bulb), 0.75); stroke-width: 0.5; }
+html[data-season="xmas"][data-theme="dark"] .xm-lh { fill: rgba(var(--xm-bulb), 0.44); }
+[data-season="xmas"] .xm-lbulb { animation: xm-twinkle var(--lt) ease-in-out var(--ld) infinite alternate; }
+@keyframes xm-twinkle { 0% { opacity: 0.48; } 100% { opacity: 1; } }
+
+/* 卡片样式 4：角标手绘松枝冬青 */
+[data-season="xmas"] .tile.xm-has-sprig,
+[data-season="xmas"] .ccard.xm-has-sprig { position: relative; }
+[data-season="xmas"] .xm-sprig {
+  position: absolute; right: 8px; bottom: 4px; pointer-events: none; z-index: 1;
+  opacity: 0.84; transform-origin: 85% 80%; transition: transform 280ms var(--ease-out), opacity 240ms;
+}
+[data-season="xmas"] .ccard > .xm-sprig {
+  top: 6px; bottom: auto; right: 10px;
+  transform: scale(0.76) scaleY(-1); transform-origin: 85% 20%;
+}
+[data-season="xmas"] .xm-sprig svg { display: block; overflow: visible; }
+[data-season="xmas"] .tile.xm-has-sprig:hover .xm-sprig { opacity: 1; transform: rotate(-4deg) scale(1.04); }
+[data-season="xmas"] .ccard.xm-has-sprig:hover .xm-sprig { opacity: 1; transform: scale(0.8) scaleY(-1) rotate(4deg); }
+
+/* 页脚雪夜小镇：桌面无缝接入页脚；手机端随 .foot 一并隐藏 */
+[data-season="xmas"] .xm-scene { position: relative; height: 164px; margin-top: 48px; }
+[data-season="xmas"] .xm-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+[data-season="xmas"] .xm-greet {
+  position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); margin: 0;
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: var(--fs-md); font-weight: 600; letter-spacing: 0.12em; color: var(--ink-2); white-space: nowrap;
+}
+[data-season="xmas"] .xm-greet svg { animation: xm-twinkle 3.2s ease-in-out infinite alternate; }
+[data-season="xmas"] .xm-scene + .foot {
+  margin-top: 0; border-top: 0; background: var(--xm-snowfield); max-width: none;
+  padding-left: max(var(--gutter), calc((100% - 1680px) / 2 + var(--gutter)));
+}
+@media (max-width: 959px) {
+  [data-season="xmas"] .xm-scene { display: none !important; }
+  [data-season="xmas"] .xm-sprig { opacity: 0.78; transform: scale(0.88); }
+  [data-season="xmas"] .ccard > .xm-sprig { transform: scale(0.74) scaleY(-1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-season="xmas"] .sec:hover .xm-hico,
+  [data-season="xmas"] .xm-snowy:hover .xm-cap i,
+  [data-season="xmas"] .xm-lbulb,
+  [data-season="xmas"] .xm-greet svg { animation: none; }
+}
