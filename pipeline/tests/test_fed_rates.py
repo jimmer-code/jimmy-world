@@ -276,3 +276,39 @@ console.log(JSON.stringify({
     assert out["overlay"]["surprise"] == "hawkish"
     assert out["overlay"]["actual"] == 4.5 and out["overlay"]["expected"] == 4.25
     assert out["banner"] is True
+
+
+@pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
+def test_fedwatch_bars_sum_tail_and_dot_columns_short_count():
+    """11-27 15:00 实例：<0.5% 的降息尾部并成一行（3.4+0.3 对上偏鸽 3.7%），远期年份 17 点要注明。"""
+    fed = {
+        "current": {"low": 3.75, "high": 4.0},
+        "next_meeting": {"id": "2026-12", "time_bj": "2026-12-10 03:00", "release_at": "2026-12-09T19:00:00Z",
+                         "outcomes": [{"key": "cut_50p", "bp": -50, "label": "降息 ≥50bp", "prob": 0.1},
+                                      {"key": "cut_25", "bp": -25, "label": "降息 25bp", "prob": 0.2},
+                                      {"key": "hold", "bp": 0, "label": "维持不变", "prob": 3.4},
+                                      {"key": "hike_25", "bp": 25, "label": "加息 25bp", "prob": 94.2},
+                                      {"key": "hike_50p", "bp": 50, "label": "加息 ≥50bp", "prob": 2.0}],
+                         "consensus": {"key": "hike_25", "bp": 25, "label": "加息 25bp", "prob": 94.2,
+                                       "target_low": 4.0, "target_high": 4.25}},
+        "meetings": [{"id": "2026-12", "consensus_label": "加息 25bp", "consensus_prob": 94.2},
+                     {"id": "2027-01", "time_bj": "2027-01-28 03:00", "consensus_label": "加息 25bp", "consensus_prob": 54.1}],
+        "dot_plot": {"label": "2026年9月", "participants": 18, "columns": [
+            {"key": "2026", "label": "2026", "median": 4.125, "dots": [[3.875, 2], [4.125, 12], [4.375, 4]]},
+            {"key": "2028", "label": "2028", "median": 3.875, "dots": [[3.125, 4], [3.375, 1], [3.625, 3], [3.875, 5], [4.125, 4]]},
+            {"key": "2029", "label": "2029", "median": 3.625, "dots": [[2.875, 1], [3.125, 4], [3.375, 2], [3.625, 7], [3.875, 3]]},
+            {"key": "longer_run", "label": "长期", "median": 3.25, "dots": [[3.0, 18]]}]},
+    }
+    script = r'''
+const { fedCard } = await import(process.argv[1]);
+const html = fedCard({ data: { fed_rates: JSON.parse(process.argv[2]) } });
+const bars = [...html.matchAll(/<span class="fb-p num">([\d.]+)%<\/span>/g)].map((m) => Number(m[1]));
+console.log(JSON.stringify({ bars, tail: html.includes("降息（各档合计）"), path: html.includes("当次决议"),
+  meta: (/<span class="fd-meta">([^<]*)<\/span>/.exec(html) || [])[1] || "" }));'''
+    res = subprocess.run([NODE, "--input-type=module", "-e", script,
+                          (Path(__file__).resolve().parents[2] / "web" / "js" / "fedwatch.js").as_uri(), json.dumps(fed)],
+                         capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    assert out["bars"] == [94.2, 3.4, 2.0, 0.3] and out["tail"] and out["path"]
+    assert out["meta"] == "2026年9月发布 · 18 位官员 · 2028 年、2029 年各 17 位给出预测"

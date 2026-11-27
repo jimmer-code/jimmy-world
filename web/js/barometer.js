@@ -107,7 +107,7 @@ function breadthBlock(b, { compact = false } = {}) {
   const ld = num(b.limit_down);
   const k = (cls, label, val) => `<span class="${cls}"><em>${label}</em><b class="num">${fmtNum(val, 0)}</b></span>`;
   return `<div class="breadth${compact ? " is-compact" : ""}">
-    <div class="bb" role="img" aria-label="上涨 ${up} 家，平盘 ${flat} 家，下跌 ${down} 家">${up ? `<i class="up" style="flex-grow:${up}"></i>` : ""}${flat ? `<i class="flat" style="flex-grow:${flat}"></i>` : ""}${down ? `<i class="down" style="flex-grow:${down}"></i>` : ""}</div>
+    <div class="bb" role="img" aria-label="上涨 ${up} 家，${flat ? `平盘 ${flat} 家，` : ""}下跌 ${down} 家">${up ? `<i class="up" style="flex-grow:${up}"></i>` : ""}${flat ? `<i class="flat" style="flex-grow:${flat}"></i>` : ""}${down ? `<i class="down" style="flex-grow:${down}"></i>` : ""}</div>
     <div class="bb-k">${k("bk-up", "上涨", up)}${flat ? k("bk-flat", "平盘", flat) : ""}${k("bk-down", "下跌", down)}${!compact && lu != null ? k("bk-lu", "涨停", lu) : ""}${!compact && ld != null ? k("bk-ld", "跌停", ld) : ""}</div>
   </div>`;
 }
@@ -279,6 +279,9 @@ function calItems(ed) {
   return { c, eco, fed, earn };
 }
 
+// 晚报才叫「今晚美股」，且得真有美股相关条目（美国数据 / 美联储 / 美股财报）；只剩亚洲已公布数据时不冠这个名
+const usFocus = (it) => it.earn.length > 0 || it.fed.length > 0 || it.eco.some((x) => x.country === "美国" || x.country === "US");
+
 export function calendarCard(ed, live = LIVE_OFF) {
   const it = calItems(ed);
   if (!it) return "";
@@ -311,9 +314,9 @@ export function calendarCard(ed, live = LIVE_OFF) {
   });
   const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + earnGroup(earn, live.earnOpen);
   if (!body) return "";
-  const pm = editionKind(ed) === "pm";
+  const pm = editionKind(ed) === "pm" && usFocus(it);
   return `<article class="tile brief" id="baro-calendar">
-    <header class="tile-h"><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header>
+    <header class="tile-h"><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${pm && it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header>
     <div class="cal">${body}</div>
   </article>`;
 }
@@ -373,7 +376,7 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) {
     const earn = it.earn.map((x, i) => [x, i]).sort(([x, i], [y, j]) => earnRank(x) - earnRank(y) || i - j)
       .map(([x]) => x).slice(0, 4);
     if (rows.length || earn.length) {
-      const pm = editionKind(ed) === "pm";
+      const pm = editionKind(ed) === "pm" && usFocus(it);
       parts.push(`<section class="mt-sec">
         <header class="mt-h"><h3>${pm ? "今晚美股" : "今日日程"}</h3><span class="sub">北京时间</span></header>
         ${rows.length ? `<ul class="mt-evs">${rows.join("")}</ul>` : ""}

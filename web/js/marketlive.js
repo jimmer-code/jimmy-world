@@ -140,6 +140,7 @@ function marketBlock(m, title, axis, extra = "", market = "cn") {
   </section>`;
 }
 
+// 口径常量来自 panel nt/collect.py：SPIKE_BAR=2.5 且 5 分钟成交 >2 亿元算一次大单涌入；模型标签＝ENTRY_NET 净申购 ≥100 亿元
 // 国家队：结论 + 可能性刻度 + 成交占比倍数 + 5 分钟柱（每根是这 5 分钟宽基 ETF 占比是平常的几倍，≥1× 抬头，涌入时点亮）
 function ntBlock(nt) {
   const lv = NT_LV[nt.level] ? nt.level : "none";
@@ -159,7 +160,7 @@ function ntBlock(nt) {
     return `<i class="${s.spike ? "is-spike" : br >= 1 ? "is-hi" : ""}" style="height:${Math.max(4, (br / maxBr) * 100).toFixed(0)}%" title="${esc(t)} · ${br.toFixed(2)}×"></i>`;
   }).join("")}<span class="nt-one" style="bottom:${((1 / maxBr) * 100).toFixed(0)}%"></span></div>
     <div class="ml-ax num"><span>9:30</span><span>11:30/13:00</span><span>15:00</span></div>
-    <p class="nt-leg"><span><i class="is-hi"></i>每 5 分钟占比是平常的几倍</span><span><i class="is-spike"></i>大单涌入</span><span><i class="nt-dash"></i>平常水平</span></p>` : "";
+    <p class="nt-leg"><span><i class="is-hi"></i>每 5 分钟占比是平常的几倍</span><span><i class="is-spike"></i>大单涌入：某 5 分钟达平常 2.5 倍且成交超 2 亿元</span><span><i class="nt-dash"></i>平常水平</span></p>` : "";
   const at = nt.session === "closed" ? "收盘" : nt.session === "lunch" ? "午间休市" : nt.time ? `截至 ${esc(nt.time)}` : "";
   return `<section class="ml-mk ml-nt">
     <header class="ml-mh"><h4>国家队</h4><span class="nt-badge nt-${lv === "none" ? "off" : lv}">${NT_LV[lv]}</span>${at ? `<span class="ml-at num">${at}</span>` : ""}</header>
@@ -167,7 +168,7 @@ function ntBlock(nt) {
     <ol class="nt-gauge">${NT_GAUGE.map(([k, t, r]) => `<li class="${p != null && NT_ORDER.indexOf(k) <= NT_ORDER.indexOf(lv) ? "on" : ""}${k === lv ? " cur" : ""}"><i></i><span>${t}</span><em class="num">${r}</em></li>`).join("")}</ol>
     <p class="nt-why">${why}。${num(nt.spikes) ? `大单集中涌入 <b class="num">${num(nt.spikes)}</b> 次${nt.firstSpike ? `，首次 <span class="num">${esc(nt.firstSpike)}</span>` : ""}。` : ""}</p>
     ${bars}
-    <a class="nt-src" href="https://panel.kangupiao.cn/" target="_blank" rel="noopener noreferrer">基于宽基 ETF 成交异常测算 · panel.kangupiao.cn${icon("external", 12)}</a>
+    <a class="nt-src" href="https://panel.kangupiao.cn/" target="_blank" rel="noopener noreferrer">可能性＝模型按宽基 ETF 成交异常估计 21 只重点宽基 ETF 当天净申购 ≥100 亿元的概率 · panel.kangupiao.cn${icon("external", 12)}</a>
   </section>`;
 }
 
