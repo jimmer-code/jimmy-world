@@ -344,11 +344,12 @@ def _d_line(
     top_candidate: bool | None = None,
     store: StoryMetaStore | None = None,
 ) -> str:
-    """D 步每条事件：[#排名/五件大事候选] [N家媒体/M篇] [北京时间] [新鲜度] [状态] 编号. 标题｜简介｜地点。"""
+    """D 步每条事件：编号. [五件大事候选] [N家媒体/M篇] [北京时间] [新鲜度] [状态] 标题｜简介｜地点。
+    行已按排名排好，不再另写「#排名」：排名恒为编号 + 1，两个数字并列时模型会把排名当编号，主线与关联整体错一位。"""
     store = store or default_store()
     superseded = bool(store.get(story).superseded)
     is_top_cand = (rank <= 5 and not superseded) if top_candidate is None else top_candidate
-    tags = [f"[#{rank}/五件大事候选]" if is_top_cand else f"[#{rank}]"]
+    tags = ["[五件大事候选]"] if is_top_cand else []
     unique = int(story.get("sources_unique") or 0)
     total = int(story.get("n") or 0)
     if unique > 0:
