@@ -10,7 +10,7 @@ site/data/
   editions/2026-11-24-09.json
   editions/2026-11-24-21.json
   index.json               # 版次列表，新的在前：[{"id":"2026-11-24-21","generated":"…","headline":"…","stories":28}]
-  feed.xml                 # 本期要闻 RSS 2.0（top 优先 + 其余 deep，最多 15 条）
+  feed.xml                 # 近 24 小时要闻 RSS 2.0（一件事一条，guid = event_key）
   llms.txt                 # 面向 Agent 的 Markdown 站点清单（数据入口 + 本期摘要）
   countries.json           # 国家边界（静态，web 自带一份，pipeline 不生成）
 ```
@@ -67,6 +67,7 @@ site/data/
     "n": 19,                                      // 归并进来的报道篇数
     "sources": [{ "name": "Reuters", "title": "原标题", "url": "https://…", "zh": false }],   // 最多 8 条：每家独立媒体先取 1 条（中文源排前），不足 8 家再补同媒体第 2 条
     "first_seen": "2026-11-23T08:00:00Z",         // 这件事第一次出现在哪一版的时间（跨版次延续时保持不变）
+    "event_key": "2026-11-23T08:00:00Z#4",        // 可选，跨版次稳定的事件标识（随 first_seen 沿用）；RSS guid 用它。上一版没有时沿用旧 guid「版次:序号」
     "status": "developing"                        // new|developing|ongoing，可选，事件演进状态
   }],
 
@@ -288,7 +289,7 @@ site/data/
 
 - `stats.ok_feeds` 是可选的排序字符串数组：本轮成功产出新闻条目的规范化来源名。它只用于跨版次热度口径判断，缺失时旧前端与旧校验器必须忽略。
 - `stories[].scores.heat_trend` 是可选的 `new|up|down|flat|unknown`，`heat_delta_pct` 是可选数字或 `null`。同一事件跨版次延续时，只有两版健康信源集合重叠占比 ≥50% 才比较；旧版次还没有 `ok_feeds` 的过渡期，只允许在本版成功信源数相对上一版相差不超过 40% 时比较。`heat` 缺失、为 0 或口径不可比时写 `unknown` 且 `heat_delta_pct=null`，不得把信源抓挂 / 恢复伪造成热度暴涨或暴跌。可比较时 `>15%` 为 `up`、`<-15%` 为 `down`，其余为 `flat`；新事件为 `new`。
-- `data/feed.xml` 是 UTF-8 RSS 2.0：channel 为「今日世界」，`lastBuildDate` 取本版 `generated`；item 以本版 `top` 优先、其余 `tier="deep"` 补足，最多 15 条。每条含标题、`#e=<edition>&s=<story>` 站内链接、`edition:story` guid、`published_at`（缺失回退 `generated`）pubDate、类别与整合 `brief/why/market_reaction/watch_next` 的 description。
+- `data/feed.xml` 是 UTF-8 RSS 2.0：channel 为「今日世界」（带 `atom:link rel="self"`），`lastBuildDate` 取本版 `generated`；每一版以 `top` 优先、其余 `tier="deep"` 补足取最多 15 条，本版在前、再并入近 24 小时内带 `event_key` 的往期版次，同一 `event_key` 只留最新一版的写法，整个 feed 最多 60 条。每条含标题、`#e=<edition>&s=<story>` 站内链接（指向该事件所在的版次）、guid = `event_key`（缺失回退 `edition:story`）、pubDate = `first_seen`（首次入站时间，缺失回退 `generated`）、中文类别与 HTML description（`brief` 段落 + 为什么重要 / 市场反应 / 后续看点 + 地点）。首页 `<head>` 用 `<link rel="alternate" type="application/rss+xml">` 声明，页脚有订阅链接。
 - `data/llms.txt` 是面向 Agent 的 Markdown 清单：站点简介、`latest.json` / `index.json` / `market-live.json` / `calendar-live.json` / `feed.xml` 数据入口表、本期版次 ID 与北京时间更新时间、总述、今日五件大事和核心主线。
 - `feed.xml` 与 `llms.txt` 随每次 `edition.save()` 用同目录临时文件 + `os.replace` 原子重写，并像 JSON 一样同步 `.gz/.zst/.br` 预压缩副本（压缩器存在时）。
 
