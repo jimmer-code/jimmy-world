@@ -114,6 +114,7 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 - **两种视角**：默认 3D `d3.geoOrthographic`；右上角「3D 地球 / 平面图」切到 `d3.geoNaturalEarth1`，两者之间 900ms 投影插值变形（`geoProjectionMutator`）。选择记在 `localStorage("jworld.view")`。
 - **初始视角**：`rotate([-105, -24])`，即东经 105°、北纬 24° 正对读者。
 - **浅色**：`#f5f5f7` 舞台、陶瓷径向渐变海洋、高光、大气边缘辉光、象牙白陆地、细国界与经纬网、球底柔和投影。**深色**：`#07090e` 带淡星点、深蓝黑海洋、蓝色大气散射、蓝灰陆地、按当前时刻计算的真实晨昏线（4 圈渐变夜影）。
+- **表面质感**（`map/surface.js`，两套主题共用，颜色全走变量，缺省即关）：**海洋深度分层**——Natural Earth 200 m / 4000 m 两层等深面逐层叠半透明色（`--g-depth-1` / `--g-depth-2`），近岸自然留出浅色大陆架，深海平原更深，像地图册里的海底地形（`deploy/build_bathy.py` 用 mapshaper 先合并瓦片再保拓扑抽稀，生成约 6600 点的 `data/bathy.json`，gzip 约 26 KB，低优先级懒加载；投影时临时放粗重采样精度到 2.5px，发布时指纹化为 `data-bathy-src`）；赤道实线 + 回归线 / 极圈虚线（`--g-lat`）；陆地向右下错位 1.4px 的「纸面浮起」投影（`--g-land-lift`，裁剪在球面内）；格陵兰与南极冰盖（`--g-ice`）；球缘内侧菲涅尔辉光（`--g-fresnel`，预合成进球缘暗角渐变，不额外整球填充）。深色另有晨昏线暖色细边（`--g-dusk`）和夜面城市灯光（`--g-city` / `--g-city-a`，Natural Earth 人口 ≥15 万的 2480 座城市，`deploy/build_cities.py` 生成 `data/cities.json`，只在深色懒加载，发布时指纹化为 `data-cities-src`）。性能约束：只填充、不做宽描边（宽描边在软件光栅下最贵）；陆地只投影一次到 Path2D，投影 / 填充 / 国界共用；渐变与光点贴图缓存；夜面城市集合每分钟随晨昏线重算一次。
 - **拖动**：单指 / 鼠标拖动旋转，松手带惯性衰减（τ≈380ms）。
 - **缩放**：滚轮与双指缩放都带阻尼；3D 1–7 倍、平面 1–8 倍。页面正在滚动或已到缩放边界时把滚轮还给页面，不劫持滚动。双击放大。
 - **自转**：极慢（约 1.1°/s），鼠标进入舞台（`#stage` pointerenter，含右栏）、拖动、选中、右栏处于详情时立即平稳暂停（240ms 减速到 0，不是急停），离开舞台且无选中 2.6s 后恢复；右下角按钮开关，记在 `localStorage("jworld.autorotate")`；平面视角下隐藏该按钮；减少动态效果时默认关。
@@ -245,6 +246,7 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 | `map/camera.js` | 拖动惯性、滚轮/双指缩放、自动旋转、大圆飞行、移动端双态触摸锁与 `jw:regionchange` 派发 |
 | `map/layout.js` | **零 DOM 纯几何布局引擎**：Beam-search 五件大事标题卡避让、通用标签碰撞 `placeLabels` 与线段-矩形求交（接入 Node 回归测试） |
 | `map/tooltip.js` | 毛玻璃悬停 / 钉住小卡定位与各专题浮卡模板 |
+| `map/surface.js` | 地球表面质感：海洋深度分层、赤道与回归线、陆地浮起投影、冰盖、球缘菲涅尔辉光、深色晨昏暖边与夜面城市灯光 |
 | `map/themes/` | 两阶段绘制策略：`index.js` 编排光照层序 + `news.js` / `shipping.js` / `stocks.js`（光照层下国家着色 + 光照层上覆盖物与标签） |
 | `lanes.js` | 9 条全球主要航运干道航点与关联咽喉定义 |
 | `detail.js` | 四段式详情、列表、五件大事卡片、`.meta` |
@@ -254,7 +256,7 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 | `livecal.js` | 日程快轨 `calendar-live.json` 纯函数合并与轮询计划 |
 | `marketlive.js` | 大盘走势 / 实时大盘 `market-live.json` 纯函数分时走势、收盘概要与国家队柱图渲染 |
 | `theme.js` | 主题切换与记忆（季节皮肤激活时同步 `meta[name="theme-color"]`） |
-| `xmas/` | 圣诞季节皮肤（`schedule.js` 按北京时间 12/1–12/26 自动开关与 `world-beta` 常开、`scene.js` 雪夜小镇/圣诞树/雪橇/慢雪画布、`below.js` 顶栏与首屏以下装扮、`index.js` 入口；样式见 `web/css/xmas.css`） |
+| `xmas/` | 圣诞季节皮肤（`schedule.js` 按北京时间 12/1–12/26 自动开关（受 `XMAS_AUTO` 总开关控制，当前关闭，正式站不自动启用）与 `world-beta` 常开、`scene.js` 雪夜小镇/圣诞树/雪橇/慢雪画布、`below.js` 顶栏与首屏以下装扮、`index.js` 入口；样式见 `web/css/xmas.css`） |
 | `util.js` | 字典、类别、SVG 图标、格式化、早晚两期筛选 `publicEditions`、旧版次兼容推算、URL 状态 |
 
 注意：`#stage` 用 `data-proj`（`globe` / `flat`），`#rail` 用 `data-pane`（`tabs` / `detail` / `list`）记录状态。`data-view` 只留给视角切换按钮，全局点击委托只认 `button[data-view]`。

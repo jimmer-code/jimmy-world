@@ -1,6 +1,6 @@
 /* 圣诞季节皮肤（仅 html[data-season="xmas"] 生效，其余时间零侵入）：
    1. 区分市场红绿的规则：红涨绿跌、类别色、航运警示色一个都不改；
-   2. 界面强调色与新闻热度改为香槟金；底色为暖羊皮纸浅色 / 深云杉夜色；
+   2. 界面强调色改为香槟金；底色为暖羊皮纸浅色 / 深云杉夜色；地球仪保持日常的蓝色配色（不覆盖任何 --g-* 变量）；
    3. 圣诞红（蔓越莓深红）与云杉墨绿只用在画出来的装饰元素上。 */
 
 html[data-season="xmas"]:not([data-theme="dark"]) {
@@ -11,14 +11,6 @@ html[data-season="xmas"]:not([data-theme="dark"]) {
   --focus: rgba(148, 102, 27, 0.55); --select: rgba(160, 112, 34, 0.17);
   --glass: rgba(255, 252, 246, 0.74); --glass-strong: rgba(253, 250, 243, 0.88); --glass-rail: rgba(255, 252, 246, 0.84); --glass-line: rgba(60, 45, 25, 0.09);
   --stage-bg: radial-gradient(105% 92% at 46% 42%, #fffdf8 0%, #f8f4ec 50%, #eee8dd 100%);
-  --g-ocean-hi: #e8f0eb; --g-ocean-mid: #c5d8cd; --g-ocean-lo: #95b3a4;
-  --g-land: #fffaf0; --g-border: rgba(125, 100, 70, 0.42);
-  --g-grat: rgba(60, 85, 65, 0.1); --g-outline: rgba(60, 85, 65, 0.22);
-  --g-atmo: rgba(238, 214, 165, 0.45); --g-atmo-mid: rgba(240, 220, 175, 0.15); --g-atmo-0: rgba(240, 220, 175, 0);
-  --g-shade: rgba(50, 60, 45, 0.15); --g-night: #22302a;
-  --g-heat-1: #f6edd5; --g-heat-2: #eedba8; --g-heat-3: #e2c27a; --g-heat-4: #d0a44c; --g-heat-5: #b5852c;
-  --g-count: #7f5716; --g-lane: #94661b; --g-ship: #7f5716;
-  --g-sel: rgba(160, 112, 34, 0.17); --g-sel-line: rgba(127, 87, 22, 0.55); --g-hover: rgba(160, 112, 34, 0.09);
 
   --xm-spruce-1: #143a2c; --xm-spruce-2: #1c4a38; --xm-spruce-3: #275d47; --xm-spruce-4: #377257; --xm-spruce-5: #5a8d6f;
   --xm-holly: #1b4a37; --xm-holly-hi: #3f7a5e;
@@ -38,15 +30,6 @@ html[data-season="xmas"][data-theme="dark"] {
   --focus: rgba(231, 191, 110, 0.6); --select: rgba(230, 180, 90, 0.26);
   --glass: rgba(14, 24, 19, 0.62); --glass-strong: rgba(16, 26, 21, 0.86); --glass-rail: rgba(13, 22, 18, 0.78);
   --stage-bg: radial-gradient(100% 90% at 46% 40%, #12241c 0%, #08120e 54%, #050a08 100%);
-  --g-ocean-hi: #173530; --g-ocean-mid: #0c2220; --g-ocean-lo: #051110;
-  --g-land: #3a4038; --g-border: rgba(230, 220, 190, 0.24);
-  --g-grat: rgba(220, 215, 180, 0.07); --g-outline: rgba(220, 215, 180, 0.18);
-  --g-atmo: rgba(230, 190, 120, 0.3); --g-atmo-mid: rgba(230, 190, 120, 0.1); --g-atmo-0: rgba(230, 190, 120, 0);
-  --g-rim: rgba(240, 210, 150, 0.42); --g-spec: rgba(240, 215, 170, 0.08); --g-spec-0: rgba(240, 215, 170, 0); --g-star: #fbf1dc;
-  --g-heat-1: rgba(232, 192, 112, 0.16); --g-heat-2: rgba(232, 192, 112, 0.26); --g-heat-3: rgba(232, 192, 112, 0.38); --g-heat-4: rgba(232, 192, 112, 0.52); --g-heat-5: rgba(232, 192, 112, 0.68);
-  --g-count: #e7bf6e; --g-lane: #e7bf6e; --g-ship: #f3dca8;
-  --g-sel: rgba(230, 180, 90, 0.28); --g-sel-line: rgba(231, 191, 110, 0.75); --g-hover: rgba(230, 180, 90, 0.14);
-  --g-label-bg: rgba(18, 28, 23, 0.93); --g-bubble: #17231d;
 
   --xm-spruce-1: #0c2219; --xm-spruce-2: #133126; --xm-spruce-3: #1d4434; --xm-spruce-4: #2b5c47; --xm-spruce-5: #4a7f64;
   --xm-holly: #24553f; --xm-holly-hi: #4f8a6c;
