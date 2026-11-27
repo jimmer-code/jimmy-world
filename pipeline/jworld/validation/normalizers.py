@@ -209,6 +209,33 @@ def fix_index_percent(text: str) -> tuple[str, int]:
     return _INDEX_PCT.sub(repl, text), count
 
 
+# ---------------------------------------------------------------- 主线 note 的报道钟点
+# 卡片上的 [北京时间 MM-DD HH:MM] 是最新一篇报道的发布时间，不是事件时刻；模型照抄进 note 后
+# 同一事件各版写出不同钟点（英伟达停供 17:42 / 20:04，FCC 批准 04:16 / 11:03），读者无从核实。
+# 只去掉这种戳记形状的钟点（「MM-DD HH:MM」与分句开头的「HH:MM 」），保留日期；
+# 「12月10日03:00决议」「北京时间11月26日05:00收盘」这类事实口径不是戳记形状，不动。
+_STAMP_MD_HM = re.compile(r"(?<!\d)(\d{1,2})-(\d{1,2})\s+\d{1,2}:\d{2}(?!\d)\s*")
+_STAMP_LEAD_HM = re.compile(r"(^|[；;。，,])(\s*)\d{1,2}:\d{2}\s+(?=[^\d\s])")
+
+
+def strip_report_clock(text: str) -> tuple[str, int]:
+    """返回 (去掉报道钟点后的文字, 去掉几处)。"""
+    count = 0
+
+    def md(m: re.Match) -> str:
+        nonlocal count
+        count += 1
+        return f"{int(m.group(1))}月{int(m.group(2))}日"
+
+    def lead(m: re.Match) -> str:
+        nonlocal count
+        count += 1
+        return m.group(1)
+
+    out = _STAMP_LEAD_HM.sub(lead, _STAMP_MD_HM.sub(md, text))
+    return out, count
+
+
 # ---------------------------------------------------------------- 标题形状
 _TITLE_TIME_LEAD = re.compile(
     r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*"

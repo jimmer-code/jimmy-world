@@ -32,12 +32,22 @@ def _layer_cache_dir(cache_dir=None) -> Path | None:
     return config.PIPELINE_DIR / ".cache" / "layers"
 
 
+# 「已收盘」不等于「已定稿」：panel 国家队/成交额在 15:05–15:40 才写收盘终值，
+# 经聚宽对账的全市场家数（breadth.source=panel，含平盘）傍晚才出。
+ASHARE_SETTLED_BJ = "15:40"
+
+
 def _ashare_cache_fresh(data, now: datetime) -> bool:
-    """只复用「今天（北京时间）已收盘」的快照；盘中/开盘前/跨日都重抓。"""
+    """只复用「今天（北京时间）已收盘且已定稿」的快照；盘中/开盘前/跨日/收盘初值都重抓。"""
     if not isinstance(data, dict) or not data.get("indices"):
         return False
     today_bj = now.astimezone(config.BEIJING).date().isoformat()
-    return data.get("session") == "closed" and data.get("trade_date") == today_bj
+    if data.get("session") != "closed" or data.get("trade_date") != today_bj:
+        return False
+    asof = _parse_when(data.get("asof"))
+    if asof is None or asof.astimezone(config.BEIJING).strftime("%H:%M") < ASHARE_SETTLED_BJ:
+        return False
+    return (data.get("breadth") or {}).get("source") == "panel"
 
 
 def _layer_cache_read(cache_dir: Path, name: str, now: datetime):

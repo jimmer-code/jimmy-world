@@ -18,6 +18,7 @@ from .normalizers import (
     apply_severity,
     fix_index_percent,
     index_view,
+    strip_report_clock,
 )
 from .rules import SAME_DAY_CHECKS, _PAST_MARK, _drop_violating_sentences, find_violations
 from .schema import _BJ, _parse_dt
@@ -267,6 +268,9 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
                 report["found"] += 1
                 report["fixed"] += 1
         text, n_pct = fix_index_percent(text)
+        if field == "note" and id(obj) in thread_ids:
+            text, n_clock = strip_report_clock(text)
+            n_pct += n_clock
         if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
             text, n_basis = annotate_index_basis(text, facts.get("indices"))
             n_pct += n_basis

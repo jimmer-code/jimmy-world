@@ -118,6 +118,32 @@ def test_ashare_panel_takes_over_turnover_breadth_and_industry(monkeypatch):
     assert facts["ashare_national_team"]["state"] == "off"
 
 
+def test_ashare_closed_panel_turnover_lagging_sina_uses_final_sina(monkeypatch):
+    """11-27 15:00 实例：panel 收盘首个快照 19905.8 亿漏了集合竞价末段，新浪指数额 19997.94 亿已是终值。"""
+    sina_idx = b"".join([
+        'var hq_str_s_sh000001="上证指数,3606.49,129.61,3.73,100,92977700";\n'.encode("gbk"),
+        'var hq_str_s_sz399001="深证成指,10814.02,729.98,7.24,200,107001700";\n'.encode("gbk"),
+    ])
+    lagging = json.dumps({**json.loads(_fixture("nt-live.json")), "date": "2026-11-27",
+                          "session": "closed", "mkt": 19905.8, "prev_mkt": 13173.8}).encode()
+
+    def fake_get(url, timeout=60, headers=None):
+        if "nt/live.json" in url:
+            return lagging
+        if "panel.json" in url:
+            return _fixture("panel.json")
+        raise AssertionError(url)
+
+    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: sina_idx if "hq.sinajs.cn" in url else b'{"data":{"diff":[]}}')
+    monkeypatch.setattr(layers, "get", fake_get)
+    out = layers.ashare(datetime(2026, 11, 27, 7, 0, 38, tzinfo=timezone.utc))
+    assert out["session"] == "closed"
+    assert out["turnover_source"] == "realtime"
+    assert out["turnover_bn"] == 19997.94
+    assert out["prev_turnover_bn"] == 13173.8  # 上一交易日仍取 panel 定稿值，同一口径
+    assert out["turnover_delta_bn"] == 6824.14
+
+
 def test_ashare_panel_stale_asof_keeps_realtime(monkeypatch):
     """panel.json asof 落后于交易日时不接管 breadth/行业。"""
     sina_idx = 'var hq_str_s_sh000001="上证指数,3548.37,9.5,0.27,100,77186100";\n'.encode("gbk")

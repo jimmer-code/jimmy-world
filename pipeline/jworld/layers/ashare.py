@@ -305,7 +305,9 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
     national_team = _panel_national_team(live)
     if isinstance(live, dict) and str(live.get("date") or "") == trade_date:
         mkt = _number(live.get("mkt"))
-        if mkt is not None:
+        # 收盘后两路是同一口径的累计成交额：panel 收盘后首个快照常漏掉集合竞价末段（15:00 版曾少 92 亿），
+        # 新浪指数额在 15:00 后即为终值；累计量只增不减，取较大者即较完整的一路
+        if mkt is not None and not (session == "closed" and turnover is not None and turnover > mkt):
             turnover, turnover_source = mkt, "panel"
         prev_turnover = _panel_prev_mkt(live)
     if prev_turnover is None and prev_ashare and str(prev_ashare.get("trade_date") or "") != trade_date:

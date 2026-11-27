@@ -129,7 +129,7 @@ site/data/
       "indices": [
         { "id": "sse", "name": "上证指数", "price": 3555.49, "change_pct": 0.47, "amount_bn": 5121.3 }
       ],
-      "turnover_bn": 16550.9,                     // 沪深两市总成交额（亿元），优先 panel live.json 的 mkt；拿不到为 null
+      "turnover_bn": 16550.9,                     // 沪深两市总成交额（亿元），优先 panel live.json 的 mkt；收盘后若新浪沪深指数额之和更大（panel 收盘首个快照未定稿）取新浪；拿不到为 null
       "prev_turnover_bn": 15527.0,                // 上一交易日两市成交额（亿元），优先 live.json 的 prev_mkt；拿不到为 null
       "turnover_delta_bn": 1023.9,                // = turnover_bn − prev_turnover_bn（亿元），两者任一缺失就是 null，绝不填 0
       "turnover_source": "panel",                 // panel | realtime：成交额来自哪里
