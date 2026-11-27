@@ -7,6 +7,7 @@ import {
 } from "./util.js";
 import { viewStatus, countdown, pendingLabel, releaseMs } from "./livecal.js";
 import { fedCard, fedRailBlock } from "./fedwatch.js";
+import { usMacroCard } from "./usmacro.js";
 
 // 海上咽喉同样红涨绿跌：通行量较前 4 周增加红、减少绿，四舍五入为 0% 时中性
 const shipTier = (p) => (p == null || !Number.isFinite(p) || Math.abs(p) < 0.5 ? "flat" : p > 0 ? "up" : "down");
@@ -321,8 +322,10 @@ export function calendarCard(ed, live = LIVE_OFF) {
   </article>`;
 }
 
+// 日程卡与「美国经济速览」同栏上下排（.brief-col），与左边 A 股复盘等高、最后一张卡吃掉剩余高度
 export function renderBriefing(ed, live = LIVE_OFF, cover = null) {
-  return ashareCard(ed, cover) + calendarCard(ed, live) + fedCard(ed, live);
+  const col = calendarCard(ed, live) + usMacroCard(ed);
+  return ashareCard(ed, cover) + (col ? `<div class="brief-col">${col}</div>` : "") + fedCard(ed, live);
 }
 
 /* ---------- 右栏「市场」页签：首屏直达 ---------- */
@@ -568,14 +571,14 @@ function yieldsTile(ed) {
   const bp = (v) => `${v > 0 ? "+" : ""}${Math.round(v)}bp`;
   const chip = s210 != null ? `美2–10Y ${bp(s210)}` : "";
   const sub = sCnUs != null ? `中美10Y ${bp(sCnUs)}` : "";
-  return tile("baro-yields", "国债收益率", chip, `${yieldChart(ys)}
+  return tile("baro-yields", "国债收益率", chip, `<div class="yl-body">${yieldChart(ys)}
     <table class="ytab">
       <thead><tr><th>国家</th><th>2年</th><th>10年</th><th>30年</th><th></th></tr></thead>
       <tbody>${ys.map(([k, val]) => {
         const s = yieldState(k, val);
         return `<tr class="y-${k}"><th><i class="ydot"></i>${YZH[k]}<small class="num">${dateMD(val.date)}</small></th>${cell(tenor(val, "2Y"))}${cell(tenor(val, "10Y"))}${cell(tenor(val, "30Y"))}<td><span class="ystate ${s.cls}">${s.zh}</span></td></tr>`;
       }).join("")}</tbody>
-    </table>
+    </table></div>
     <p class="fx-foot">单位 %，圆点是 10 年期；日期是各国最近一个交易日</p>`, { cls: "t-yields", sub });
 }
 
@@ -593,7 +596,7 @@ function shipsTile(ed) {
     const p = cpPct(c);
     const t = shipTier(p);
     const sp = (c.spark || []).slice(-42);
-    return `<li class="${tier(c) >= 2 ? "extra" : ""}"><button type="button" class="cprow" data-cp="${esc(c.name)}">
+    return `<li class="${tier(c) >= 2 ? "extra" : ""}" data-tier="${tier(c)}"><button type="button" class="cprow" data-cp="${esc(c.name)}">
       <span class="cp-n">${esc(cpName(c))}</span>
       <svg class="spark ${t}" viewBox="0 0 96 24" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkPath(sp, 96, 24)}"/></svg>
       <span class="cp-v num">${fmtNum(c.week, 1)}<small>艘/天</small></span>
@@ -625,6 +628,30 @@ function quakesTile(ed, geo) {
   return tile("baro-quakes", "地震与灾害", chip, `
     ${dzList(alerts)}${qkList(strong)}${dzList(watch)}${qkList(minor, showMinor)}
     ${minor.length - showMinor >= 3 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${qs.length} 次地震</button>` : ""}`, { cls: "t-quakes", sub });
+}
+
+// 海上咽喉与同排的卡同一高度：先只留 6 条量出整行高度，空位按「主干道 → 异常 → 其余」顺序补满；
+// 卡片独占一行（窄屏）时没有空白可补，保持默认（主干道 + 偏离 ≥15% 的通道）。展开全部后不再调整
+export function fitShips() {
+  const t = document.getElementById("baro-ships");
+  if (!t || t.classList.contains("open") || !t.offsetWidth) return;
+  const rows = [...t.querySelectorAll(".cps > li")];
+  const btn = t.querySelector("[data-expand]");
+  const show = (n) => { rows.forEach((li, i) => li.classList.toggle("extra", i >= n)); if (btn) btn.hidden = n >= rows.length; };
+  if (t.offsetWidth > t.parentElement.clientWidth * 0.9) { show(rows.filter((li) => li.dataset.tier !== "2").length); return; }
+  const core = Math.min(6, rows.length);
+  show(core);
+  const last = (btn && !btn.hidden ? btn : t.querySelector(".cps")).getBoundingClientRect().bottom;
+  const free = t.getBoundingClientRect().bottom - parseFloat(getComputedStyle(t).paddingBottom) - last;
+  const rowH = rows[0]?.getBoundingClientRect().height || 40;
+  show(Math.min(rows.length, core + Math.max(0, Math.floor(free / rowH))));
+}
+
+// 全球数据区宽度变了（窗口缩放、手机切到「数据」页）或字体到位后，重排海上咽喉条数
+export function watchShipsFit(el) {
+  let w = -1;
+  new ResizeObserver(([e]) => { const nw = Math.round(e.contentRect.width); if (nw !== w) { w = nw; requestAnimationFrame(fitShips); } }).observe(el);
+  document.fonts?.ready.then(() => fitShips());
 }
 
 export function renderBarometer(ed, geo) {

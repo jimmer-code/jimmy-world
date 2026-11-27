@@ -22,6 +22,7 @@ from .fed_rates import fed_rates
 from .fx import fx
 from .hazards import disasters, quakes
 from .markets import markets
+from .us_macro import us_macro
 from .yields import yields
 
 
@@ -41,6 +42,7 @@ LAYERS = [
     LayerSpec("ashare", ashare, "dict"),
     LayerSpec("calendar", calendar, "dict"),
     LayerSpec("fed_rates", fed_rates, "dict"),
+    LayerSpec("us_macro", us_macro, "dict"),
 ]
 
 
