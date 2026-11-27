@@ -56,6 +56,13 @@ def test_is_china():
     assert not is_china("USA", "美国公布就业数据")
 
 
+def test_taiwan_merged_into_china_geo():
+    assert not GEO.has("TWN")
+    assert GEO.point_ok("CHN", 25.033, 121.5654)
+    assert GEO.iso_for_text("台北") == "CHN"
+    assert GEO.iso_for_text("中国台湾") == "CHN"
+
+
 def test_chokepoint_names_complete():
     assert len(CHOKEPOINT_NAMES) == 28
     assert len({en for en, _ in CHOKEPOINT_NAMES}) == 28

@@ -253,7 +253,8 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 | `fedwatch.js` | 美联储利率预期与 FOMC 纯函数渲染：完整通栏卡、右栏紧凑小节、快轨利率决议惊喜覆盖 |
 | `livecal.js` | 日程快轨 `calendar-live.json` 纯函数合并与轮询计划 |
 | `marketlive.js` | 大盘走势 / 实时大盘 `market-live.json` 纯函数分时走势、收盘概要与国家队柱图渲染 |
-| `theme.js` | 主题切换与记忆 |
+| `theme.js` | 主题切换与记忆（季节皮肤激活时同步 `meta[name="theme-color"]`） |
+| `xmas/` | 圣诞季节皮肤（`schedule.js` 按北京时间 12/1–12/26 自动开关与 `world-beta` 常开、`scene.js` 雪夜小镇/圣诞树/雪橇/慢雪画布、`below.js` 顶栏与首屏以下装扮、`index.js` 入口；样式见 `web/css/xmas.css`） |
 | `util.js` | 字典、类别、SVG 图标、格式化、早晚两期筛选 `publicEditions`、旧版次兼容推算、URL 状态 |
 
 注意：`#stage` 用 `data-proj`（`globe` / `flat`），`#rail` 用 `data-pane`（`tabs` / `detail` / `list`）记录状态。`data-view` 只留给视角切换按钮，全局点击委托只认 `button[data-view]`。

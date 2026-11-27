@@ -25,8 +25,9 @@ export function createNewsTheme(rc) {
     }).filter((c) => c && Number.isFinite(c.lng) && Number.isFinite(c.lat)).sort((a, b) => b.n - a.n);
   }
 
+  const mapIso = (iso) => (iso === "TWN" || iso === "HKG" || iso === "MAC" ? "CHN" : iso);
   function countryGroups(_rc, add) {
-    const selIso = rc.st.sel != null ? rc.byId.get(rc.st.sel)?.iso3 : null;
+    const selIso = rc.st.sel != null ? mapIso(rc.byId.get(rc.st.sel)?.iso3) : null;
     for (const f of rc.feats) {
       const iso = f.properties.iso;
       const n = rc.storyIso.get(iso)?.length || 0;
@@ -153,7 +154,7 @@ export function createNewsTheme(rc) {
       if (live(p)) { countryDots.push({ s, p }); rc.pinPos.set(s.id, [p.x, p.y]); }
     }
     // 去重：已有标题卡的国家不再画「XX 1 件」；n ≥ 2 的件数标签保留但避开标题卡
-    const topIso = new Set(anchors.map((a) => a.s.iso3).filter(Boolean));
+    const topIso = new Set(anchors.map((a) => mapIso(a.s.iso3)).filter(Boolean));
     const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, 7), owner: o.s.id }));
     const taken = [];
     // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
