@@ -112,14 +112,14 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
       </button>`;
     }).join("");
     if (modalEl?.open) {
-      const t = ts.find((x) => x.id === modalEl.dataset.thread);
+      const t = ts.find((x) => x.id === modalEl.dataset.tid);
       if (t) fillModal(t); else modalEl.close();
     }
   }
 
   function fillModal(t) {
     const { ids, items, lead, hist } = threadParts(t);
-    modalEl.dataset.thread = t.id;
+    modalEl.dataset.tid = t.id;
     modalEl.querySelector(".thm-in").innerHTML = `<div class="thread ${ccls(lead ? lead.cat : null)}">
       <header class="ar-h thm-h">
         <div><h2 id="threadModalTitle"><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</h2><p class="ar-note num">${ids.length} 件相关事件${hist.length ? ` · 已跟踪 ${hist.length} 版` : ""}</p></div>
@@ -151,7 +151,7 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
   if (modalEl) {
     bindLightDismissFallback(modalEl);
     // 浮层里点事件 / 在地球上看：先收起浮层，再交给 main.js 的全局点击打开抽屉或进入主线
-    modalEl.addEventListener("click", (e) => { if (e.target.closest("[data-story], [data-thread]")) modalEl.close(); });
+    modalEl.addEventListener("click", (e) => { if (e.target.closest(".thm-in [data-story], .thm-in [data-thread]")) modalEl.close(); });
   }
 
   /* ---------- 全部要闻 ---------- */
