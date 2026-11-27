@@ -235,3 +235,22 @@ def test_thread_note_report_clock_stripped_in_gate_and_history():
             "threads": [{"id": "ai", "note": "17:42 英伟达暂停向东南亚供货", "history": []}]}
     ed.apply_thread_history(threads, prev, "2026-11-27-15", "2026-11-27T07:00:00Z")
     assert threads[0]["history"] == [{"edition": "2026-11-27-12", "note": "英伟达暂停向东南亚供货"}]
+
+
+def test_turnover_figures_synced_to_volume_fact_in_gate():
+    """卡片缓存带着 15:00 收盘初值（1.99 万亿 / 放量 6732 亿）：闸门按当日量能事实改写，上一交易日数字不动。"""
+    from jworld.validation import apply_fact_gate
+    from jworld.validation.normalizers import sync_turnover_figures
+
+    vol = {"state": "up", "turnover_bn": 19997.94, "prev_turnover_bn": 13173.8, "delta_bn": 6824.14,
+           "text": "两市成交 2.00 万亿元，较上一交易日放量 6824 亿元"}
+    assert sync_turnover_figures("上一交易日两市成交1.32万亿元，今日两市成交1.99万亿元，放量6,732亿", vol) == (
+        "上一交易日两市成交1.32万亿元，今日两市成交2.00万亿元，放量6824亿", 2)
+    assert sync_turnover_figures("两市成交约2万亿元，放量6824亿元", vol)[1] == 0
+    assert sync_turnover_figures("两市成交1.99万亿元", {"state": "unknown", "turnover_bn": 19905.8})[1] == 0
+    doc = {"headline": "两市成交1.99万亿元，放量6732亿元", "stories": [],
+           "threads": [{"id": "a", "note": "科创50大涨，两市成交1.99万亿元。"}],
+           "data": {"derived_facts": {"ashare_volume_trend": vol}}}
+    apply_fact_gate(doc)
+    assert doc["headline"] == "两市成交2.00万亿元，放量6824亿元"
+    assert doc["threads"][0]["note"] == "科创50大涨，两市成交2.00万亿元。"
