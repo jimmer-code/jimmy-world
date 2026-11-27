@@ -19,6 +19,7 @@ from .normalizers import (
     fix_index_percent,
     index_view,
     strip_report_clock,
+    sync_turnover_figures,
 )
 from .rules import SAME_DAY_CHECKS, _PAST_MARK, _drop_violating_sentences, find_violations
 from .schema import _BJ, _parse_dt
@@ -66,6 +67,7 @@ def fact_view(data: dict | None) -> dict:
     vol = facts.get("ashare_volume_trend")
     if isinstance(vol, dict):
         view["volume"] = vol.get("state") or "unknown"
+        view["volume_fact"] = vol
     elif data.get("ashare") is not None:
         view["volume"] = "unknown"
         ashare = data.get("ashare") or {}
@@ -271,6 +273,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if field == "note" and id(obj) in thread_ids:
             text, n_clock = strip_report_clock(text)
             n_pct += n_clock
+        text, n_turn = sync_turnover_figures(text, facts.get("volume_fact"))
+        n_pct += n_turn
         if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
             text, n_basis = annotate_index_basis(text, facts.get("indices"))
             n_pct += n_basis

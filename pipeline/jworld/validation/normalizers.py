@@ -236,6 +236,46 @@ def strip_report_clock(text: str) -> tuple[str, int]:
     return out, count
 
 
+# ---------------------------------------------------------------- 两市成交额数字对齐确定性事实
+# 卡片缓存命中时 brief/why 不重写，会带着旧轮次（如 15:00 收盘初值 1.99 万亿/放量 6732 亿）的数字；
+# 当日量能事实是唯一真相：「两市成交 X 万亿/亿」「较上一交易日放量/缩量 N 亿」不符就按事实改写。
+# 前面紧挨「前一/上一交易日/昨/前日/上日」的是上一交易日的成交额，不动。
+_TURN_TOTAL = re.compile(r"(两市(?:总)?成交(?:额)?(?:为|达|约|共)?\s*)(\d[\d,]*(?:\.\d+)?)\s*(万亿|亿)")
+_TURN_DELTA = re.compile(r"(放量|缩量)\s*(\d[\d,]*(?:\.\d+)?)\s*亿")
+_TURN_PREV = ("前一", "上一交易日", "昨", "前日", "上日", "此前")
+
+
+def sync_turnover_figures(text: str, vol: dict | None) -> tuple[str, int]:
+    """返回 (成交额数字对齐事实后的文字, 改了几处)；量能事实缺失或非收盘可比状态不动。"""
+    if not isinstance(vol, dict) or vol.get("state") not in ("up", "down", "flat") or not _is_num(vol.get("turnover_bn")):
+        return text, 0
+    total, delta, count = float(vol["turnover_bn"]), vol.get("delta_bn"), 0
+
+    def prev_day(m: re.Match) -> bool:
+        return any(w in text[max(0, m.start() - 8):m.start()] for w in _TURN_PREV)
+
+    def fix_total(m: re.Match) -> str:
+        nonlocal count
+        value, unit = float(m.group(2).replace(",", "")), m.group(3)
+        want = f"{total / 10000:.2f}" if unit == "万亿" else f"{total:.0f}"
+        if prev_day(m) or round(value, 2 if unit == "万亿" else 0) == float(want):
+            return m.group(0)
+        count += 1
+        return f"{m.group(1)}{want}{unit}"
+
+    def fix_delta(m: re.Match) -> str:
+        nonlocal count
+        word = "放量" if vol["state"] == "up" else "缩量" if vol["state"] == "down" else None
+        if word != m.group(1) or not _is_num(delta) or abs(float(m.group(2).replace(",", "")) - abs(delta)) < 1:
+            return m.group(0)   # 方向不符交给规则 1 处理；数字在四舍五入内不动
+        count += 1
+        return f"{word}{abs(delta):.0f}亿"
+
+    text = _TURN_TOTAL.sub(fix_total, text)
+    text = _TURN_DELTA.sub(fix_delta, text)
+    return text, count
+
+
 # ---------------------------------------------------------------- 标题形状
 _TITLE_TIME_LEAD = re.compile(
     r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*"
