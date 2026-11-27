@@ -8,8 +8,8 @@ import {
 import { viewStatus, countdown, pendingLabel, releaseMs } from "./livecal.js";
 import { fedCard, fedRailBlock } from "./fedwatch.js";
 
-// 航运警示色（不用红涨绿跌）：通行量较常态下降 ≥15% 警示橙、≥35% 危险红，其余中性
-const shipTier = (p) => (p == null || !Number.isFinite(p) ? "ok" : p <= -35 ? "danger" : p <= -15 ? "warn" : "ok");
+// 海上咽喉同样红涨绿跌：通行量较前 4 周增加红、减少绿，四舍五入为 0% 时中性
+const shipTier = (p) => (p == null || !Number.isFinite(p) || Math.abs(p) < 0.5 ? "flat" : p > 0 ? "up" : "down");
 const shipPct = (p) => `<span class="cp-pct num ${shipTier(p)}">${p != null && Number.isFinite(p) ? `${p > 0 ? "+" : ""}${p.toFixed(0)}%` : "—"}</span>`;
 
 const YZH = { CN: "中国", US: "美国", JP: "日本", DE: "德国" };
@@ -588,7 +588,7 @@ function shipsTile(ed) {
   const tier = (c) => (CP_CORE.has(c.name) ? 0 : Math.abs(cpPct(c) ?? 0) >= 15 ? 1 : 2);
   const sorted = [...cps].sort((a, b) => tier(a) - tier(b) || Math.abs(cpPct(b) ?? 0) - Math.abs(cpPct(a) ?? 0));
   const core = sorted.filter((c) => tier(c) < 2).length;
-  // 航运警示色：下降才是警示（锐减红 / 偏少橙），平稳回升中性蓝灰，不用红涨绿跌
+  // 红涨绿跌：增加红、减少绿
   return tile("baro-ships", "海上咽喉", chip, `<div class="cps-h"><span>通道</span><span class="cph-s">近6周</span><span class="num">近7日均</span><span>vs 前4周</span></div><ul class="cps">${sorted.map((c) => {
     const p = cpPct(c);
     const t = shipTier(p);
