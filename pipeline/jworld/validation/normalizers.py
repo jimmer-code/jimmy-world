@@ -276,6 +276,67 @@ def sync_turnover_figures(text: str, vol: dict | None) -> tuple[str, int]:
     return text, count
 
 
+# ---------------------------------------------------------------- 涨跌家数对齐数据层
+# 政策要点 / 卡片文字常照抄快讯里的家数（「超5300只个股上涨」），与同页涨跌图（5025 家）打架；
+# 数据层 ashare.breadth 是唯一真相。只改全市场量级（≥1000 只）的说法，板块内几十只不动；
+# 「超/逾 N」N 不超过实数、「近/约 N」差距 3% 内算对，其余改成实数。
+_BREADTH_PHRASE = re.compile(
+    r"(?:(?P<q1>超|逾|超过|近|约|接近)\s*)?(?P<n1>\d[\d,]*)\s*(?P<u1>只|家)(?:个股|股票|A股)?\s*(?P<v1>上涨|收涨|飘红|下跌|收跌|飘绿)"
+    r"|(?P<v2>上涨|收涨|下跌|收跌)(?:个股|股票|家数)?(?:数)?(?:达|为)?\s*(?:(?P<q2>超|逾|超过|近|约|接近)\s*)?(?P<n2>\d[\d,]*)\s*(?P<u2>只|家)")
+_UP_WORDS = {"上涨", "收涨", "飘红"}
+
+
+def sync_breadth_figures(text: str, breadth: dict | None) -> tuple[str, int]:
+    """返回 (涨跌家数对齐数据层后的文字, 改了几处)。"""
+    if not isinstance(breadth, dict):
+        return text, 0
+    up, down, count = breadth.get("up"), breadth.get("down"), 0
+
+    def repl(m: re.Match) -> str:
+        nonlocal count
+        verb, q = m.group("v1") or m.group("v2"), m.group("q1") or m.group("q2")
+        value = float((m.group("n1") or m.group("n2")).replace(",", ""))
+        real = up if verb in _UP_WORDS else down
+        if not _is_num(real) or value < 1000 or any(w in text[max(0, m.start() - 8):m.start()] for w in _TURN_PREV):
+            return m.group(0)
+        if (q in ("超", "逾", "超过") and value <= real) or (q in ("近", "约", "接近") and abs(value - real) <= real * 0.03) \
+                or (not q and value == real):
+            return m.group(0)
+        count += 1
+        unit = m.group("u1") or m.group("u2")
+        return f"{int(real)}{unit}个股{verb}" if m.group("v1") else f"{verb}个股{int(real)}{unit}"
+
+    return _BREADTH_PHRASE.sub(repl, text), count
+
+
+# 往期回顾与本期 note 对同一量（「N 万名工人」「N 艘船」）给出不同数字时，同页两个数打架（金属业 170 万 vs 370 万）：
+# 以本期为准，删掉往期里那一分句。量的键 = 数量级单位 + 量词后的名词前两字；% 与没有名词的数字不比。
+_QTY = re.compile(r"(?<![\d.:：A-Za-z\-])(\d+(?:\.\d+)?)(?![\d.:：%％])\s*(万|亿)?(?:多|余)?(?:名|位|艘|架|颗|座|家|只|个|起|例)?([\u4e00-\u9fff]{2})")
+_QTY_SCALE = {"万": 1e4, "亿": 1e8}
+_QTY_SKIP = re.compile(r"^(?:年|月|日|时|点|倍|成|岁|分|秒|周|天|小时|个月)")
+
+
+def _quantities(text: str) -> dict[str, set[float]]:
+    out: dict[str, set[float]] = {}
+    text = re.sub(r"\d{1,2}[:：]\d{2}", " ", strip_report_clock(str(text or ""))[0])   # 钟点不是数量
+    for m in _QTY.finditer(text):
+        noun = m.group(3)
+        if _QTY_SKIP.match(noun):
+            continue
+        out.setdefault(noun, set()).add(round(float(m.group(1)) * _QTY_SCALE.get(m.group(2) or "", 1), 2))
+    return out
+
+
+def drop_conflicting_clauses(note: str, current: str) -> str:
+    """去掉与 current 对同一量给出不同数字的分句；全删光返回空串。"""
+    ref = _quantities(current)
+    if not ref:
+        return note
+    clauses = re.split(r"(?<=[；;。])", str(note or ""))
+    keep = [c for c in clauses if not any(k in ref and not (vals & ref[k]) for k, vals in _quantities(c).items())]
+    return "".join(keep).strip().rstrip("；;") if len(keep) != len(clauses) else note
+
+
 # ---------------------------------------------------------------- 标题形状
 _TITLE_TIME_LEAD = re.compile(
     r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*"
