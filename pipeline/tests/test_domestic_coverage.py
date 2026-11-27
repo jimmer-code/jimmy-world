@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from jworld import news
 from jworld.news_store import merge_store
-from jworld.stories import pick_top
+from jworld.stories import name_thread_causes, pick_top
 
 NOW = datetime(2026, 11, 27, 10, tzinfo=timezone.utc)
 
@@ -94,3 +94,41 @@ def test_domestic_slot_respects_threshold_existing_china_and_threads():
     assert pick_top(has_cn) == [0, 1, 2, 3, 4]  # 前五已有国内事件不动
     clash = [story(i, 90 - i, thread=f"t{i}") for i in range(5)] + [story(9, 80, iso3="CHN", thread="t1"), story(8, 78, iso3="CHN")]
     assert pick_top(clash) == [0, 1, 2, 3, 8]  # 同主线已占席位的国内事件跳过，换下一件
+
+
+class FakeCause:
+    concurrency = 2
+
+    def __init__(self, reply):
+        self.reply, self.tags = reply, []
+
+    def chat_json(self, system, user, tag=""):
+        self.tags.append(tag)
+        return self.reply
+
+
+def cause_stories():
+    return [
+        {"id": 7, "cat": "economy", "thread": "ashare-rally", "title": "A股科技股大涨科创50涨4.2%",
+         "brief": "北京时间11月27日收盘，科创50涨4.2%。", "why": "科技股领涨。", "scores": {"importance": 82.9}},
+        {"id": 20, "cat": "economy", "thread": "ashare-rally", "title": "国常会部署资本市场改革首提国家队",
+         "brief": "国务院常务会议首次提出发挥国家队稳市作用。", "why": "", "scores": {"importance": 73.1}},
+        {"id": 3, "cat": "politics", "thread": "eu", "title": "欧盟峰会", "brief": "", "why": "", "scores": {"importance": 86}},
+    ]
+
+
+def test_top_market_story_names_same_thread_policy_cause():
+    stories = cause_stories()
+    client = FakeCause({"id": 7, "cause_id": 20, "brief": "国常会首提国家队稳市后，北京时间11月27日收盘科创50涨4.2%。",
+                        "why": "政策托底预期推动资金回流科技股。"})
+    assert name_thread_causes(client, stories, top=[3, 7]) == 1
+    assert stories[0]["brief"].startswith("国常会首提国家队稳市") and stories[0]["why"].startswith("政策托底")
+    assert client.tags == ["D-cause-7"]  # 非经济卡、无同主线卡的不调用
+
+
+def test_cause_rewrite_rejected_on_new_figures_or_no_cause():
+    stories = cause_stories()
+    bad = FakeCause({"id": 7, "cause_id": 20, "brief": "国常会后科创50涨5.8%，成交额2.1万亿元。", "why": ""})
+    assert name_thread_causes(bad, stories, top=[7]) == 0 and stories[0]["brief"] == "北京时间11月27日收盘，科创50涨4.2%。"
+    none = FakeCause({"id": 7, "cause_id": None, "brief": "", "why": ""})
+    assert name_thread_causes(none, stories, top=[7]) == 0
