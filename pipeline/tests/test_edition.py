@@ -217,3 +217,21 @@ def test_update_index_sorts_mixed_ids(tmp_path: Path):
 
 def test_index_max_is_210():
     assert config.INDEX_MAX == 210
+
+
+def test_thread_note_report_clock_stripped_in_gate_and_history():
+    """卡片报道钟点（FCC 04:16/11:03、英伟达 17:42/20:04）不是事件时刻：note 与往期回顾都去掉，事实口径保留。"""
+    from jworld.validation import apply_fact_gate
+    from jworld.validation.normalizers import strip_report_clock
+
+    text, n = strip_report_clock("11-27 01:03 特朗普拟加税；06:22 分析认为利好加拿大；美联储12月10日03:00 决议，比分 3:1")
+    assert n == 2
+    assert text == "11月27日特朗普拟加税；分析认为利好加拿大；美联储12月10日03:00 决议，比分 3:1"
+    doc = {"headline": "", "stories": [], "threads": [{"id": "ai", "note": "11:03 美国联邦通信委员会批准 SpaceX 部署百万颗卫星"}]}
+    apply_fact_gate(doc)
+    assert doc["threads"][0]["note"] == "美国联邦通信委员会批准 SpaceX 部署百万颗卫星"
+    threads = [{"id": "ai", "note": "新进展"}]
+    prev = {"id": "2026-11-27-12", "generated": "2026-11-27T04:00:00Z",
+            "threads": [{"id": "ai", "note": "17:42 英伟达暂停向东南亚供货", "history": []}]}
+    ed.apply_thread_history(threads, prev, "2026-11-27-15", "2026-11-27T07:00:00Z")
+    assert threads[0]["history"] == [{"edition": "2026-11-27-12", "note": "英伟达暂停向东南亚供货"}]

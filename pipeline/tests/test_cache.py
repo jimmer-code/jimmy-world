@@ -180,29 +180,34 @@ def test_realtime_layers_bypass_disk_cache(monkeypatch, tmp_path):
     assert out["markets"] == {"live": 2}
 
 
-def test_ashare_reuses_same_day_closed_snapshot(monkeypatch, tmp_path):
+def test_ashare_reuses_only_settled_closed_snapshot(monkeypatch, tmp_path):
+    """15:00 收盘初值（panel 成交额未定稿、家数未对账）不锁进缓存；定稿快照才在当日复用。"""
     calls = []
+    close = datetime(2026, 11, 24, 7, 0, 38, tzinfo=UTC)  # 北京 15:00:38 收盘初值
+    evening = datetime(2026, 11, 24, 10, 0, tzinfo=UTC)   # 北京 18:00，家数仍未对账
+    night = datetime(2026, 11, 24, 13, 0, tzinfo=UTC)     # 北京 21:00，panel 对账家数已出
+    late = datetime(2026, 11, 24, 15, 0, tzinfo=UTC)      # 北京 23:00
+    next_day = datetime(2026, 11, 25, 2, 0, tzinfo=UTC)   # 北京次日 10:00
+    stamps = iter([(close, "realtime"), (evening, "realtime"), (night, "panel"), (next_day, "realtime")])
 
     def ashare_fn():
-        calls.append(1)
-        return {"trade_date": "2026-11-24", "session": "closed",
-                "indices": [{"id": "sse", "price": 3548.0}], "turnover_bn": 16550.0}
+        when, source = next(stamps)
+        calls.append(when)
+        return {"asof": when.isoformat().replace("+00:00", "Z"), "trade_date": "2026-11-24", "session": "closed",
+                "indices": [{"id": "sse", "price": 3548.0}], "turnover_bn": 16550.0 + len(calls),
+                "breadth": {"up": 1, "down": 1, "source": source}}
 
     monkeypatch.setattr(layers, "LAYERS", [("ashare", ashare_fn, "dict")])
-    close = datetime(2026, 11, 24, 7, 30, tzinfo=UTC)    # 北京 15:30 收盘后
-    evening = datetime(2026, 11, 24, 10, 0, tzinfo=UTC)  # 北京 18:00
-    night = datetime(2026, 11, 24, 13, 0, tzinfo=UTC)    # 北京 21:00
-    next_day = datetime(2026, 11, 25, 2, 0, tzinfo=UTC)  # 北京次日 10:00
-
-    out = layers.fetch_layers(log=False, now=close, cache_dir=tmp_path)
-    assert len(calls) == 1 and out["ashare"]["session"] == "closed"
-    for when in (evening, night):
-        out = layers.fetch_layers(log=False, now=when, cache_dir=tmp_path)
-        assert len(calls) == 1  # 当日收盘后轮次直接复用快照
-        assert out["ashare"]["session"] == "closed"
-        assert out["ashare"]["trade_date"] == "2026-11-24"
+    layers.fetch_layers(log=False, now=close, cache_dir=tmp_path)
+    layers.fetch_layers(log=False, now=evening, cache_dir=tmp_path)
+    assert len(calls) == 2  # 15:00 初值不复用：18:00 重抓拿定稿成交额
+    out = layers.fetch_layers(log=False, now=night, cache_dir=tmp_path)
+    assert len(calls) == 3 and out["ashare"]["breadth"]["source"] == "panel"
+    out = layers.fetch_layers(log=False, now=late, cache_dir=tmp_path)
+    assert len(calls) == 3  # 已定稿：当日后续轮次直接复用
+    assert out["ashare"]["turnover_bn"] == 16553.0
     layers.fetch_layers(log=False, now=next_day, cache_dir=tmp_path)
-    assert len(calls) == 2  # 跨日重抓
+    assert len(calls) == 4  # 跨日重抓
 
 
 def test_ashare_intraday_and_prev_close_not_reused(monkeypatch, tmp_path):

@@ -15,6 +15,7 @@ from . import config
 from .layers.basis import basis_tag, index_rows_at
 from .syndication import write_syndication
 from .validation import annotate_index_basis, find_violations, index_view
+from .validation.normalizers import strip_report_clock
 
 LATEST = "latest.json"
 INDEX = "index.json"
@@ -136,7 +137,10 @@ def _hist_streak_dir(match) -> str | None:
 def annotate_history_note(note: str, doc: dict | None) -> str:
     """往期回顾里的股指涨跌补上那一版的北京时间口径（「纳指涨6.51%」→「纳指（北京时间11月24日05:00收盘）涨6.51%」）；
     仍过不了口径检查（市值单日增减、连跌入熊没交代盘中/收盘）的旧 note 返回空串，整条不进往期回顾。"""
-    if not note or not doc:
+    if not note:
+        return note
+    note = strip_report_clock(note)[0]   # 旧版 note 里照抄的报道钟点一并去掉（见 normalizers）
+    if not doc:
         return note
     end = _HIST_END_STREAK.search(note)
     replay = _HIST_REPLAY_STREAK.search(note)
