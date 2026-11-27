@@ -332,7 +332,7 @@ def pick_top(
 
     硬约束：① 优先多源（sources_unique>=2，缺该字段时退回 n>=2，单源仅在全版不足时补位）；
     ② 同一 thread 最多占 1 席（pinned=True 优先），同主线多条多源事件先选高覆盖一手主新闻代表该主线；
-    ③ 落盘顺序按 importance 单调不增。
+    ③ 落盘顺序按 importance 单调不增；④ 国内大事保底一席（config.DOMESTIC_SLOT_MIN）。
     """
     store = store or default_store()
     pool = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s), s.get("id", 0)))
@@ -380,6 +380,12 @@ def pick_top(
             break
         if id(story) not in chosen_ids and not store.get(story).superseded:
             take(story)
+    if len(chosen) >= n and not any(s.get("iso3") == "CHN" for s in chosen):  # ④ 前五没有国内事件：最强国内事件换下第五名
+        victim = min((s for s in chosen if not s.get("pinned")), key=_importance_of, default=None)
+        others = {s.get("thread") for s in chosen if s is not victim and s.get("thread")}
+        cand = next((s for s in pool if victim is not None and s.get("iso3") == "CHN" and not store.get(s).superseded
+                     and _importance_of(s) >= config.DOMESTIC_SLOT_MIN and s.get("thread") not in others), None)
+        chosen = [cand if s is victim else s for s in chosen] if cand is not None else chosen
     return [s["id"] for s in sorted(chosen, key=lambda s: -_importance_of(s))]
 
 

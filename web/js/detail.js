@@ -31,7 +31,7 @@ function scoreBlock(s) {
     <summary>${imp != null ? pair("重要度", imp) : ""}${heat != null ? pair("关注度", heat) : ""}<span class="ds-more">评分依据${icon("chevD", 14)}</span></summary>
     ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><span class="ds-v"><b class="num">${d.v.toFixed(1)}</b><small class="ds-u">/ 5</small></span></div>`).join("")}</div>` : ""}
     <p class="ds-note">重要度算法：核心影响占 45%（事件影响与市场影响取较高一项，两项都高只略加分，非财经大事不因市场分低被扣分）＋持续性 30%＋实质性 25%；加权分先按 1.2–4.35 区间平滑映射为 0–100，实质性低于 2.6 会打折，涉华实质事件最高加 4 分，头部事件再经成对校准；单家媒体报道上限 56 分（纯评论 45 分），超 24/36 小时或长期持续未更新的旧闻会按龄衰减。</p>
-    <p class="ds-note">关注度算法：按独立媒体数（主权重）与报道篇数对数汇总，再按事件状态与新鲜度指数衰减（新事件半衰期 24h、进展 36h、持续 14h）。列表与「五件大事」按重要度精确分排序${imp != null ? `（本条 <span class="num">${imp.toFixed(1)}</span> / 100）` : ""}，同分按关注度高者优先；「五件大事」优先多家媒体报道的事件，同一条主线最多占 1 席。</p>
+    <p class="ds-note">关注度算法：按独立媒体数（主权重）与报道篇数对数汇总，再按事件状态与新鲜度指数衰减（新事件半衰期 24h、进展 36h、持续 14h）。列表与「五件大事」按重要度精确分排序${imp != null ? `（本条 <span class="num">${imp.toFixed(1)}</span> / 100）` : ""}，同分按关注度高者优先；「五件大事」优先多家媒体报道的事件，同一条主线最多占 1 席；前五没有国内事件时，重要度 75 分以上的最强国内大事替换第五名。</p>
   </details>`;
 }
 

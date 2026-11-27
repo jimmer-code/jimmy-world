@@ -107,6 +107,8 @@ MIN_SPLIT = 14  # 拆批到这么小还失败就跳过
 STORY_MIN = 24
 STORY_MAX = 36
 DEEP_STORIES = int(os.environ.get("JW_DEEP_STORIES", "10"))
+# 五件大事的国内大事保底席：本站读者是国内家庭，前五一件国内（iso3=CHN）事件都没有、而最强国内事件重要度 ≥ 此值时，替换第五名
+DOMESTIC_SLOT_MIN = float(os.environ.get("JW_DOMESTIC_SLOT_MIN", "75"))
 
 INDEX_MAX = 210  # index.json 最多保留版次（30 天 × 每天 7 版）
 RETENTION_DAYS = 45  # editions/ 保留天数

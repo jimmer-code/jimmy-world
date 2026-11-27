@@ -14,6 +14,8 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from email.utils import parsedate_to_datetime
 
 from . import config
+from .news_roundup import is_roundup
+from .news_store import merge_store
 
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -32,42 +34,6 @@ NOISE_PATTERNS = (
     r"(娱乐|八卦|直播|图片集锦|一周回顾|周报|推广|广告|赞助|促销)",
 )
 NOISE_RE = re.compile("|".join(NOISE_PATTERNS), re.I)
-
-_ROUNDUP_ZH_STRONG = (
-    "早间必读", "隔夜要闻", "要闻汇总", "盘前速递", "盘前必读", "每日要闻",
-    "新闻早餐", "财经早餐", "早间资讯", "晚间资讯", "一周要闻", "市场综述",
-)
-_ROUNDUP_ZH_BOOK_RE = re.compile(
-    r"《(?:早间必读|隔夜要闻|要闻汇总|盘前速递|盘前必读|每日要闻|新闻早餐|财经早餐|早间资讯|晚间资讯|一周要闻)》"
-)
-_ROUNDUP_ZH_WEAK_RE = re.compile(
-    r"(?:^|[\s｜|丨\-—–·])(?:[【\[《][\w\u4e00-\u9fff]{0,10}(?:早报|晚报)[】\]》]"
-    r"|[\w\u4e00-\u9fff]{0,10}(?:早报|晚报)\s*(?:[：:｜|丨\-—–·]|\d{2,4}\s*年|$))"
-)
-_ROUNDUP_EN_RE = re.compile(
-    r"\b(?:morning\s+bid|morning\s+briefing|evening\s+briefing|daily\s+briefing|"
-    r"five\s+things\s+to\s+know|what\s+to\s+know\s+today|markets?\s+wrap|news\s+roundup|"
-    r"top\s+stories|daybook|morning\s+call)\b",
-    re.I,
-)
-
-
-def is_roundup(title: str, summary: str = "") -> bool:
-    """是否明显是多事件综合合集/早晚报汇总稿（而非单一事件报道）。
-
-    摘要只信开头 80 字：不少单事件稿末尾带「订阅 Morning Briefing」
-    之类的栏目推广，不能据此把正文误判成汇总稿。
-    """
-    probes = [str(title or ""), str(summary or "").strip()[:80]]
-    for text in probes:
-        if not text:
-            continue
-        if any(key in text for key in _ROUNDUP_ZH_STRONG):
-            return True
-        if _ROUNDUP_ZH_BOOK_RE.search(text) or _ROUNDUP_ZH_WEAK_RE.search(text) or _ROUNDUP_EN_RE.search(text):
-            return True
-    return False
-
 
 def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
@@ -134,6 +100,8 @@ def load_feeds(path: str | None = None) -> list[dict]:
                 "region": feed.get("region") or "global",
                 "zh": bool(feed.get("zh")),
                 "tz": feed.get("tz"),
+                "pages": int(feed.get("pages") or 1),  # 快讯接口按 next_cursor 往前翻几页
+                "max_items": int(feed.get("max_items") or PER_FEED),
             }
         )
     return out
@@ -201,7 +169,7 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                                     "source": feed["name"], "zh": bool(feed.get("zh")),
                                     "time": date.isoformat() if date else None,
                                     "topic": feed.get("topic", ""), "region": feed.get("region", "global")}))
-        return result[:PER_FEED]
+        return result[:feed.get("max_items") or PER_FEED]
     root = ET.fromstring(raw)
     tag = lambda el: el.tag.split("}")[-1]  # noqa: E731
     items = []
@@ -242,7 +210,7 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                 "region": feed.get("region", "global"),
             }
         ))
-    return items[:PER_FEED]
+    return items[:feed.get("max_items") or PER_FEED]
 
 
 class _SnippetParser(HTMLParser):
@@ -281,13 +249,28 @@ def fetch_article_snippet(url: str, max_chars: int = 800, timeout: float = 8.0) 
         return ""
 
 
+def _next_cursor(raw: bytes, cutoff: datetime) -> str | None:
+    """快讯 JSON（华尔街见闻 lives）的 data.next_cursor 是秒级时间戳；早于 cutoff 就不必再翻。"""
+    doc = json_payload(raw)
+    cursor = (doc.get("data") or {}).get("next_cursor") if isinstance(doc, dict) and isinstance(doc.get("data"), dict) else None
+    when = parse_date(cursor) if cursor else None
+    return str(cursor) if when and when >= cutoff else None
+
+
 def fetch_feed(feed: dict, cutoff: datetime, timeout: float) -> tuple[list[dict], str | None]:
+    """国内快讯源只给最新一页（约 1–4 小时）：配了 pages 的按 next_cursor 往前翻，补满 NEWS_HOURS 窗口。"""
     try:
-        req = urllib.request.Request(feed["url"], headers={"User-Agent": UA})
-        raw = urllib.request.urlopen(req, timeout=timeout).read()
-        return parse_feed(raw, feed, cutoff), None
-    except Exception as exc:  # 单源失败不算整轮失败
-        return [], type(exc).__name__
+        items, url = [], feed["url"]
+        for _ in range(max(1, int(feed.get("pages") or 1))):
+            raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=timeout).read()
+            items.extend(parse_feed(raw, feed, cutoff))
+            cursor = _next_cursor(raw, cutoff)
+            if not cursor:
+                break
+            url = f"{feed['url']}&cursor={cursor}"
+        return items[:feed.get("max_items") or PER_FEED], None
+    except Exception as exc:  # 单源失败不算整轮失败；已翻到的页照样用
+        return (items, None) if items else ([], type(exc).__name__)
 
 
 def fetch_rss(
@@ -434,9 +417,12 @@ def fetch_all(feeds_path: str | None = None) -> dict:
         zh_ok, zh_error = False, f"{type(exc).__name__}: {exc}"
         _log(f"  news: news.acity.me 失败 {zh_error}")
     items = dedupe(items)
+    # 国内源只给最新一页：把上几轮抓到、本轮已滚出源但仍在窗口内的标题合并回来
+    carried = [annotate(item) for item in merge_store(items)]
+    items = dedupe(items + carried)
     _log(
         f"  news: RSS {rss['feeds_ok']}/{rss['feeds_total']} 源，"
-        f"标题 {len(rss['items'])} 条，去重后共 {len(items)} 条，"
+        f"标题 {len(rss['items'])} 条，滚动库补回 {len(carried)} 条，去重后共 {len(items)} 条，"
         f"耗时 {(datetime.now(timezone.utc) - started).total_seconds():.0f}s"
     )
     return {
