@@ -135,7 +135,7 @@ function renderChangelog(listEl) {
   `).join("");
 }
 
-function bindLightDismissFallback(dialog) {
+export function bindLightDismissFallback(dialog) {
   if ("closedBy" in HTMLDialogElement.prototype) return;
   const outside = (e) => {
     const r = dialog.getBoundingClientRect();

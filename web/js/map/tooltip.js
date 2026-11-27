@@ -56,13 +56,6 @@ export function createTooltip(rc) {
     return `<div class="gt-t">${esc(f.properties.zh)}<span class="gt-n">${list.length} 件要闻</span></div>
       <ul class="gt-list">${list.slice(0, 3).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>`;
   }
-  // 航运浮卡里的涨跌也按警示语义着色：下降才是警示色，回升中性
-  const cpChg = (pct) => {
-    if (!Number.isFinite(pct)) return `<span class="chg flat">—</span>`;
-    const c = pct <= -35 ? rc.pal.shipDanger : pct <= -15 ? rc.pal.shipWarn : "var(--ink-2)";
-    const ar = pct > 0.05 ? "▲" : pct < -0.05 ? "▼" : "";
-    return `<span class="chg" style="color:${c}">${ar ? `<i>${ar}</i>` : ""}${Math.abs(pct).toFixed(2)}%</span>`;
-  };
   function cpTip(cp) {
     const pct = cpPct(cp);
     const kv = [
@@ -72,7 +65,7 @@ export function createTooltip(rc) {
     ].filter(([, x]) => x);
     const sp = (cp.spark || []).filter(Number.isFinite);
     return `<div class="gt-t">${esc(cpName(cp))}</div>
-      <div class="gt-big"><b class="num">${fmtNum(cp.week, 1)}</b><small>艘/天</small>${cpChg(pct)}</div>
+      <div class="gt-big"><b class="num">${fmtNum(cp.week, 1)}</b><small>艘/天</small>${chg(pct)}</div>
       ${kv.length ? `<dl class="gt-kv">${kv.map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join("")}</dl>` : ""}
       ${sp.length > 1 ? `<svg class="gt-spark" viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkD(sp)}"/></svg>` : ""}
       ${cp.asof ? `<p class="gt-sub">截至 ${dateMD(cp.asof, "zh")}</p>` : ""}`;

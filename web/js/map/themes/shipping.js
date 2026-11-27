@@ -76,10 +76,10 @@ export function createShippingTheme(rc) {
       if (!p) continue;
       const pct = cpPct(cp);
       const major = CP_MAJOR.has(cp.name);
-      // 航运语义色：只有「下降」才是警示（≤-15% 橙 / ≤-35% 红），回升与正常都是中性蓝灰
-      const warn = pct != null && pct <= -15;
-      const danger = pct != null && pct <= -35;
-      const col = danger ? pal.shipDanger : warn ? pal.shipWarn : pal.shipOk;
+      // 红涨绿跌：较前 4 周增加红、减少绿；偏离 ≥15% 加光圈放大、≥35% 加脉冲
+      const warn = pct != null && Math.abs(pct) >= 15;
+      const danger = pct != null && Math.abs(pct) >= 35;
+      const col = pct == null || Math.abs(pct) < 0.5 ? pal.flatMk : pct > 0 ? pal.up : pal.down;
       const s = warn ? 7.5 : 5.5;
       const base = Number.isFinite(cp.base) && cp.base > 0 ? cp.base : 15;
       ctx.globalAlpha = p.a;

@@ -3,6 +3,7 @@
 // 故事和主线的点击（data-story / data-thread）由 main.js 统一处理；这里只管筛选控件。
 import { CAT, CAT_KEYS, REGION_ZH, esc, ccls, catOf, editionLabel, oneSentence, icon, impScore, heatScore, num } from "./util.js";
 import { topCard, metaBits, heatBit } from "./detail.js";
+import { bindLightDismissFallback } from "./changelog.js";
 
 export const TABS = [["news", "要闻"], ["market", "市场"], ["threads", "主线"]];
 const CATALOG_FIRST = 12;
@@ -17,7 +18,7 @@ function filterStories(stories, f) {
     (!q || `${s.title} ${s.brief} ${s.place} ${s.country}`.toLowerCase().includes(q)));
 }
 
-export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
+export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) {
   let ctx = null;
   let sorted = [];
   let rankView = "top"; // 要闻页签里的榜：top 五件大事 | hot 最热关注
@@ -85,35 +86,72 @@ export function createPanels({ threadsEl, catalogEl, catalogCountEl }) {
   }
 
   /* ---------- 主线进展 ---------- */
+  // 页面上是统一高度的摘要卡（导语截 3 行），点开在画面中间弹出详情浮层：完整导语、全部相关事件、往期回顾、在地球上看
+  function threadParts(t) {
+    const ids = (t.story_ids || []).filter((id) => ctx.byId.has(id));
+    const items = ids.map((id) => ctx.byId.get(id)).sort((a, b) => (impScore(b) ?? 0) - (impScore(a) ?? 0));
+    const seen = new Set([String(t.note || "").trim()]);
+    const hist = (t.history || []).filter((h) => {
+      const n = String(h?.note || "").trim();
+      if (!n || seen.has(n)) return false;
+      seen.add(n);
+      return true;
+    });
+    return { ids, items, lead: items[0], hist };
+  }
+
   function renderThreads() {
     const ts = ctx.threads;
     threadsEl.closest(".sec").hidden = !ts.length;
-    threadsEl.innerHTML = ts.map((t, k) => {
-      const ids = (t.story_ids || []).filter((id) => ctx.byId.has(id));
-      const items = ids.map((id) => ctx.byId.get(id)).sort((a, b) => (impScore(b) ?? 0) - (impScore(a) ?? 0));
-      const lead = items[0];
-      const seen = new Set([String(t.note || "").trim()]);
-      const hist = (t.history || []).filter((h) => {
-        const n = String(h?.note || "").trim();
-        if (!n || seen.has(n)) return false;
-        seen.add(n);
-        return true;
-      });
-      const wide = k === 0 && ts.length > 2 ? " is-wide" : "";
-      return `<article class="tile thread ${ccls(lead ? lead.cat : null)}${wide}">
-        <header class="th-h">
-          <h3><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</h3>
-          <span class="num th-n">${ids.length} 件</span>
-          <button type="button" class="btn-tint" data-thread="${esc(t.id)}" aria-label="在地球上查看主线：${esc(t.name)}">${icon("globe", 14)}在地球上看</button>
-        </header>
-        ${t.note ? `<p class="th-note">${esc(t.note)}</p>` : ""}
-        <ul class="th-chips">${items.slice(0, 8).map((s) =>
-          `<li><button type="button" class="schip ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i>${esc(s.title)}</button></li>`).join("")}
-          ${items.length > 8 ? `<li><button type="button" class="schip more" data-thread="${esc(t.id)}">+${items.length - 8}</button></li>` : ""}</ul>
-        ${hist.length ? `<div class="th-past"><h4>往期回顾<small>各版当时的写法，后续可能已更正，以本版为准</small></h4><ol class="th-hist">${hist.map((h) =>
-          `<li><span class="th-ed">${esc(editionLabel(h.edition, { clock: true }))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol></div>` : ""}
-      </article>`;
+    threadsEl.innerHTML = ts.map((t) => {
+      const { ids, lead, hist } = threadParts(t);
+      return `<button type="button" class="tile thcard ${ccls(lead ? lead.cat : null)}" data-thread-open="${esc(t.id)}" aria-haspopup="dialog">
+        <span class="thc-h"><i class="dotc" aria-hidden="true"></i><b>${esc(t.name)}</b></span>
+        <span class="thc-note">${esc(t.note || (lead ? lead.title : ""))}</span>
+        <span class="thc-f"><span class="num">${ids.length} 件事件${hist.length ? ` · 往期 ${hist.length} 版` : ""}</span><span class="thc-go">详情${icon("chevR", 14)}</span></span>
+      </button>`;
     }).join("");
+    if (modalEl?.open) {
+      const t = ts.find((x) => x.id === modalEl.dataset.thread);
+      if (t) fillModal(t); else modalEl.close();
+    }
+  }
+
+  function fillModal(t) {
+    const { ids, items, lead, hist } = threadParts(t);
+    modalEl.dataset.thread = t.id;
+    modalEl.querySelector(".thm-in").innerHTML = `<div class="thread ${ccls(lead ? lead.cat : null)}">
+      <header class="ar-h thm-h">
+        <div><h2 id="threadModalTitle"><i class="dotc" aria-hidden="true"></i>${esc(t.name)}</h2><p class="ar-note num">${ids.length} 件相关事件${hist.length ? ` · 已跟踪 ${hist.length} 版` : ""}</p></div>
+        <form method="dialog"><button type="submit" class="ib ar-x" aria-label="关闭">${icon("x", 18)}</button></form>
+      </header>
+      <div class="thm-body">
+        ${t.note ? `<p class="th-note">${esc(t.note)}</p>` : ""}
+        <section><h4>相关事件</h4><ul class="th-chips thm-list">${items.map((s) =>
+          `<li><button type="button" class="thm-row ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span>${icon("chevR", 14)}</button></li>`).join("")}</ul></section>
+        ${hist.length ? `<section class="th-past"><h4>往期回顾<small>各版当时的写法，后续可能已更正，以本版为准</small></h4><ol class="th-hist">${hist.map((h) =>
+          `<li><span class="th-ed">${esc(editionLabel(h.edition, { clock: true }))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol></section>` : ""}
+      </div>
+      <footer class="th-h thm-f"><button type="button" class="btn-tint" data-thread="${esc(t.id)}">${icon("globe", 14)}在地球上看这条主线</button></footer>
+    </div>`;
+  }
+
+  function openThreadModal(tid) {
+    const t = ctx?.threads.find((x) => x.id === tid);
+    if (!t || !modalEl) return;
+    fillModal(t);
+    if (!modalEl.open) modalEl.showModal();
+    modalEl.querySelector(".thm-body").scrollTop = 0;
+  }
+
+  threadsEl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-thread-open]");
+    if (b) openThreadModal(b.dataset.threadOpen);
+  });
+  if (modalEl) {
+    bindLightDismissFallback(modalEl);
+    // 浮层里点事件 / 在地球上看：先收起浮层，再交给 main.js 的全局点击打开抽屉或进入主线
+    modalEl.addEventListener("click", (e) => { if (e.target.closest("[data-story], [data-thread]")) modalEl.close(); });
   }
 
   /* ---------- 全部要闻 ---------- */
