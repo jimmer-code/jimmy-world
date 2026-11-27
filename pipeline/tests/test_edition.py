@@ -254,3 +254,26 @@ def test_turnover_figures_synced_to_volume_fact_in_gate():
     apply_fact_gate(doc)
     assert doc["headline"] == "两市成交2.00万亿元，放量6824亿元"
     assert doc["threads"][0]["note"] == "科创50大涨，两市成交2.00万亿元。"
+
+
+def test_breadth_figures_synced_and_conflicting_history_clause_dropped():
+    """「超5300只个股上涨」对不上同页涨跌图 5025 家：按数据层改写；往期回顾 170 万工人与本期 370 万打架：删那一分句。"""
+    from jworld.validation import apply_fact_gate
+    from jworld.validation.normalizers import drop_conflicting_clauses, sync_breadth_figures
+
+    b = {"up": 5025, "down": 181}
+    assert sync_breadth_figures("今日A股全线走高、超5300只个股上涨", b) == ("今日A股全线走高、5025只个股上涨", 1)
+    for ok in ("超5000只个股上涨", "近5100家上涨", "半导体板块超100只个股上涨", "昨日超3000只个股下跌", "上涨5025家"):
+        assert sync_breadth_figures(ok, b)[1] == 0
+    doc = {"headline": "", "stories": [], "threads": [],
+           "data": {"ashare": {"session": "closed", "breadth": b, "policy_highlights": [
+               {"title": "国常会加力稳市", "impact": "今日A股全线走高、超5300只个股上涨"}]}}}
+    apply_fact_gate(doc)
+    assert doc["data"]["ashare"]["policy_highlights"][0]["impact"] == "今日A股全线走高、5025只个股上涨"
+
+    cur = "德国金属业工会达成加薪协议，覆盖约370万名工人；德科斯将接任欧洲央行行长。"
+    old = "11月27日德国金属业工会达成工资协议，覆盖约170万工人；欧元区领导人支持德科斯接任，拉加德2月7日离任。"
+    assert drop_conflicting_clauses(old, cur) == "欧元区领导人支持德科斯接任，拉加德2月7日离任。"
+    # 钟点、指数名里的数字、不同名词都不算同一量
+    assert drop_conflicting_clauses("17:42 英伟达停供；科创50涨15%；5艘船", "20:04 英伟达停供；科创50涨11%；370万名工人") \
+        == "17:42 英伟达停供；科创50涨15%；5艘船"

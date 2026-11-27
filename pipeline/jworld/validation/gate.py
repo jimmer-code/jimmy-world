@@ -19,6 +19,7 @@ from .normalizers import (
     fix_index_percent,
     index_view,
     strip_report_clock,
+    sync_breadth_figures,
     sync_turnover_figures,
 )
 from .rules import SAME_DAY_CHECKS, _PAST_MARK, _drop_violating_sentences, find_violations
@@ -64,6 +65,8 @@ def fact_view(data: dict | None) -> dict:
     view["indices"] = index_view(facts.get("index_facts"))
 
     # 量能：derived → ashare.turnover_delta_bn 推导 → ashare 缺层时 None（跳过检查）
+    ash = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
+    view["breadth"] = ash.get("breadth") if ash.get("session") == "closed" else None   # 盘中家数随时在变，只对收盘
     vol = facts.get("ashare_volume_trend")
     if isinstance(vol, dict):
         view["volume"] = vol.get("state") or "unknown"
@@ -274,7 +277,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             text, n_clock = strip_report_clock(text)
             n_pct += n_clock
         text, n_turn = sync_turnover_figures(text, facts.get("volume_fact"))
-        n_pct += n_turn
+        text, n_breadth = sync_breadth_figures(text, facts.get("breadth"))
+        n_pct += n_turn + n_breadth
         if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
             text, n_basis = annotate_index_basis(text, facts.get("indices"))
             n_pct += n_basis

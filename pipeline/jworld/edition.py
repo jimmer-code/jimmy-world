@@ -15,7 +15,7 @@ from . import config
 from .layers.basis import basis_tag, index_rows_at
 from .syndication import write_syndication
 from .validation import annotate_index_basis, find_violations, index_view
-from .validation.normalizers import strip_report_clock
+from .validation.normalizers import drop_conflicting_clauses, strip_report_clock
 
 LATEST = "latest.json"
 INDEX = "index.json"
@@ -81,7 +81,11 @@ def load_previous(out_dir: str | Path) -> dict | None:
 def apply_first_seen(
     stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int], generated: str
 ) -> None:
-    """同一件事沿用上一版的 first_seen；新事件用本版生成时间。"""
+    """同一件事沿用上一版的 first_seen 与 event_key；新事件用本版生成时间。
+
+    event_key 是跨版次稳定的事件标识（RSS guid 用它，同一件事 7 档版次只推一次）：
+    新事件 = 本版生成时间#重排前序号（版内唯一即可）；上一版没有 event_key 的旧事件沿用旧 guid「版次:序号」。
+    """
     prev_stories = {s.get("id"): s for s in (prev or {}).get("stories", [])}
     for story in stories:
         previous = prev_stories.get(prev_map.get(story["id"]))
@@ -89,8 +93,10 @@ def apply_first_seen(
             story["first_seen"] = (
                 previous.get("first_seen") or (prev or {}).get("generated") or generated
             )
+            story["event_key"] = previous.get("event_key") or f"{(prev or {}).get('id')}:{previous.get('id')}"
         else:
             story["first_seen"] = generated
+            story["event_key"] = f"{generated}#{story['id']}"
 
 
 def _parse_dt(value) -> datetime | None:
@@ -189,7 +195,7 @@ def apply_thread_history(
                     ed_id = item["edition"]
                     if ed_id not in docs:
                         docs[ed_id] = prev if ed_id == prev.get("id") else (load_edition(ed_id) if load_edition else None)
-                    note = annotate_history_note(item["note"], docs[ed_id])
+                    note = drop_conflicting_clauses(annotate_history_note(item["note"], docs[ed_id]), thread.get("note"))
                     if note:
                         history.append({"edition": ed_id, "note": note})
         thread["history"] = history[: config.HISTORY_MAX]
@@ -388,6 +394,22 @@ def prune_editions(
     return removed
 
 
+def recent_editions(out_dir: str | Path, edition: dict, hours: int = 24) -> list[dict]:
+    """本版之前 hours 小时内、已带 event_key 的往期版次（新的在前），供 RSS 合并近一天的事件；
+    更早没有 event_key 的旧版次 guid 口径不同，不混进来。"""
+    now, out = _parse_dt(edition.get("generated")), []
+    for path in (Path(out_dir) / EDITIONS).glob("*.json") if now else ():
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8")) if path.stem != edition.get("id") else None
+        except (OSError, ValueError):
+            doc = None
+        when = _parse_dt(doc.get("generated")) if isinstance(doc, dict) else None
+        if when and timedelta(0) < now - when <= timedelta(hours=hours) and any(
+                isinstance(s, dict) and s.get("event_key") for s in doc.get("stories") or []):
+            out.append((when, doc))
+    return [doc for _, doc in sorted(out, key=lambda row: row[0], reverse=True)]
+
+
 def save(out_dir: str | Path, edition: dict) -> dict:
     """写 editions/<id>.json、latest.json、index.json、feed.xml、llms.txt。返回路径。"""
     out_dir = Path(out_dir)
@@ -395,5 +417,5 @@ def save(out_dir: str | Path, edition: dict) -> dict:
     atomic_write_json(edition_path, edition)
     atomic_write_json(out_dir / LATEST, edition)
     rebuild_index(out_dir)
-    syndication = write_syndication(out_dir, edition)
+    syndication = write_syndication(out_dir, edition, recent_editions(out_dir, edition))
     return {"edition": str(edition_path), "latest": str(out_dir / LATEST), **syndication}
