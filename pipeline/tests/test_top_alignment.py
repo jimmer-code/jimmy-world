@@ -235,3 +235,12 @@ def test_prompts_require_key_numbers_and_top_alignment():
     assert "20%" in stories.SYS_C
     assert "五件大事候选" in stories.SYS_D
     assert "[分析/评论]" in stories.SYS_D
+
+
+def test_channels_of_one_outlet_count_once():
+    entries = [
+        {"source": "华尔街见闻·A股快讯", "title": "10年期美债收益率升至4.93%"},
+        {"source": "华尔街见闻·全球快讯", "title": "美债收益率走高"},
+    ]
+    assert stories.count_independent_sources(entries) == 1
+    assert stories.count_independent_sources(entries + [{"source": "新浪财经·7x24", "title": "美债收益率升至4.93%"}]) == 2

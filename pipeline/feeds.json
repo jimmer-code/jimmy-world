@@ -430,6 +430,37 @@
       "max_items": 200
     },
     {
+      "name": "新浪财经·7x24",
+      "url": "https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=100&zhibo_id=152",
+      "topic": "finance",
+      "region": "global",
+      "zh": true,
+      "tz": "+08:00",
+      "max_items": 100,
+      "rows": "result.data.feed.list"
+    },
+    {
+      "name": "东方财富·7x24",
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=100&req_trace=1",
+      "topic": "finance",
+      "region": "global",
+      "zh": true,
+      "tz": "+08:00",
+      "max_items": 100,
+      "rows": "data.fastNewsList",
+      "link": "https://finance.eastmoney.com/a/{code}.html"
+    },
+    {
+      "name": "第一财经",
+      "url": "https://www.yicai.com/api/ajax/getlatest?page=1&pagesize=100",
+      "topic": "economy",
+      "region": "asia",
+      "zh": true,
+      "tz": "+08:00",
+      "max_items": 100,
+      "link": "https://www.yicai.com{url}"
+    },
+    {
       "name": "NYT World",
       "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
       "topic": "politics",
