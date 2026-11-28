@@ -67,13 +67,13 @@ _BLIND_INSTRUCTION = (
     "not the reputation, reach, or authority of any media brand."
 )
 
-# 「对中国读者的重要性」视角（JW_JEV_LENS=china，正式站与灰度运行脚本开启）：加在 impact / durability 维与成对校准上
+# 「对中国读者的重要性」视角（JW_JEV_LENS=china）：加在 impact / durability 维与成对校准上
 _CHINA_LENS = (
     "Judge from the standpoint of a general reader in mainland China: consequences for China's economy, markets, "
     "policy, livelihoods, or foreign relations weigh as much as global consequences. A landed major national policy "
     "of China (State Council, PBOC, CSRC, NDRC, Politburo) is a national-level event of a major economy, not a regional item."
 )
-# 「中国投资者」视角（JW_JEV_LENS=investor，灰度 A/B）：再加到 market_impact 维，且核心影响轴向市场传导倾斜
+# 「中国投资者」视角（JW_JEV_LENS=investor，正式站与灰度运行脚本开启）：再加到 market_impact 维，且核心影响轴向市场传导倾斜
 _INVESTOR_LENS = (
     "Judge from the standpoint of an investor in mainland China holding A-shares, Hong Kong stocks, RMB assets and "
     "commodities: what matters is how far and how long the event moves China's equity indices and sectors, the RMB, "

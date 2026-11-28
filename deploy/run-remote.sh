@@ -12,8 +12,8 @@ exec 9>/tmp/jimmy-world.lock
 flock -n 9 || { echo "=== skipped: previous run still active ==="; exit 0; }
 
 set -a; . "$ROOT/.env"; set +a          # OPENCODE_API_KEY（直连 OpenCode Go）、MAGPIE_API_KEY（回退）、OPENROUTER_API_KEY、NTFY_TOPIC（不进 git）
-# 按「对中国读者的重要性」打分（Jev china 视角，灰度 A/B 后上线正式站）
-export JW_JEV_LENS="${JW_JEV_LENS:-china}"
+# 按「中国投资者」视角打分（Jev investor 视角，2026-11-28 灰度 A/B 后上线正式站）
+export JW_JEV_LENS="${JW_JEV_LENS:-investor}"
 
 notify() {
   [[ -n "${NTFY_TOPIC:-}" ]] || return 0
