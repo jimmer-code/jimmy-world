@@ -368,6 +368,8 @@ def pick_top(
             by_thread.setdefault(thread, []).append(story)
     for members in by_thread.values():
         lead = max(members, key=lambda s: (_thread_lead_score(s, store), _importance_of(s), -s.get("id", 0)))
+        best = max((m for m in members if not is_analysis_story(m, store)), key=_importance_of, default=lead)
+        lead = best if _importance_of(best) - _importance_of(lead) >= config.THREAD_LEAD_IMP_GAP else lead  # 起因政策明显更重要时不被热度/媒体数更高的行情结果抢走
         multi_candidates.append((max(_importance_of(m) for m in members), lead))
     multi_candidates.sort(key=lambda pair: (-pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
     for _, story in multi_candidates:
