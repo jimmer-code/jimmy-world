@@ -141,3 +141,25 @@ def test_load_feeds_dedupes_by_url_not_name(tmp_path):
 def test_parse_feed_invalid_json_still_returns_empty():
     feed = {"name": "Test", "url": "https://example.com/json", "topic": "politics", "region": "asia"}
     assert news.parse_feed(b"{not-json", feed, datetime(2026, 11, 25, tzinfo=timezone.utc)) == []
+
+
+def test_parse_feed_domestic_flash_endpoints():
+    """新浪 / 东财 / 第一财经快讯：按 rows 路径取列表，「【标题】」取标题，链接模板补全，北京时间解析。"""
+    cutoff = datetime(2026, 11, 28, 0, 0, tzinfo=timezone.utc)
+    sina = json.dumps({"result": {"data": {"feed": {"list": [
+        {"rich_text": "【央行开展逆回购操作】央行今日开展1000亿元逆回购。", "create_time": "2026-11-28 21:35:36",
+         "docurl": "https://finance.sina.cn/7x24/a.html"}]}}}}, ensure_ascii=False).encode()
+    rows = news.parse_feed(sina, {"name": "新浪财经·7x24", "zh": True, "tz": "+08:00", "rows": "result.data.feed.list"}, cutoff)
+    assert rows[0]["title"] == "央行开展逆回购操作" and rows[0]["url"] == "https://finance.sina.cn/7x24/a.html"
+    assert rows[0]["time"] == "2026-11-28T21:35:36+08:00"
+    em = json.dumps({"data": {"sortEnd": "1", "fastNewsList": [
+        {"title": "沪指收涨1%", "summary": "【沪指收涨1%】两市成交额超1万亿。", "code": "2026", "showTime": "2026-11-28 15:00:00"}]}},
+        ensure_ascii=False).encode()
+    rows = news.parse_feed(em, {"name": "东方财富·7x24", "zh": True, "tz": "+08:00", "rows": "data.fastNewsList",
+                                "link": "https://finance.eastmoney.com/a/{code}.html"}, cutoff)
+    assert rows[0]["title"] == "沪指收涨1%" and rows[0]["url"] == "https://finance.eastmoney.com/a/2026.html"
+    yicai = json.dumps([{"NewsTitle": "水利部：强化防范", "NewsNotes": "水利部：强化防范", "CreateDate": "2026-11-28T21:33:00",
+                         "pubDate": "2分钟前", "url": "/news/1.html"}], ensure_ascii=False).encode()
+    rows = news.parse_feed(yicai, {"name": "第一财经", "zh": True, "tz": "+08:00", "link": "https://www.yicai.com{url}"}, cutoff)
+    assert rows[0]["title"] == "水利部：强化防范" and rows[0]["url"] == "https://www.yicai.com/news/1.html"
+    assert rows[0]["time"] == "2026-11-28T21:33:00+08:00"
