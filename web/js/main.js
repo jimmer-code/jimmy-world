@@ -166,7 +166,7 @@ const RULES = [
   ["[data-story]", (el) => {
     // 首屏以下点开（判定：触发元素不在 #stage 内）→ 宽抽屉 / 手机抽屉，页面不滚动
     const id = Number(el.dataset.story); const via = el.closest("#stage") ? "stage" : "page"; let seq = null;
-    const tc = el.closest(".tcards");
+    const tc = el.closest(".tcards, .rx");
     if (el.closest("#globeCards")) seq = mobileTabs.getCardIds();
     else if (tc) seq = [...new Set([...tc.querySelectorAll("[data-story]")].map((b) => Number(b.dataset.story)))];  // 跟随当前显示的榜单（含地区筛选）
     else if (el.closest("#catalog")) seq = panels.catalogIds();

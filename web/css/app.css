@@ -566,6 +566,23 @@ input { caret-color: var(--accent); }
 .b-st.st-ongoing { color: var(--ink-2); }
 .m-deep { font-weight: 600; color: var(--ink); }
 
+/* 其他要闻：要闻页签改成纵向弹性布局，单行标题列表吃掉剩余高度；
+   列向换行 + 溢出隐藏，放不下的行整行换到看不见的第二列，不会出现被拦腰切断的半行 */
+.rail .tab-body[data-tab-body="news"] { display: flex; flex-direction: column; padding-bottom: 26px; }
+.tab-body[data-tab-body="news"] > * { flex: none; }
+.tab-body[data-tab-body="news"] > .rx { flex: 1 1 0; min-height: 0; }
+.tab-body[data-tab-body="news"] > .rail-more { margin-top: 6px; }
+.rx { display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.rx li { width: 100%; }
+.rx li:first-child { padding-top: 6px; border-top: 0.5px solid var(--line); margin-top: 4px; }
+.rx li:first-child::before { content: "其他要闻"; display: block; padding: 6px 10px 2px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); }
+.rx-i {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: var(--r-sm);
+  font-size: var(--fs-md); color: var(--ink); text-align: left; transition: background-color 160ms;
+}
+.rx-i .dotc { width: 6px; height: 6px; margin: 0 14px 0 10px; }
+.rx-i span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .rail-more {
   display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; padding: 12px 14px; border-radius: var(--r-md);
   background: var(--fill-2); font-size: var(--fs-md); font-weight: 600; transition: background-color 160ms, transform 160ms var(--ease-out);
@@ -1410,6 +1427,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .gt-x:hover { background: var(--fill-hi); color: var(--ink); }
   .rr-x:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .tcard:hover { background: var(--fill-2); }
+  .rx-i:hover { background: var(--fill-2); }
   .tcards li + li .tcard:hover::before, .tcards li:has(.tcard:hover) + li .tcard::before { opacity: 0; }
   .rail-more:hover { background: var(--fill); }
   .titem:hover { background: var(--fill-2); }
@@ -1566,7 +1584,8 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
     background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none;
     border: 0; box-shadow: none;
   }
-  body[data-mtab="news"] .rail-tabs, body[data-mtab="news"] .rail-more { display: none; }
+  body[data-mtab="news"] .rail-tabs, body[data-mtab="news"] .rail-more, body[data-mtab="news"] .rx { display: none; }
+  body[data-mtab="news"] .rail .tab-body[data-tab-body="news"] { display: block; }
   body[data-mtab="news"] .rail .v-body { overflow: visible; -webkit-mask-image: none; mask-image: none; padding: 0; }
   body[data-mtab="news"] .rail-rank { margin: 0 0 12px; }
   body[data-mtab="news"] .rail-region { margin: 0 0 10px; }
