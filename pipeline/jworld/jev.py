@@ -79,7 +79,9 @@ _INVESTOR_LENS = (
     "commodities: what matters is how far and how long the event moves China's equity indices and sectors, the RMB, "
     "Chinese and US interest rates, capital flows, or commodity prices. Large A-share/Hong Kong index moves, PBOC/CSRC/"
     "State Council market or monetary policy, Fed and US yield shifts, and supply shocks to commodities China imports "
-    "rank high; events with no plausible price transmission to these assets rank low, however symbolic."
+    "rank high; events with no plausible price transmission to these assets rank low, however symbolic. A repricing "
+    "confined to another country's own currency, bonds or stocks (e.g. a cabinet change in another economy) also "
+    "ranks low unless it clearly spills over into the assets above."
 )
 _LENS_TEXT = {"china": _CHINA_LENS, "investor": _INVESTOR_LENS}
 
