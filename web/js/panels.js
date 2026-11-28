@@ -56,9 +56,9 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
     const rbar = rg ? `<div class="rail-region"><span class="rr-i">${esc(REGION_ZH[rg] || rg)} · <b class="num">${rN} 件</b></span>
       <button type="button" class="rr-x" data-region="global">回到全球</button></div>` : "";
     let tops = ((hot ? ctx.hot : ctx.top) || []).map((id) => ctx.byId.get(id)).filter(Boolean);
+    const key = hot ? (s) => (s.scores?.heat ?? s.n ?? 0) : (s) => (s.scores?.importance ?? (s.imp || 0) * 10);
     if (rg) {
       // 本区事件按当前榜单口径重排取前 5：先按全局榜单顺序，再补本区其余事件（重要度 / 热度降序）
-      const key = hot ? (s) => (s.scores?.heat ?? s.n ?? 0) : (s) => (s.scores?.importance ?? (s.imp || 0) * 10);
       const inRg = tops.filter((s) => s.region === rg);
       const extra = ctx.stories.filter((s) => s.region === rg && !inRg.includes(s)).sort((a, b) => key(b) - key(a));
       tops = [...inRg, ...extra].slice(0, 5);
@@ -67,8 +67,12 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
       return `${rbar}${seg}<p class="empty">${rg ? "这一地区今天没有大事" : "本期暂无要闻。"}</p>`;
     }
     const rest = (rg ? rN : ctx.stories.length) - tops.length;
+    // 其他要闻：前五之后按同一榜单口径续排的单行标题，桌面端只露出栏内放得下的整行，填满五件大事下方的留白
+    const more = (hot ? [...ctx.stories].sort((a, b) => key(b) - key(a)) : sorted)
+      .filter((s) => (!rg || s.region === rg) && !tops.includes(s)).slice(0, 12);
     return `${rbar}${seg}
       <ol class="tcards" data-seq="${hot ? "hot" : "top"}">${tops.map((s, i) => topCard(s, i, { status: ctx.status, heat: hot })).join("")}</ol>
+      ${more.length ? `<ul class="rx" aria-label="其他要闻">${more.map((s) => `<li><button type="button" class="rx-i ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span></button></li>`).join("")}</ul>` : ""}
       ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${rg ? rN : ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
   }
 
