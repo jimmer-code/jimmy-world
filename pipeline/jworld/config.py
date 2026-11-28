@@ -110,6 +110,7 @@ STORY_MAX = 36
 DEEP_STORIES = int(os.environ.get("JW_DEEP_STORIES", "10"))
 # 五件大事的国内大事保底席：本站读者是国内家庭，前五一件国内（iso3=CHN）事件都没有、而最强国内事件重要度 ≥ 此值时，替换第五名
 DOMESTIC_SLOT_MIN = float(os.environ.get("JW_DOMESTIC_SLOT_MIN", "75"))
+THREAD_LEAD_IMP_GAP = float(os.environ.get("JW_THREAD_LEAD_IMP_GAP", "5"))  # 同主线重要度领先 ≥ 此值的事件直接当代表
 
 INDEX_MAX = 210  # index.json 最多保留版次（30 天 × 每天 7 版）
 RETENTION_DAYS = 45  # editions/ 保留天数
