@@ -436,17 +436,18 @@
       "region": "global",
       "zh": true,
       "tz": "+08:00",
-      "max_items": 100,
-      "rows": "result.data.feed.list"
+      "max_items": 300,
+      "rows": "result.data.feed.list",
+      "pages": 3
     },
     {
       "name": "东方财富·7x24",
-      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=100&req_trace=1",
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=200&req_trace=1",
       "topic": "finance",
       "region": "global",
       "zh": true,
       "tz": "+08:00",
-      "max_items": 100,
+      "max_items": 200,
       "rows": "data.fastNewsList",
       "link": "https://finance.eastmoney.com/a/{code}.html"
     },
