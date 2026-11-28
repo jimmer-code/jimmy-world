@@ -30,7 +30,7 @@ JEV_MERGE_CAP = int(os.environ.get("JW_JEV_MERGE_CAP", "100"))  # 聚类灰区�
 JEV_SCORE_POOL = int(os.environ.get("JW_JEV_SCORE_POOL", "260"))  # 送 Jev 打分的候选簇池
 JEV_DEDUP_CAP = int(os.environ.get("JW_JEV_DEDUP_CAP", "60"))  # C 步后语义去重仲裁上限
 JEV_PAIR_CAP = int(os.environ.get("JW_JEV_PAIR_CAP", "18"))  # Top 10 成对校准的最大对数
-JEV_LENS = os.environ.get("JW_JEV_LENS", "global").strip().lower()  # china = 按「对中国读者的重要性」打分（正式站与灰度的运行脚本均开启）
+JEV_LENS = os.environ.get("JW_JEV_LENS", "global").strip().lower()  # china = 按「对中国读者的重要性」打分（正式站）；investor = 中国投资者视角（灰度 A/B）
 EMBED_MODEL = os.environ.get("JW_EMBED_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
 
 OPENCODE_DEFAULT_BASE = "https://opencode.ai/zen/go/v1"
