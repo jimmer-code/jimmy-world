@@ -277,7 +277,7 @@ function syncIndexUi() {
 function renderAll() {
   const seq = ++renderSeq, ed = state.ed, stories = (ed.stories || []).filter((s) => s && s.id != null);
   const byId = new Map(stories.map((s) => [s.id, s])), top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5), d = ed.data || {}, p = bjParts(ed.generated);
-  state.ctx = { stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])), hot: hotIds(ed), links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed) };
+  state.ctx = { stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])), hot: hotIds(ed), links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed), isLatest: !state.keepE };
   Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], sel: null, seq: [] });
   if (!TABS.some(([id]) => id === state.tab)) state.tab = "news";
 
@@ -287,7 +287,7 @@ function renderAll() {
   renderHeadline($("headline"), ed.headline); $("mapSkeleton").hidden = true;
   if (!state.geo && state.countries) state.geo = makeGeo(state.countries);
   setPulse(renderPulse(ed, state.geo)); renderModes(); renderRegions(); $("mapCap").hidden = true; $("mapCap").innerHTML = ""; renderLegend();
-  fitStage(); map.mount(ed, state.countries); renderView();
+  fitStage(); map.mount(ed, state.countries, { isLatest: !state.keepE }); renderView();
 
   const hasBrief = !!(d.ashare || d.calendar || d.fed_rates || liveSync.marketLiveHtml());
   const hasBaro = !!(d.markets || d.fx || d.chokepoints?.length || d.yields || d.quakes?.length || d.disasters?.length);

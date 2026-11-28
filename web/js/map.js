@@ -34,7 +34,7 @@ export function createMap({ el, on }) {
     autoHold: false, lastInteract: 0, autoOn: store.get(AUTO_KEY) ? store.get(AUTO_KEY) === "on" : !reducedMotion(), autoSpeed: 0, autoTimer: 0,
     raf: 0, settleTimer: 0, last: 0, lastDraw: 0, inView: true, pal: null, stars: makeStars(240), anti: antisolar(), nightRings: null,
     blocks: [], blocksAt: 0, dbgLayout: null, hits: [], pinPos: new Map(), tip: null, lastScroll: 0, textCache: new Map(),
-    ed: null, stories: [], byId: new Map(), topRank: new Map(), feats: [], LAND: null, bboxes: [], storyIso: new Map(), threadIso: new Set(),
+    ed: null, isLatest: true, stories: [], byId: new Map(), topRank: new Map(), feats: [], LAND: null, bboxes: [], storyIso: new Map(), threadIso: new Set(),
     // countryMarks：[{iso, zh, n, lng, lat, region}]
     // cardIds：本帧画了标题卡的事件
     lanes: [], geo: null, mountedCountries: null, groupsCache: null, countryMarks: [], cardIds: new Set(),
@@ -172,8 +172,8 @@ export function createMap({ el, on }) {
   setInterval(() => { rc.anti = antisolar(); rc.nightRings = null; invalidate(); }, 60e3);
 
   const api = {
-    mount(edition, countries) {
-      rc.ed = edition; const all = (edition.stories || []).filter((s) => s && s.id != null); rc.byId = new Map(all.map((s) => [s.id, s]));
+    mount(edition, countries, { isLatest = true } = {}) {
+      rc.ed = edition; rc.isLatest = isLatest; const all = (edition.stories || []).filter((s) => s && s.id != null); rc.byId = new Map(all.map((s) => [s.id, s]));
       rc.topRank = new Map((edition.top || []).filter((id) => rc.byId.has(id)).slice(0, 5).map((id, i) => [id, i]));
       rc.stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)); rc.storyIso = new Map();
       for (const s of all) { const iso = mapIso(s.iso3); if (iso) { if (!rc.storyIso.has(iso)) rc.storyIso.set(iso, []); rc.storyIso.get(iso).push(s.id); } }
