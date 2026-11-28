@@ -269,16 +269,19 @@ def _next_cursor(raw: bytes, cutoff: datetime) -> str | None:
 
 
 def fetch_feed(feed: dict, cutoff: datetime, timeout: float) -> tuple[list[dict], str | None]:
-    """国内快讯源只给最新一页（约 1–4 小时）：配了 pages 的按 next_cursor 往前翻，补满 NEWS_HOURS 窗口。"""
+    """国内快讯源只给最新一页（约 1–4 小时）：配了 pages 的按 next_cursor（或网址里的 page=1）往前翻，补满 NEWS_HOURS 窗口。"""
     try:
         items, url = [], feed["url"]
-        for _ in range(max(1, int(feed.get("pages") or 1))):
+        for n in range(max(1, int(feed.get("pages") or 1))):
             raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=timeout).read()
             items.extend(parse_feed(raw, feed, cutoff))
             cursor = _next_cursor(raw, cutoff)
-            if not cursor:
+            if cursor:
+                url = f"{feed['url']}&cursor={cursor}"
+            elif "page=1&" in feed["url"]:
+                url = feed["url"].replace("page=1&", f"page={n + 2}&", 1)
+            else:
                 break
-            url = f"{feed['url']}&cursor={cursor}"
         return items[:feed.get("max_items") or PER_FEED], None
     except Exception as exc:  # 单源失败不算整轮失败；已翻到的页照样用
         return (items, None) if items else ([], type(exc).__name__)

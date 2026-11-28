@@ -163,3 +163,25 @@ def test_parse_feed_domestic_flash_endpoints():
     rows = news.parse_feed(yicai, {"name": "第一财经", "zh": True, "tz": "+08:00", "link": "https://www.yicai.com{url}"}, cutoff)
     assert rows[0]["title"] == "水利部：强化防范" and rows[0]["url"] == "https://www.yicai.com/news/1.html"
     assert rows[0]["time"] == "2026-11-28T21:33:00+08:00"
+
+
+def test_fetch_feed_pages_by_page_param(monkeypatch):
+    """新浪 7x24 没有 next_cursor：按网址里的 page=1 往后翻页。"""
+    seen = []
+
+    class Resp:
+        def __init__(self, body): self.body = body
+        def read(self): return self.body
+
+    def fake_open(req, timeout=None):
+        seen.append(req.full_url)
+        page = int(req.full_url.split("page=")[1].split("&")[0])
+        row = {"rich_text": f"【第{page}页快讯标题】正文", "create_time": "2026-11-28 21:00:00"}
+        return Resp(json.dumps({"result": {"data": {"feed": {"list": [row]}}}}, ensure_ascii=False).encode())
+
+    monkeypatch.setattr(news.urllib.request, "urlopen", fake_open)
+    feed = {"name": "新浪财经·7x24", "url": "https://x/feed?page=1&page_size=100", "zh": True, "tz": "+08:00",
+            "rows": "result.data.feed.list", "pages": 3, "max_items": 300}
+    items, err = news.fetch_feed(feed, datetime(2026, 11, 28, tzinfo=timezone.utc), 5)
+    assert err is None and [i["title"] for i in items] == ["第1页快讯标题", "第2页快讯标题", "第3页快讯标题"]
+    assert seen[1] == "https://x/feed?page=2&page_size=100"

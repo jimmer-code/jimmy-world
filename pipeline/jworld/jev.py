@@ -127,7 +127,8 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
     都高时给小幅奖励，市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在
     1.2..4.35，按 [1.2, 4.35] 平滑拉伸到 0..100。涉华加成仅给实质事件：
     默认 china_relevance ≥ 0.70 时最多 +4；china / investor 视角放宽到 ≥ 0.60、最多 +8。
-    investor 视角下事件影响高于市场影响时，核心轴只取两者均值（无价格传导的大事减半计入）。
+    investor 视角下事件影响高于市场影响时，核心轴只取两者均值（无价格传导的大事减半计入），
+    且涉华加成只给 market_impact ≥ 2.5 的事件。
     """
     impact = float(dims.get("impact", 3.0))
     materiality = float(dims.get("materiality", 3.0))
@@ -142,7 +143,8 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
     raw = 0.45 * eff_impact + 0.30 * durability + 0.25 * materiality
     base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(materiality)
     if china_lens(lens):
-        if china_relevance >= 0.60 and materiality >= 2.6:
+        # investor 视角：立场已写进提示词，涉华加成只给有市场传导的事件，避免无传导的国内小事压过国外市场大事
+        if china_relevance >= 0.60 and materiality >= 2.6 and (_lens(lens) != "investor" or market >= 2.5):
             base += 8.0 * ((china_relevance - 0.60) / 0.40)
     elif china_relevance >= 0.70 and materiality >= 3.0:
         base += 4.0 * ((china_relevance - 0.70) / 0.30)

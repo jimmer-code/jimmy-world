@@ -580,6 +580,12 @@ def test_investor_lens_discounts_events_without_price_transmission(monkeypatch):
     inv = [jev_mod.weighted_importance(d, china_relevance=1.0, lens="investor") for d in (symbolic, rally)]
     assert inv[0] < china[0] and inv[1] == china[1]  # 只压无传导的大事，市场事件不变
     assert jev_mod.china_lens("investor")  # 涉华加成同 china 视角
+    # 但 investor 视角下无市场传导的国内事件不加成（广电总局通报一类：market 1.91）
+    notice = {"impact": 2.38, "materiality": 3.94, "durability": 2.88, "market_impact": 1.91}
+    assert jev_mod.weighted_importance(notice, china_relevance=1.0, lens="investor") == \
+        jev_mod.weighted_importance(notice, china_relevance=0.0, lens="investor")
+    assert jev_mod.weighted_importance(notice, china_relevance=1.0, lens="china") > \
+        jev_mod.weighted_importance(notice, china_relevance=0.0, lens="china")
     monkeypatch.setattr(jev_mod.config, "JEV_LENS", "investor")
     assert "investor in mainland China" in jev_mod.lens_suffix("market_impact")
     assert jev_mod.lens_suffix("materiality") == "" and jev_mod.lens_suffix() != ""
