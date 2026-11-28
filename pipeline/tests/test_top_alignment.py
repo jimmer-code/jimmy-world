@@ -244,3 +244,18 @@ def test_channels_of_one_outlet_count_once():
     ]
     assert stories.count_independent_sources(entries) == 1
     assert stories.count_independent_sources(entries + [{"source": "新浪财经·7x24", "title": "美债收益率升至4.93%"}]) == 2
+
+
+def test_pick_top_thread_lead_prefers_policy_cause_over_market_effect():
+    """2026-11-28-21 真实回归：同属 ashare-rally，国常会稳市（85.4，2 家、热度低）应压过
+    中概股大涨（80.3，4 家、热度高）代表主线进五件大事——对投资者，政策起因比行情结果重要。"""
+    rows = [
+        _make_story(0, "国常会稳市场 A股午后放量大涨", 85.4, 30.0, 2, 3, thread="ashare-rally"),
+        _make_story(1, "中概股大涨 金龙指数收涨3.02%", 80.3, 70.0, 4, 6, thread="ashare-rally"),
+        _make_story(2, "黄金涨2.43%", 74.7, 50.0, 3, 4),
+        _make_story(3, "央企专业化整合涉资6.8万亿元", 73.4, 50.0, 2, 3),
+        _make_story(4, "美军在阿曼湾击瘫货船", 68.8, 60.0, 10, 20),
+        _make_story(5, "利乐反垄断案终审判赔", 65.5, 40.0, 2, 2),
+    ]
+    top = stories.pick_top(rows, n=5)
+    assert 0 in top and 1 not in top
