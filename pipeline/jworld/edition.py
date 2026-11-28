@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import tempfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Sequence
 
@@ -101,9 +101,10 @@ def apply_first_seen(
 
 def _parse_dt(value) -> datetime | None:
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
 def _bigrams(text: str) -> set[str]:
@@ -204,10 +205,15 @@ def apply_thread_history(
 def apply_story_status(stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int]) -> None:
     """标注事件相对上一版是新出现、持续中还是有实质进展。"""
     previous = {s.get("id"): s for s in (prev or {}).get("stories", [])}
+    prev_generated = _parse_dt((prev or {}).get("generated"))
     for story in stories:
         old = previous.get(prev_map.get(story.get("id")))
         if not old:
             story["status"] = "new"
+            continue
+        published = _parse_dt(story.get("published_at"))
+        if published is not None and prev_generated is not None:
+            story["status"] = "developing" if published > prev_generated else "ongoing"
             continue
         title = str(story.get("title") or "")
         brief = str(story.get("brief") or "")

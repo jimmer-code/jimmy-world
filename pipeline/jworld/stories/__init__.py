@@ -51,7 +51,7 @@ from .synthesize import (
 from .translate import _CALENDAR_TERMS, _CALENDAR_ZH_VERSION, _has_cjk, translate_calendar, translate_hazards
 from .write import (
     _cap_source_list, _count_bucket, _enrich_deep_items, _iso_list, _item_marker, _item_time_label,
-    _published_at, _sources, _story_block, normalize_card, step_c,
+    _first_published_at, _published_at, _sources, _story_block, normalize_card, step_c,
 )
 
 # 版次 JSON 里不允许出现的流水线内部字段（正常路径已由 StoryMetaStore 承载）
@@ -148,7 +148,8 @@ def build(
     started = time.time()
     _enrich_deep_items(items, cands, groups, deep_ids)
     stories = step_c(
-        client, geo, cands, items, groups, layers=layers, deep_ids=deep_ids, store=store
+        client, geo, cands, items, groups, layers=layers, deep_ids=deep_ids, store=store,
+        generated=generated,
     )
     timings["C"] = time.time() - started
 

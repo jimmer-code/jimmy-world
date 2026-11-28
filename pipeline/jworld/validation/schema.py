@@ -180,8 +180,9 @@ def validate_edition(
             err(f"{where}.tier 必须是 deep 或 brief")
         if story.get("severity") is not None and story.get("severity") not in ("urgent", "major", "normal"):
             err(f"{where}.severity 必须是 urgent/major/normal")
-        if story.get("published_at") is not None and not _iso(story.get("published_at")):
-            err(f"{where}.published_at 必须是 ISO 时间或 null")
+        for key in ("published_at", "first_published_at"):
+            if story.get(key) is not None and not _iso(story.get(key)):
+                err(f"{where}.{key} 必须是 ISO 时间或 null")
         for key in ("market_reaction", "watch_next"):
             if story.get(key) is not None and not isinstance(story.get(key), str):
                 err(f"{where}.{key} 必须是字符串")
@@ -202,6 +203,8 @@ def validate_edition(
                         err(f"{where}.sources[{position}].{key} 必须是字符串")
                 if not isinstance(source.get("zh"), bool):
                     err(f"{where}.sources[{position}].zh 必须是布尔值")
+                if source.get("published_at") is not None and not _iso(source.get("published_at")):
+                    err(f"{where}.sources[{position}].published_at 必须是 ISO 时间或 null")
                 if source.get("url") and not str(source["url"]).startswith("http"):
                     err(f"{where}.sources[{position}].url 不是 http 链接")
         if not _iso(story.get("first_seen")):

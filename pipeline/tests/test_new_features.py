@@ -86,5 +86,7 @@ def test_same_edition_history_and_status():
 def test_validate_optional_markets_and_status():
     doc = make_edition()
     doc["stories"][0]["status"] = "new"
+    doc["stories"][0]["first_published_at"] = "2026-11-24T05:00:00Z"
+    doc["stories"][0]["sources"][0]["published_at"] = "2026-11-24T06:00:00Z"
     doc["data"]["markets"] = {"commodities": [], "indices": [], "crypto": []}
     assert validate.validate_edition(doc) == []

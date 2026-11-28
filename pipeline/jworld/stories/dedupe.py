@@ -7,7 +7,7 @@ import re
 from .. import config
 from ..cluster import count_independent_sources
 from ..jev import JevClient
-from .context import StoryMetaStore, _is_num, _log, default_store
+from .context import StoryMetaStore, _is_num, _log, default_store, merge_time_values
 from .rank import (
     CJK,
     _importance_of,
@@ -38,6 +38,8 @@ def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
     if not norm_text(str(merged.get("brief") or "")) and norm_text(str(drop.get("brief") or "")):
         merged["brief"] = drop["brief"]
     pool = _cap_source_list(list(a.get("sources", [])) + list(b.get("sources", [])), limit=10**6)
+    for source in pool:
+        source.setdefault("published_at", None)
     merged["sources"] = pool[:8]
     merged["sources_unique"] = count_independent_sources(pool)
     raw_imp = _uncapped_importance_of(keep, store)
@@ -55,8 +57,12 @@ def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
         merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     ages = [x for x in (meta_a.min_hours_ago, meta_b.min_hours_ago) if _is_num(x)]
     meta.min_hours_ago = min(ages) if ages else None
-    stamps = [x for x in (a.get("published_at"), b.get("published_at")) if x]
-    merged["published_at"] = max(stamps) if stamps else None
+    merged["first_published_at"] = merge_time_values(
+        (a.get("first_published_at"), b.get("first_published_at")), newest=False
+    )
+    merged["published_at"] = merge_time_values(
+        (a.get("published_at"), b.get("published_at")), newest=True
+    )
     merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
     # 深度字段保真：任一方是 deep 或有非空 market_reaction / watch_next / why，不被另一方的空串冲掉
     for key in ("market_reaction", "watch_next", "why"):

@@ -17,10 +17,12 @@ import sys
 import time
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta, timezone
+from typing import Iterable, Sequence
 from urllib.parse import urlparse
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 _BJ = timezone(timedelta(hours=8))
+_FUTURE_GRACE = timedelta(minutes=10)
 
 _OPINION_TITLE_EN_RE = re.compile(
     r"^(?:opinion|analysis|commentary|editorial|column|explainer|perspective|breakingviews|view)\s*[:\-–—|]"
@@ -58,6 +60,63 @@ def _parse_iso(value) -> datetime | None:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+
+
+def _valid_published_time(value, generated=None) -> datetime | None:
+    when = _parse_iso(value)
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    else:
+        when = when.astimezone(timezone.utc)
+    run_at = _parse_iso(generated)
+    if run_at is not None:
+        if run_at.tzinfo is None:
+            run_at = run_at.replace(tzinfo=timezone.utc)
+        else:
+            run_at = run_at.astimezone(timezone.utc)
+        if when > run_at + _FUTURE_GRACE:
+            return None
+    return when
+
+
+def published_at(value, generated=None) -> str | None:
+    """规范化报道时间，超过本轮生成时刻 10 分钟的脏时间视为缺失。"""
+    when = _valid_published_time(value, generated)
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
+
+
+def publication_bounds(
+    source_ids: Iterable[int], items: Sequence[dict], generated=None
+) -> tuple[str | None, str | None]:
+    """返回归并素材中最早、最新的有效报道时间。"""
+    stamps = [
+        _valid_published_time(items[index].get("time"), generated)
+        for index in source_ids
+        if isinstance(items[index], dict)
+    ]
+    stamps = [when for when in stamps if when is not None]
+    if not stamps:
+        return None, None
+    return (
+        min(stamps).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        max(stamps).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+
+
+def merge_time_values(values: Iterable[object], newest: bool) -> str | None:
+    """在去重合并时按时间取最早或最新值，并统一输出格式。"""
+    stamps = [_parse_iso(value) for value in values]
+    stamps = [when for when in stamps if when is not None]
+    if not stamps:
+        return None
+    stamps = [
+        when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
+        for when in stamps
+    ]
+    selected = max(stamps) if newest else min(stamps)
+    return selected.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def is_opinion_title(title: str | None) -> bool:

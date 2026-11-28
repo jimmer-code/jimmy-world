@@ -5,7 +5,7 @@ import os
 import time
 from pathlib import Path
 
-from jworld import stories
+from jworld import edition, stories
 from jworld.geo import Geo
 
 GEO = Geo()
@@ -339,6 +339,60 @@ def test_published_at_picks_latest_real_time():
     ]
     assert stories._published_at([0, 1, 2, 3], items) == "2026-11-24T06:12:00Z"
     assert stories._published_at([2, 3], items) is None
+
+
+def test_story_publication_times_keep_sources_and_drop_future_times():
+    items = [
+        {"title": "旧稿", "source": "A", "url": "https://x/old", "zh": False,
+         "time": "2026-11-24T05:00:00+00:00"},
+        {"title": "新稿", "source": "B", "url": "https://x/new", "zh": False,
+         "time": "2026-11-24T09:00:00Z"},
+        {"title": "未来脏稿", "source": "C", "url": "https://x/future", "zh": False,
+         "time": "2026-11-24T10:11:00Z"},
+        {"title": "无时间稿", "source": "D", "url": "https://x/none", "zh": False},
+    ]
+    generated = "2026-11-24T10:00:00Z"
+    assert stories._first_published_at(range(4), items, generated) == "2026-11-24T05:00:00Z"
+    assert stories._published_at(range(4), items, generated) == "2026-11-24T09:00:00Z"
+    by_url = {source["url"]: source for source in stories._sources(range(4), items, generated=generated)}
+    assert by_url["https://x/future"]["published_at"] is None
+    assert by_url["https://x/none"]["published_at"] is None
+    assert by_url["https://x/new"]["published_at"] == "2026-11-24T09:00:00Z"
+
+
+def test_dedupe_merge_publication_bounds_use_min_and_max():
+    a = _story(0, "事件A", 9)
+    a.update({
+        "first_published_at": "2026-11-24T05:00:00Z",
+        "published_at": "2026-11-24T07:00:00Z",
+    })
+    b = _story(1, "事件B", 8)
+    b.update({
+        "first_published_at": "2026-11-24T04:00:00Z",
+        "published_at": "2026-11-24T09:00:00+00:00",
+    })
+    merged = stories.merge_story(a, b)
+    assert merged["first_published_at"] == "2026-11-24T04:00:00Z"
+    assert merged["published_at"] == "2026-11-24T09:00:00Z"
+
+
+def test_story_status_uses_previous_generated_when_times_exist():
+    previous = {
+        "generated": "2026-11-24T10:00:00Z",
+        "stories": [
+            {"id": 1, "title": "旧一", "brief": "旧简介", "n": 1},
+            {"id": 2, "title": "旧二", "brief": "旧简介", "n": 1},
+            {"id": 3, "title": "旧三", "brief": "旧简介", "n": 1},
+        ],
+    }
+    current = [
+        {"id": 0, "title": "新事件", "brief": "新简介", "published_at": "2026-11-24T11:00:00Z"},
+        {"id": 1, "title": "同一事件", "brief": "新报道", "published_at": "2026-11-24T11:00:00Z"},
+        {"id": 2, "title": "同一事件", "brief": "旧报道", "published_at": "2026-11-24T09:00:00Z"},
+        {"id": 3, "title": "全新标题", "brief": "全新正文", "n": 2},
+    ]
+    edition.apply_story_status(current, previous, {1: 1, 2: 2, 3: 3})
+    assert [row["status"] for row in current] == ["new", "developing", "ongoing", "developing"]
 
 
 def test_sources_keep_original_english_title():
