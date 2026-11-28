@@ -73,10 +73,31 @@ _CHINA_LENS = (
     "policy, livelihoods, or foreign relations weigh as much as global consequences. A landed major national policy "
     "of China (State Council, PBOC, CSRC, NDRC, Politburo) is a national-level event of a major economy, not a regional item."
 )
+# 「中国投资者」视角（JW_JEV_LENS=investor，灰度 A/B）：再加到 market_impact 维，且核心影响轴向市场传导倾斜
+_INVESTOR_LENS = (
+    "Judge from the standpoint of an investor in mainland China holding A-shares, Hong Kong stocks, RMB assets and "
+    "commodities: what matters is how far and how long the event moves China's equity indices and sectors, the RMB, "
+    "Chinese and US interest rates, capital flows, or commodity prices. Large A-share/Hong Kong index moves, PBOC/CSRC/"
+    "State Council market or monetary policy, Fed and US yield shifts, and supply shocks to commodities China imports "
+    "rank high; events with no plausible price transmission to these assets rank low, however symbolic."
+)
+_LENS_TEXT = {"china": _CHINA_LENS, "investor": _INVESTOR_LENS}
+
+
+def _lens(lens: str | None = None) -> str:
+    return lens if lens is not None else config.JEV_LENS
 
 
 def china_lens(lens: str | None = None) -> bool:
-    return (lens if lens is not None else config.JEV_LENS) == "china"
+    """china / investor 视角都放宽涉华加成。"""
+    return _lens(lens) in _LENS_TEXT
+
+
+def lens_suffix(dim: str | None = None) -> str:
+    """当前视角追加到打分提示词的立场说明；dim=None 表示成对校准。"""
+    text = _LENS_TEXT.get(_lens())
+    dims = ("impact", "durability", "market_impact") if _lens() == "investor" else ("impact", "durability")
+    return " " + text if text and (dim is None or dim in dims) else ""
 
 
 # 旧版单维打分标准（兼容旧缓存响应解析）
@@ -103,12 +124,15 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
     market_impact 不当必考项：核心影响轴取事件影响与市场影响的较大值，仅两者
     都高时给小幅奖励，市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在
     1.2..4.35，按 [1.2, 4.35] 平滑拉伸到 0..100。涉华加成仅给实质事件：
-    默认 china_relevance ≥ 0.70 时最多 +4；china 视角放宽到 ≥ 0.60、最多 +8。
+    默认 china_relevance ≥ 0.70 时最多 +4；china / investor 视角放宽到 ≥ 0.60、最多 +8。
+    investor 视角下事件影响高于市场影响时，核心轴只取两者均值（无价格传导的大事减半计入）。
     """
     impact = float(dims.get("impact", 3.0))
     materiality = float(dims.get("materiality", 3.0))
     durability = float(dims.get("durability", 3.0))
     market = float(dims.get("market_impact", dims.get("market", 3.0)))
+    if _lens(lens) == "investor" and impact > market:
+        impact = (impact + market) / 2
     eff_impact = max(
         1.0,
         min(5.0, max(impact, market) + 0.08 * max(0.0, min(impact, market) - 2.5)),
@@ -387,7 +411,7 @@ class JevClient:
             questions[dim] = {
                 "type": "score",
                 "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim]
-                + (" " + _CHINA_LENS if china_lens() and dim in ("impact", "durability") else ""),
+                + lens_suffix(dim),
                 "criteria": _DIM_CRITERIA[dim],
             }
 
@@ -475,7 +499,7 @@ class JevClient:
                         "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
                         "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
                         "or speculation. Answer true if Event A is the more substantively important one."
-                        + (" " + _CHINA_LENS if china_lens() else "")
+                        + lens_suffix()
                     ),
                 }
             },

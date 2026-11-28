@@ -569,3 +569,21 @@ def test_china_lens_raises_domestic_bonus_only_when_enabled():
     assert jev_mod.weighted_importance(dims, china_relevance=0.65, lens="china") > base
     assert jev_mod.weighted_importance(dims, china_relevance=0.2, lens="china") == base
     assert not jev_mod.china_lens() and jev_mod.config.JEV_LENS == "global"  # 默认不开
+
+
+def test_investor_lens_discounts_events_without_price_transmission(monkeypatch):
+    # 载人航天交接一类：事件影响高、市场传导低
+    symbolic = {"impact": 4.2, "materiality": 4.0, "durability": 3.6, "market_impact": 1.8}
+    # A 股指数单日大涨一类：市场传导高
+    rally = {"impact": 3.4, "materiality": 4.4, "durability": 3.0, "market_impact": 4.3}
+    china = [jev_mod.weighted_importance(d, china_relevance=1.0, lens="china") for d in (symbolic, rally)]
+    inv = [jev_mod.weighted_importance(d, china_relevance=1.0, lens="investor") for d in (symbolic, rally)]
+    assert inv[0] < china[0] and inv[1] == china[1]  # 只压无传导的大事，市场事件不变
+    assert jev_mod.china_lens("investor")  # 涉华加成同 china 视角
+    monkeypatch.setattr(jev_mod.config, "JEV_LENS", "investor")
+    assert "investor in mainland China" in jev_mod.lens_suffix("market_impact")
+    assert jev_mod.lens_suffix("materiality") == "" and jev_mod.lens_suffix() != ""
+    monkeypatch.setattr(jev_mod.config, "JEV_LENS", "china")
+    assert jev_mod.lens_suffix("market_impact") == "" and "general reader" in jev_mod.lens_suffix("impact")
+    monkeypatch.setattr(jev_mod.config, "JEV_LENS", "global")
+    assert jev_mod.lens_suffix("impact") == "" and jev_mod.lens_suffix() == ""
