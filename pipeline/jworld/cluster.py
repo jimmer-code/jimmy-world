@@ -119,6 +119,7 @@ _WIRE_SUFFIX_RE = re.compile(
 
 def _media_key(name: str) -> str:
     name = re.sub(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", "", str(name or ""), flags=re.I).strip()
+    name = re.split(r"\s*[·・]\s*", name, maxsplit=1)[0]  # 同一媒体的不同频道（华尔街见闻·A股快讯 / ·全球快讯）算一家
     return re.sub(r"[^\w\u4e00-\u9fff]+", "", name).lower() or name.lower()
 
 

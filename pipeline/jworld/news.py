@@ -102,6 +102,8 @@ def load_feeds(path: str | None = None) -> list[dict]:
                 "tz": feed.get("tz"),
                 "pages": int(feed.get("pages") or 1),  # 快讯接口按 next_cursor 往前翻几页
                 "max_items": int(feed.get("max_items") or PER_FEED),
+                "rows": feed.get("rows"),  # JSON 快讯接口的列表路径，如 result.data.feed.list
+                "link": feed.get("link"),  # 链接模板，如 https://finance.eastmoney.com/a/{code}.html
             }
         )
     return out
@@ -144,7 +146,9 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
     if doc is None and raw.lstrip().startswith((b"{", b"[")):
         return []
     if doc is not None:
-        rows = doc if isinstance(doc, list) else doc.get("data") or doc.get("items") or []
+        for key in (feed.get("rows") or "").split(".") if feed.get("rows") else ():
+            doc = doc.get(key) if isinstance(doc, dict) else None
+        rows = doc if isinstance(doc, list) else (doc or {}).get("data") or (doc or {}).get("items") or []
         if isinstance(rows, dict):
             rows = rows.get("items") or rows.get("list") or rows.get("diff") or list(rows.values())
         if isinstance(rows, dict):
@@ -153,14 +157,21 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
         for row in rows if isinstance(rows, list) else []:
             if not isinstance(row, dict):
                 continue
-            raw_content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("brief") or row.get("content"))
-            title = clean(row.get("title") or row.get("name") or row.get("f14"))
+            raw_content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("brief")
+                                or row.get("content") or row.get("NewsNotes") or row.get("rich_text"))
+            title = clean(row.get("title") or row.get("name") or row.get("f14") or row.get("NewsTitle"))
+            bracket = re.match(r"【([^】]{4,80})】", raw_content or "")
+            if not title and bracket:  # 新浪 / 东财快讯常以「【标题】正文」开头
+                title = bracket.group(1)
             if not title and raw_content:
                 # 快讯常无独立标题，取首句或前 60 字作标题
                 first_sent = re.split(r"[。！？\n]", raw_content, maxsplit=1)[0].strip()
                 title = (first_sent or raw_content)[:80]
-            url = str(row.get("url") or row.get("uri") or row.get("link") or "").strip()
-            raw_ts = row.get("display_time") or row.get("pubDate") or row.get("published") or row.get("focus_date") or row.get("time")
+            url = str(row.get("url") or row.get("uri") or row.get("link") or row.get("docurl") or "").strip()
+            if feed.get("link"):
+                url = feed["link"].format_map({**row, "url": url})
+            raw_ts = (row.get("display_time") or row.get("CreateDate") or row.get("showTime") or row.get("create_time")
+                      or row.get("pubDate") or row.get("published") or row.get("focus_date") or row.get("time"))
             date = parse_date(raw_ts, default_tz)
             summary = raw_content[:400] if raw_content != title else ""
             if not title or (date and date < cutoff) or is_noise(title, summary):
