@@ -3,6 +3,7 @@ import {
   esc, clamp, CAT, catOf, ccls, cpName, cpPct, chg, quakePlace, disasterZh,
   fmtNum, dateMD, fmtDay, oneSentence, clipText, icon,
 } from "../util.js";
+import { storyTimeHTML } from "../timefmt.js";
 
 export function createTooltip(rc) {
   const { tipEl } = rc;
@@ -44,9 +45,9 @@ export function createTooltip(rc) {
   }
   tipEl?.addEventListener("click", (e) => { if (e.target.closest(".gt-x")) { hideTip(true); rc.camera?.scheduleAuto(); } });
 
-  const metaRow = (cat, ...bits) => `<div class="gt-meta ${ccls(cat)}"><i class="gt-dot"></i>${bits.filter(Boolean).map((b) => `<span>${esc(b)}</span>`).join("")}</div>`;
+  const metaRow = (cat, bits, tail = "") => `<div class="gt-meta ${ccls(cat)}"><i class="gt-dot"></i>${bits.filter(Boolean).map((b) => `<span>${esc(b)}</span>`).join("")}${tail}</div>`;
   function storyTip(s) {
-    return `${metaRow(s.cat, rc.topRank.has(s.id) ? "今日大事" : "", CAT[catOf(s.cat)], s.place)}
+    return `${metaRow(s.cat, [rc.topRank.has(s.id) ? "今日大事" : "", CAT[catOf(s.cat)], s.place], storyTimeHTML(s, { latestEdition: rc.isLatest, className: "story-time num" }))}
       <div class="gt-t">${esc(s.title)}</div>
       ${s.brief ? `<p class="gt-b">${esc(oneSentence(s.brief, 70))}</p>` : ""}`;
   }

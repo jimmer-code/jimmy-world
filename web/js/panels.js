@@ -3,6 +3,7 @@
 // 故事和主线的点击（data-story / data-thread）由 main.js 统一处理；这里只管筛选控件。
 import { CAT, CAT_KEYS, REGION_ZH, esc, ccls, catOf, editionLabel, oneSentence, icon, impScore, heatScore, num } from "./util.js";
 import { topCard, metaBits, heatBit } from "./detail.js";
+import { sortStoriesByLatest, storyTimeHTML } from "./timefmt.js";
 import { bindLightDismissFallback } from "./changelog.js";
 
 export const TABS = [["news", "要闻"], ["market", "市场"], ["threads", "主线"]];
@@ -71,8 +72,8 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
     const more = (hot ? [...ctx.stories].sort((a, b) => key(b) - key(a)) : sorted)
       .filter((s) => (!rg || s.region === rg) && !tops.includes(s)).slice(0, 12);
     return `${rbar}${seg}
-      <ol class="tcards" data-seq="${hot ? "hot" : "top"}">${tops.map((s, i) => topCard(s, i, { status: ctx.status, heat: hot })).join("")}</ol>
-      ${more.length ? `<ul class="rx" aria-label="其他要闻">${more.map((s) => `<li><button type="button" class="rx-i ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span></button></li>`).join("")}</ul>` : ""}
+      <ol class="tcards" data-seq="${hot ? "hot" : "top"}">${tops.map((s, i) => topCard(s, i, { status: ctx.status, heat: hot, latestEdition: ctx.isLatest })).join("")}</ol>
+      ${more.length ? `<ul class="rx" aria-label="其他要闻">${more.map((s) => `<li><button type="button" class="rx-i ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span>${storyTimeHTML(s, { latestEdition: ctx.isLatest, className: "rx-time story-time num" })}</button></li>`).join("")}</ul>` : ""}
       ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${rg ? rN : ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
   }
 
@@ -131,8 +132,8 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
       </header>
       <div class="thm-body">
         ${t.note ? `<p class="th-note">${esc(t.note)}</p>` : ""}
-        <section><h4>相关事件</h4><ul class="th-chips thm-list">${items.map((s) =>
-          `<li><button type="button" class="thm-row ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span>${icon("chevR", 14)}</button></li>`).join("")}</ul></section>
+        <section><h4>相关事件</h4><ul class="th-chips thm-list">${sortStoriesByLatest(items).map((s) =>
+          `<li><button type="button" class="thm-row ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span>${storyTimeHTML(s, { latestEdition: ctx.isLatest, className: "thm-time story-time num" })}${icon("chevR", 14)}</button></li>`).join("")}</ul></section>
         ${hist.length ? `<section class="th-past"><h4>往期回顾<small>各版当时的写法，后续可能已更正，以本版为准</small></h4><ol class="th-hist">${hist.map((h) =>
           `<li><span class="th-ed">${esc(editionLabel(h.edition, { clock: true }))}</span><span>${esc(h.note)}</span></li>`).join("")}</ol></section>` : ""}
       </div>
@@ -161,6 +162,7 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
   /* ---------- 全部要闻 ---------- */
   // 当前视图顺序：按重要度＝topRank 在前再按 impScore；按最热＝heatScore 降序（同分按 n、再按 impScore）
   function viewList() {
+    if (catF.sort === "time") return sortStoriesByLatest(sorted);
     if (catF.sort !== "hot") return sorted;
     return [...sorted].sort((a, b) => heatScore(b) - heatScore(a) || n0(b.n) - n0(a.n) || (impScore(b) ?? 0) - (impScore(a) ?? 0));
   }
@@ -168,7 +170,7 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
     const segBtn = (k, v, label, on) => `<button type="button" data-cf="${k}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
     const chip = (k, v, label, on, cat) => `<button type="button" class="chip${cat ? ` ${ccls(cat)}` : ""}" data-cf="${k}" data-v="${v}" aria-pressed="${on}">${cat ? `<i class="dotc" aria-hidden="true"></i>` : ""}${label}</button>`;
     return `<div class="ctools">
-      <div class="seg seg-sm" role="group" aria-label="排序">${segBtn("sort", "imp", "按重要度", catF.sort !== "hot")}${segBtn("sort", "hot", "按最热", catF.sort === "hot")}</div>
+      <div class="seg seg-sm" role="group" aria-label="排序">${segBtn("sort", "imp", "按重要度", catF.sort === "imp")}${segBtn("sort", "hot", "按最热", catF.sort === "hot")}${segBtn("sort", "time", "按时间", catF.sort === "time")}</div>
       ${hasChina() ? `<div class="seg seg-sm" role="group" aria-label="范围">${segBtn("china", "0", "全部", !catF.china)}${segBtn("china", "1", "涉华", catF.china)}</div>` : ""}
       <div class="chips">${chip("cat", "all", "全部类别", catF.cat === "all")}${cats().map((c) => chip("cat", c, CAT[c], catF.cat === c, c)).join("")}</div>
       <label class="search">${icon("search", 16)}<input type="search" data-cf="q" placeholder="搜索标题或地点" value="${esc(catF.q)}" aria-label="搜索要闻"></label>
@@ -182,7 +184,7 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
       const rank = !hot && ctx.topRank.has(s.id) ? ctx.topRank.get(s.id) + 1 : null;
       const stt = ctx.status.get(s.id);
       return `<li><button type="button" class="ccard ${ccls(s.cat)}" data-story="${s.id}">
-        <span class="meta">${rank ? `<b class="cc-rank">${rank}</b>` : ""}${metaBits(s, stt)}${hot ? heatBit(s, { brief: true }) : ""}</span>
+        <span class="meta">${rank ? `<b class="cc-rank">${rank}</b>` : ""}${metaBits(s, stt, { latestEdition: ctx.isLatest, time: false })}${hot ? heatBit(s, { brief: true }) : ""}${storyTimeHTML(s, { latestEdition: ctx.isLatest })}</span>
         <span class="cc-t">${esc(s.title)}</span>
         <span class="cc-b">${esc(oneSentence(s.brief, 80))}</span>
       </button></li>`;

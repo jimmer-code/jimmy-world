@@ -1,5 +1,6 @@
 // 事件详情（四段式）与地点列表：只产出 HTML，桌面放进右侧栏，手机放进底部抽屉；点击由 main.js 统一委托处理。
 import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon, num, clamp } from "./util.js";
+import { storyDetailHTML, storyTimeHTML, sourceTimeHTML } from "./timefmt.js";
 
 const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "市场联动", response: "回应" };
 
@@ -103,6 +104,7 @@ export function renderDetail(s, ctx) {
   <article class="v-body detail ${ccls(s.cat)}">
     ${badges(s, status)}
     <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}<span>${esc(s.title)}</span></h2>
+    ${storyDetailHTML(s)}
     ${scoreBlock(s)}
     ${s.brief ? `<section class="d-fact"><h3 class="d-k">核心事实</h3><p class="d-brief">${esc(s.brief)}</p></section>` : ""}
     ${deep.length ? `<div class="d-deep">${deep.map(([k, label, t]) => `<section class="d-card k-${k}"><h3 class="d-k">${label}</h3><p>${esc(t)}</p></section>`).join("")}</div>` : ""}
@@ -116,7 +118,7 @@ export function renderDetail(s, ctx) {
         </button></li>`).join("")}</ul></section>` : ""}
     ${srcs.length ? `<section class="d-sec"><h3 class="d-k">报道来源${srcCount(s, srcs.length)}</h3><ul class="d-src">${srcs.map((x) => `
         <li><a href="${esc(x.url || "#")}" target="_blank" rel="noopener noreferrer" class="${x.zh ? "zh" : ""}">
-          <span class="src-m">${esc(x.name || "来源")}${x.zh ? `<i>中文</i>` : ""}</span>
+          <span class="src-m"><span>${esc(x.name || "来源")}${x.zh ? `<i>中文</i>` : ""}</span>${sourceTimeHTML(x.published_at)}</span>
           <span class="src-t">${esc(x.title || x.name || "")}</span>
           ${icon("external", 14, "src-ic")}
         </a></li>`).join("")}</ul></section>` : ""}
@@ -126,42 +128,42 @@ export function renderDetail(s, ctx) {
 
 // 次要信息行：类别、地点、演进态、深度并列，靠间距分组
 // 五件大事本身都是深度要闻，卡片上不再重复「深度」
-export function metaBits(s, stt, { deep = true } = {}) {
-  return `<span class="cat"><i class="dotc" aria-hidden="true"></i>${esc(CAT[catOf(s.cat)])}</span>${s.place ? `<span>${esc(s.place)}</span>` : ""}${stt ? `<em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}${deep && s.tier === "deep" ? `<span class="m-deep">深度</span>` : ""}`;
+export function metaBits(s, stt, { deep = true, latestEdition = false, time = true } = {}) {
+  return `<span class="cat"><i class="dotc" aria-hidden="true"></i>${esc(CAT[catOf(s.cat)])}</span>${s.place ? `<span>${esc(s.place)}</span>` : ""}${stt ? `<em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}${deep && s.tier === "deep" ? `<span class="m-deep">深度</span>` : ""}${time ? storyTimeHTML(s, { latestEdition }) : ""}`;
 }
 
-export function storyRow(s, { status, topRank, cls = "" } = {}) {
+export function storyRow(s, { status, topRank, cls = "", latestEdition = false } = {}) {
   const rank = topRank?.has(s.id) ? topRank.get(s.id) + 1 : null;
   const stt = status?.get(s.id);
   return `<li><button type="button" class="row ${ccls(s.cat)}${cls ? ` ${cls}` : ""}" data-story="${s.id}">
     <span class="row-mark">${rank ? `<b>${rank}</b>` : "<i></i>"}</span>
     <span class="row-main">
       <span class="row-t">${esc(s.title)}</span>
-      <span class="meta">${metaBits(s, stt)}</span>
+      <span class="meta">${metaBits(s, stt, { latestEdition })}</span>
     </span>
     ${icon("chevR", 16, "row-ch")}
   </button></li>`;
 }
 
 export function renderList(view, ctx) {
-  const { byId, status, topRank, host, hasBack = false } = ctx;
+  const { byId, status, topRank, host, isLatest = false, hasBack = false } = ctx;
   const items = view.ids.map((id) => byId.get(id)).filter(Boolean);
   return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", { hasBack, title: host === "sheet" ? esc(view.title) : "" })}
   <div class="v-body">
     <h2 class="l-title">${esc(view.title)}<span class="l-n num">${items.length} 件</span></h2>
     ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""}
-    <ul class="rows">${items.map((s) => storyRow(s, { status, topRank })).join("")}</ul>
+    <ul class="rows">${items.map((s) => storyRow(s, { status, topRank, latestEdition: isLatest })).join("")}</ul>
   </div>`;
 }
 
-export function topCard(s, i, { status, heat = false } = {}) {
+export function topCard(s, i, { status, heat = false, latestEdition = false } = {}) {
   const stt = status?.get(s.id);
   return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}">
     <span class="tc-n">${i + 1}</span>
     <span class="tc-main">
       <span class="tc-t">${esc(s.title)}</span>
       <span class="tc-b">${esc(oneSentence(s.brief, 64))}</span>
-      <span class="meta">${metaBits(s, stt, { deep: false })}${heat ? heatBit(s) : ""}</span>
+      <span class="meta">${metaBits(s, stt, { deep: false, latestEdition, time: false })}${heat ? heatBit(s) : ""}${storyTimeHTML(s, { latestEdition })}</span>
     </span>
   </button></li>`;
 }
