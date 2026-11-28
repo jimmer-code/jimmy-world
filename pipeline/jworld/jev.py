@@ -67,7 +67,7 @@ _BLIND_INSTRUCTION = (
     "not the reputation, reach, or authority of any media brand."
 )
 
-# 「对中国读者的重要性」视角（JW_JEV_LENS=china，灰度）：加在 impact / durability 维与成对校准上
+# 「对中国读者的重要性」视角（JW_JEV_LENS=china，正式站与灰度运行脚本开启）：加在 impact / durability 维与成对校准上
 _CHINA_LENS = (
     "Judge from the standpoint of a general reader in mainland China: consequences for China's economy, markets, "
     "policy, livelihoods, or foreign relations weigh as much as global consequences. A landed major national policy "
