@@ -47,6 +47,7 @@ site/data/
     "cat": "conflict",                            // conflict|politics|economy|tech|disaster|society|science
     "imp": 9,                                     // 1-10，由 scores.importance 严格单调推导（向后兼容字段）
     "severity": "major",                          // urgent|major|normal：语义化紧急程度，与 imp 解耦（规则见下文「severity」）
+    "first_published_at": "2026-11-23T08:00:00Z", // 可选：归并素材里最早一篇的发布时间（UTC ISO），没有就 null
     "published_at": "2026-11-24T06:12:00Z",       // 可选：归并素材里最新一篇的发布时间（UTC ISO），没有就 null
     "scores": {                                   // 可选：慢变量 importance（0-100）+ 快变量 heat（0-100）+ 4 维评分（1-5）
       "importance": 88.4, "heat": 92.1,      // importance 算法：核心影响45%（impact 与 market 取高者，双高略加分）+ durability30% + materiality25%，
@@ -65,10 +66,11 @@ site/data/
     "thread": "us-iran",                          // threads[].id 或 null
     "is_china": false,                            // 涉华
     "n": 19,                                      // 归并进来的报道篇数
-    "sources": [{ "name": "Reuters", "title": "原标题", "url": "https://…", "zh": false }],   // 最多 8 条：每家独立媒体先取 1 条（中文源排前），不足 8 家再补同媒体第 2 条
+    "sources": [{ "name": "Reuters", "title": "原标题", "url": "https://…", "zh": false, "published_at": "2026-11-24T06:12:00Z" }],
+                                                 // 最多 8 条：每家独立媒体先取 1 条（中文源排前），不足 8 家再补同媒体第 2 条；published_at 没有就 null
     "first_seen": "2026-11-23T08:00:00Z",         // 这件事第一次出现在哪一版的时间（跨版次延续时保持不变）
     "event_key": "2026-11-23T08:00:00Z#4",        // 可选，跨版次稳定的事件标识（随 first_seen 沿用）；RSS guid 用它。上一版没有时沿用旧 guid「版次:序号」
-    "status": "developing"                        // new|developing|ongoing，可选，事件演进状态
+    "status": "developing"                        // new|developing|ongoing，可选：无对应上一版为 new；有对应事件且 published_at 晚于上一版 generated 为 developing，否则 ongoing
   }],
 
   "links": [{ "a": 0, "b": 2, "reason": "≤24 字：它们怎么连在一起", "kind": "cause|same_thread|market|response" }],
@@ -316,7 +318,7 @@ site/data/
 - `stories` 目标数量为 24–36 件（其中深度要闻 `tier="deep"` 8–12 件），宁缺毋滥，不塞单源弱噪音。
 - `links` 两端必须是本版存在的 id，且 `a≠b`，不重复。
 - 坐标必须落在 `iso3` 对应国家附近（pipeline 校验，偏离超过范围就改用该国首都/质心坐标）。
-- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session` / `bj_time`、`data.fed_rates` / `derived_facts.fed_rates`、`derived_facts.index_facts`（含 `basis`）是 2026-11-25 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
+- `data.derived_facts`、`stories[].severity` / `published_at`、`data.fx.cny` / `pairs`、`markets.*.trade_date` / `world[].label`、`ashare.prev_turnover_bn` / `turnover_source` / `national_team`、`calendar.earnings[].time_bj` / `name_en` 都是 2026-11-24 新增；`calendar.*[].id` / `release_at` / `status` / `actual` / `surprise*`、`earnings[].fiscal_quarter` / `eps_actual` / `surprise_pct`、`derived_facts.macro_releases`、股指 `session` / `bj_time`、`data.fed_rates` / `derived_facts.fed_rates`、`derived_facts.index_facts`（含 `basis`）是 2026-11-25 新增；`stories[].first_published_at` / `stories[].sources[].published_at` 是 2026-11-29 新增。全部向后兼容：旧版次没有时前端按下文兜底（没有 `status` 就按老样子只显示预期 / 前值）。
 
 ## data_notes（确定性生成）
 
@@ -407,10 +409,12 @@ tencent 上常驻的采集器（`deploy/market-live/`，`jworld/market_live.py`�
 ## 时间线
 
 - 每条新闻素材都要有真实发布时间（`news.acity.me` 用 `world-feed.json` 的 `published_at`）。拿不到发布时间的素材不得作为当日行情的解释依据。
+- 归并事件写出 `first_published_at`（最早一篇）和 `published_at`（最新一篇），每条 `sources[]` 同步保留该篇的 `published_at`；全部使用 UTC ISO，缺失为 `null`。若发布时间晚于本轮 `generated` 超过 10 分钟，视为脏时间并按缺失处理。
 - 写作时每条素材以北京时间标注；早于本版次所属交易日收盘前 24 小时的旧闻只能当背景，不能拿来解释当日行情。
 - `world-feed.json` 窗口是 72 小时，pipeline 抓取时硬截断：`published_at` 早于 `NEWS_HOURS`（默认 24）+ `WORLD_FEED_GRACE_HOURS`（默认 2）小时的条目不进流水线。
 - 聚类不把同一主题里方向相反、发布时间跨越转折点的报道（如「反弹前暴跌」与「反弹后大涨」）合成一件；这样的簇对里较旧的一簇标为「已被反转」，大幅降权、不进 `top`、不进 headline。
 - 重要性按真实发布年龄衰减：事件最新一篇报道（`published_at`）距本版超 24 小时打 0.8 折、超 36 小时打 0.6 折，与 `status` 无关（和 ongoing 隔日衰减取较强一个，不叠乘）。
+- `status` 只按事件是否对应上一版与真实报道时间判定：没有对应事件为 `new`；有对应事件且本事件 `published_at` 晚于上一版 `generated` 为 `developing`；不晚于上一版 `generated` 为 `ongoing`。当前或上一版缺少可用时间时，退回标题加正文相似度规则。
 - D 步每条事件都带 `[#排名]`、`[北京时间 MM-DD HH:MM]`（缺为 `[时间未知]`）、是否 24 小时内与临时状态；headline 只围绕近期核心大事与确定性行情，threads.note 按北京时间先后叙述。
 
 ## 深度要闻（tier）

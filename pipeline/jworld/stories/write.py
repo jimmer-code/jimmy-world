@@ -8,7 +8,6 @@ import json
 import re
 import threading
 import time
-from datetime import timezone
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -16,7 +15,7 @@ from .. import config
 from ..cluster import count_independent_sources
 from ..geo import Geo, is_china
 from ..llm import LLMClient, LLMError
-from .context import StoryMetaStore, _is_num, _log, default_store, is_opinion_title, source_pick_key, source_sort_key
+from .context import StoryMetaStore, _is_num, _log, default_store, is_opinion_title, publication_bounds, published_at as _source_published_at, source_pick_key, source_sort_key
 from .prompts import SYS_C, SYS_C_DEEP
 from .rank import _BJ, _STALE_HOURS, _imp, _media_key, _parse_iso, imp_from_importance, norm_text
 from .synthesize import (
@@ -141,6 +140,7 @@ def step_c(
     layers: dict | None = None,
     deep_ids: set[int] | None = None,
     store: StoryMetaStore | None = None,
+    generated: str | None = None,
 ) -> list[dict]:
     store = store or default_store()
     system = SYS_C.replace("__ISO_LIST__", _iso_list(geo))
@@ -303,8 +303,10 @@ def step_c(
             continue
         source_ids = sorted({i for c in group["cands"] for i in cands[c]["ids"]})
         story["n"] = len(source_ids)
-        story["sources"] = _sources(source_ids, items)
-        story["published_at"] = _published_at(source_ids, items)
+        story["sources"] = _sources(source_ids, items, generated=generated)
+        story["first_published_at"], story["published_at"] = publication_bounds(
+            source_ids, items, generated=generated
+        )
         indep = count_independent_sources([items[i] for i in source_ids])
         story["sources_unique"] = max(1, indep) if source_ids else 0
         best = max(
@@ -346,17 +348,18 @@ def step_c(
     return stories
 
 
-def _published_at(source_ids: Iterable[int], items: Sequence[dict]) -> str | None:
-    """归并素材里最新一篇的真实发布时间（UTC ISO `YYYY-MM-DDTHH:MM:SSZ`），没有则 None。"""
-    stamps = [
-        _parse_iso(items[i].get("time"))
-        for i in source_ids
-        if items[i].get("time")
-    ]
-    stamps = [dt for dt in stamps if dt is not None]
-    if not stamps:
-        return None
-    return max(stamps).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _published_at(
+    source_ids: Iterable[int], items: Sequence[dict], generated: str | None = None
+) -> str | None:
+    """归并素材里最新一篇的真实发布时间（UTC ISO），没有则 None。"""
+    return publication_bounds(source_ids, items, generated=generated)[1]
+
+
+def _first_published_at(
+    source_ids: Iterable[int], items: Sequence[dict], generated: str | None = None
+) -> str | None:
+    """归并素材里最早一篇的真实发布时间（UTC ISO），没有则 None。"""
+    return publication_bounds(source_ids, items, generated=generated)[0]
 
 
 def _cap_source_list(sources: Iterable[dict], limit: int = 8) -> list[dict]:
@@ -378,7 +381,9 @@ def _cap_source_list(sources: Iterable[dict], limit: int = 8) -> list[dict]:
     return out[:limit]
 
 
-def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -> list[dict]:
+def _sources(
+    source_ids: Iterable[int], items: Sequence[dict], limit: int = 8, generated: str | None = None
+) -> list[dict]:
     def item_key(index: int) -> tuple[bool, int, bool]:
         item = items[index]
         base = source_sort_key({"zh": item.get("zh"), "name": item.get("source", ""), "url": item.get("url", "")})
@@ -399,6 +404,7 @@ def _sources(source_ids: Iterable[int], items: Sequence[dict], limit: int = 8) -
                 "title": str(item.get("title_en") or item["title"]),
                 "url": item.get("url", ""),
                 "zh": bool(item.get("zh")),
+                "published_at": _source_published_at(item.get("time"), generated),
             }
         )
     return _cap_source_list(entries, limit)
