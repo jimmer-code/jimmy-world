@@ -821,9 +821,8 @@ def test_b15_js_merge_calendar_past_edition_isolation():
 
 
 # ======================================================================
-# A1–A14 · 反例（断言修好后的真不变量；HEAD 上应 XFAIL）
+# A1–A14 · 形式化反例回归（A1–A10 已修复翻绿；A14 待 A1a 合入后翻绿）
 # ======================================================================
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A1: gate 兜底不收敛，重磅残留 2 处（residual=2）")
 def test_counterexample_a1_gate_fallback_convergence():
     doc = {
         "generated": "2026-11-30T00:00:00Z", "data": {}, "stats": {}, "headline": "",
@@ -840,7 +839,6 @@ def test_counterexample_a1_gate_fallback_convergence():
     assert "重磅" not in story["brief"]
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A2: 否定词作用域跨到主句谓语，三句全漏判")
 def test_counterexample_a2_negation_predicate_scope():
     facts_view = {"near_inverted": False, "fx": {}, "volume": None, "team": "off", "lines": []}
     cases = [
@@ -855,7 +853,6 @@ def test_counterexample_a2_negation_predicate_scope():
         assert not find_violations(sentence, facts_view, frozenset()), sentence
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A3: _norm_probs 逐项 round 后总和 99.9/100.1")
 def test_counterexample_a3_fed_norm_probs_exact_sum_100():
     keys = ("cut_50p", "cut_25", "hold", "hike_25", "hike_50p")
     bp = {"cut_50p": -50, "cut_25": -25, "hold": 0, "hike_25": 25, "hike_50p": 50}
@@ -871,14 +868,12 @@ def test_counterexample_a3_fed_norm_probs_exact_sum_100():
         assert round(hawkish + centre + dovish, 1) == 100.0
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A4: parse_num 不认科学计数法与 M/K 单位")
 def test_counterexample_a4_parse_num_scientific_and_units():
     assert calendar_live.surprise(1e-5, 0.002) == "miss"     # 1e-5 < 0.002
     assert calendar_live.surprise(1e20, 2e19) == "beat"      # 1e20 > 2e19
     assert calendar_live.surprise("0.3M", "300K") == "inline"  # 0.3M == 300K
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A5: 不一致 delta 未按 turnover-prev 重算；0/0 被判 down")
 def test_counterexample_a5_turnover_conservation_and_zero_prev():
     inconsistent = facts._fact_volume_trend({
         "session": "closed", "turnover_bn": 100.0, "prev_turnover_bn": 50.0, "turnover_delta_bn": -10.0,
@@ -892,7 +887,6 @@ def test_counterexample_a5_turnover_conservation_and_zero_prev():
     assert zero["state"] != "down"
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A6: spread_3m10y 用最短 ≤1Y 期限冒充 3M")
 def test_counterexample_a6_spread_3m10y_requires_3m_tenor():
     fact = facts._fact_yield_curve({"US": {"curve": [["1Y", 1, 5.0], ["10Y", 10, 4.0]]}})
     assert fact["spread_3m10y_bp"] is None
@@ -901,7 +895,6 @@ def test_counterexample_a6_spread_3m10y_requires_3m_tenor():
     assert real["spread_3m10y_bp"] == -100
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A7: 汇率换算 change_pct=-100 时除以 0 崩溃")
 def test_counterexample_a7_fx_zero_denom_no_crash():
     usd = [
         {"code": "CNY", "rate": 7.1, "change_pct": 1.0},
@@ -918,7 +911,6 @@ def test_counterexample_a7_fx_zero_denom_no_crash():
         assert row["change_pct"] is None or math.isfinite(row["change_pct"])
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A8: 分步衰减逐步 round，与直达结果不等价（0.1 vs 0.2）")
 def test_counterexample_a8_staleness_decay_path_equivalence():
     first_seen = published = "2026-11-28T00:00:00Z"
     gen_25h = "2026-11-29T01:00:00Z"
@@ -940,7 +932,6 @@ def test_counterexample_a8_staleness_decay_path_equivalence():
     assert run([gen_25h, gen_37h]) == direct == 0.2
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A9: 同一 story 可同时归属两条主线")
 def test_counterexample_a9_normalize_threads_disjoint_membership():
     raw = [
         {"id": "t1", "name": "甲", "ids": [1, 2]},
@@ -952,7 +943,6 @@ def test_counterexample_a9_normalize_threads_disjoint_membership():
     assert set(seen) == {1, 2, 3}, "去重不能丢事件"
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A10: segRect 用严格不等式，角点穿透漏判")
 def test_counterexample_a10_segrect_corner_to_corner_pierce():
     assert _js_probe()["cornerPierce"] is True
 

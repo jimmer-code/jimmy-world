@@ -23,11 +23,18 @@ def run_node(script: str, *args: str) -> str:
 
 
 def test_node_check_every_web_js_file():
+    from concurrent.futures import ThreadPoolExecutor
+
     files = sorted(WEB_JS.rglob("*.js"))
     assert files
-    for path in files:
+
+    def _check(path: Path):
         res = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True, timeout=30)
-        assert res.returncode == 0, f"{path.relative_to(ROOT)}\n{res.stderr}"
+        return path, res.returncode, res.stderr
+
+    with ThreadPoolExecutor(max_workers=min(8, len(files))) as pool:
+        for path, rc, stderr in pool.map(_check, files):
+            assert rc == 0, f"{path.relative_to(ROOT)}\n{stderr}"
 
 
 def test_layout_module_is_pure_and_importable():
