@@ -1,7 +1,5 @@
 """国债收益率数据层。"""
-
 from __future__ import annotations
-
 import csv
 import io
 import json
@@ -10,9 +8,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-
 from .base import UA, _log, _number, _pkg_attr, get
-
 def yields(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     out: dict = {}
@@ -42,7 +38,6 @@ def yields(now: datetime | None = None) -> dict:
         "date": last.find("d:NEW_DATE", ns).text[:10],
         "curve": [[label, years, float(last.find(f"d:{key}", ns).text)] for label, key, years in tenors],
     }
-
     rows = list(
         csv.reader(
             io.StringIO(
@@ -63,7 +58,6 @@ def yields(now: datetime | None = None) -> dict:
             if years in (1, 2, 3, 5, 7, 10, 15, 20, 30):
                 curve.append([f"{years}Y", years, float(data[index].replace(",", "."))])
     out["DE"] = {"date": data[0], "curve": curve}
-
     rows = list(
         csv.reader(
             io.StringIO(
@@ -88,16 +82,10 @@ def yields(now: datetime | None = None) -> dict:
     except Exception as exc:
         _log(f"  yields: 中国国债失败 {type(exc).__name__}")
     return out
-
-
 # 东方财富「中美国债收益率」：中国 2/5/10/30 年
 CN_YIELD_COLS = (("2Y", 2, "EMM00588704"), ("5Y", 5, "EMM00166462"), ("10Y", 10, "EMM00166466"), ("30Y", 30, "EMM00166469"))
-
-
 # 中债国债收益率曲线（到期）：完整期限，3 个月到 30 年；当天还没出就往前找
 CB_TENORS = (("3M", 0.25), ("1Y", 1), ("2Y", 2), ("3Y", 3), ("5Y", 5), ("7Y", 7), ("10Y", 10), ("20Y", 20), ("30Y", 30))
-
-
 def _chinabond_yields(now: datetime | None = None) -> dict | None:
     day = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Asia/Shanghai")).date()
     for back in range(7):
@@ -110,16 +98,12 @@ def _chinabond_yields(now: datetime | None = None) -> dict | None:
         doc = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8") or "[]")
         series = {round(float(x), 4): float(y) for x, y in ((doc[0] if doc else {}).get("seriesData") or [])}
         curve = [[label, years, round(series[years], 4)] for label, years in CB_TENORS if years in series]
-        if len(curve) >= 5:
-            return {"date": (doc[0].get("worktime") or date)[:10], "curve": curve}
+        if len(curve) >= 5: return {"date": (doc[0].get("worktime") or date)[:10], "curve": curve}
     return None
-
-
 def _china_yields() -> dict | None:
     try:
         cb = _pkg_attr("_chinabond_yields", _chinabond_yields)()
-        if cb:
-            return cb
+        if cb: return cb
     except Exception as exc:
         _log(f"  yields: 中债曲线失败，改用东方财富 {type(exc).__name__}")
     doc = json.loads(_pkg_attr("get", get)(
@@ -128,6 +112,5 @@ def _china_yields() -> dict | None:
     ).decode("utf-8"))
     for row in ((doc.get("result") or {}).get("data") or []):
         curve = [[label, years, round(float(row[key]), 4)] for label, years, key in CN_YIELD_COLS if _number(row.get(key)) is not None]
-        if len(curve) >= 2:
-            return {"date": str(row.get("SOLAR_DATE", ""))[:10], "curve": curve}
+        if len(curve) >= 2: return {"date": str(row.get("SOLAR_DATE", ""))[:10], "curve": curve}
     return None

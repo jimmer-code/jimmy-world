@@ -1,16 +1,11 @@
 """国家边界：只读 countries.json，提供 iso3 ↔ 中文名 ↔ 地区、坐标校验、文字里找国家。"""
-
 from __future__ import annotations
-
 import json
 import math
 from pathlib import Path
-
 from . import config
-
 CHINA_ISO = {"CHN", "TWN", "HKG", "MAC"}
 CHINA_WORDS = ("中国", "北京", "台湾", "香港")
-
 # 新闻里常见的城市 / 说法 → 国家，补 countries.json 只有国名的不足。
 ALIASES = {
     "华盛顿": "USA", "纽约": "USA", "洛杉矶": "USA", "旧金山": "USA", "圣克拉拉": "USA", "硅谷": "USA", "白宫": "USA",
@@ -28,20 +23,19 @@ ALIASES = {
     "开罗": "EGY", "安卡拉": "TUR", "伊斯坦布尔": "TUR",
     "墨西哥城": "MEX", "巴西利亚": "BRA", "布宜诺斯艾利斯": "ARG", "安塔利亚": "TUR",
     "约翰内斯堡": "ZAF", "内罗毕": "KEN", "拉各斯": "NGA",
-    "布鲁塞尔": "BEL", "海牙": "NLD", "斯德哥尔摩": "SWE", "奥斯陆": "NOR",
+    "海牙": "NLD", "斯德哥尔摩": "SWE", "奥斯陆": "NOR",
     "赫尔辛基": "FIN", "哥本哈根": "DNK", "华沙": "POL", "布拉格": "CZE",
     "布达佩斯": "HUN", "雅典": "GRC", "里斯本": "PRT", "都柏林": "IRL",
-    "渥太华": "CAN", "多伦多": "CAN", "温哥华": "CAN",
+    "多伦多": "CAN", "温哥华": "CAN",
     "悉尼": "AUS", "墨尔本": "AUS", "惠灵顿": "NZL",
     "雅加达": "IDN", "马尼拉": "PHL", "曼谷": "THA", "河内": "VNM",
     "吉隆坡": "MYS", "新加坡": "SGP", "达卡": "BGD", "科伦坡": "LKA",
     "喀布尔": "AFG", "巴格达": "IRQ", "大马士革": "SYR", "贝鲁特": "LBN",
-    "的黎波里": "LBY", "突尼斯": "TUN", "阿尔及尔": "DZA", "拉巴特": "MAR",
+    "的黎波里": "LBY", "班加西": "LBY", "突尼斯": "TUN", "阿尔及尔": "DZA", "拉巴特": "MAR",
     "亚的斯亚贝巴": "ETH", "比勒陀利亚": "ZAF", "金沙萨": "COD",
     "哈瓦那": "CUB", "加拉加斯": "VEN", "圣地亚哥": "CHL", "利马": "PER",
     "波哥大": "COL", "基多": "ECU", "蒙得维的亚": "URY", "亚松森": "PRY",
 }
-
 CITY_COORDS = {
     "北京": (39.9042, 116.4074), "上海": (31.2304, 121.4737), "深圳": (22.5431, 114.0579),
     "香港": (22.3193, 114.1694), "台北": (25.0330, 121.5654), "东京": (35.6762, 139.6503),
@@ -58,53 +52,33 @@ STRAIT_COORDS = {
     "曼德海峡": (12.6, 43.3), "苏伊士运河": (30.5, 32.3), "巴拿马运河": (9.1, -79.7),
     "博斯普鲁斯海峡": (41.1, 29.1), "多佛尔海峡": (51.0, 1.5), "直布罗陀海峡": (35.95, -5.6),
 }
-
-
+# 长名字优先匹配，避免「中国」把「中国台湾」之类切错；只在模块导入时排一次序
+_PLACES = tuple(sorted({**CITY_COORDS, **STRAIT_COORDS}.items(), key=lambda item: -len(item[0])))
 def _rings(geometry: dict) -> list[list[list[float]]]:
     """把 Polygon/MultiPolygon 统一成外环列表。"""
-    if not geometry:
-        return []
-    typ = geometry.get("type")
-    coords = geometry.get("coordinates") or []
-    if typ == "Polygon":
-        return [coords[0]] if coords else []
-    if typ == "MultiPolygon":
-        return [poly[0] for poly in coords if poly]
+    coords = (geometry or {}).get("coordinates") or []
+    if (geometry or {}).get("type") == "Polygon": return [coords[0]] if coords else []
+    if (geometry or {}).get("type") == "MultiPolygon": return [poly[0] for poly in coords if poly]
     return []
-
-
-def _ring_area(ring: list[list[float]]) -> float:
-    area = 0.0
-    n = len(ring)
-    for i in range(n):
-        x1, y1 = ring[i][0], ring[i][1]
-        x2, y2 = ring[(i + 1) % n][0], ring[(i + 1) % n][1]
-        area += x1 * y2 - x2 * y1
-    return area / 2.0
-
-
-def _ring_centroid(ring: list[list[float]]) -> tuple[float, float]:
-    area = _ring_area(ring)
-    if abs(area) < 1e-9:
-        lng = sum(p[0] for p in ring) / len(ring)
-        lat = sum(p[1] for p in ring) / len(ring)
-        return lat, lng
-    cx = cy = 0.0
-    n = len(ring)
+def _ring_frame(ring: list[list[float]]) -> tuple[float, float, float]:
+    """一次遍历给出 (2×面积, 形心分子 x, 形心分子 y)，面积与形心共用同一累加。"""
+    n, area2, cx, cy = len(ring), 0.0, 0.0, 0.0
     for i in range(n):
         x1, y1 = ring[i][0], ring[i][1]
         x2, y2 = ring[(i + 1) % n][0], ring[(i + 1) % n][1]
         cross = x1 * y2 - x2 * y1
+        area2 += cross
         cx += (x1 + x2) * cross
         cy += (y1 + y2) * cross
-    cx /= 6.0 * area
-    cy /= 6.0 * area
-    return cy, cx
-
-
+    return area2, cx, cy
+def _ring_area(ring: list[list[float]]) -> float:
+    return _ring_frame(ring)[0] / 2.0
+def _ring_centroid(ring: list[list[float]]) -> tuple[float, float]:
+    area2, cx, cy = _ring_frame(ring)
+    if abs(area2) < 2e-9: return sum(p[1] for p in ring) / len(ring), sum(p[0] for p in ring) / len(ring)
+    return cy / (3.0 * area2), cx / (3.0 * area2)
 class Geo:
     """countries.json 的只读索引。"""
-
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path or config.COUNTRIES_PATH)
         doc = json.loads(self.path.read_text(encoding="utf-8"))
@@ -112,19 +86,13 @@ class Geo:
         for feature in doc.get("features", []):
             props = feature.get("properties") or {}
             iso = (props.get("iso") or "").upper()
-            if not iso:
-                continue
             rings = [r for r in _rings(feature.get("geometry") or {}) if r]
-            if not rings:
-                continue
-            biggest = max(rings, key=lambda r: abs(_ring_area(r)))
-            lat_c, lng_c = _ring_centroid(biggest)
+            if not iso or not rings: continue
+            lat_c, lng_c = _ring_centroid(max(rings, key=lambda r: abs(_ring_area(r))))
             lngs = [p[0] for r in rings for p in r]
             lats = [p[1] for r in rings for p in r]
             self.countries[iso] = {
-                "iso": iso,
-                "zh": props.get("zh") or iso,
-                "region": props.get("region") or "global",
+                "iso": iso, "zh": props.get("zh") or iso, "region": props.get("region") or "global",
                 "centroid": (round(lat_c, 2), round(lng_c, 2)),
                 "bbox": (min(lats), min(lngs), max(lats), max(lngs)),
                 "dateline": (max(lngs) - min(lngs)) > 180,
@@ -137,91 +105,61 @@ class Geo:
     # ---------- 查询 ----------
     def has(self, iso3: str | None) -> bool:
         return bool(iso3) and iso3.upper() in self.countries
-
     def name_for(self, iso3: str | None) -> str:
-        c = self.countries.get((iso3 or "").upper())
-        return c["zh"] if c else ""
-
+        return (self.countries.get((iso3 or "").upper()) or {}).get("zh", "")
     def region_for(self, iso3: str | None) -> str:
-        c = self.countries.get((iso3 or "").upper())
-        return c["region"] if c else "global"
-
+        return (self.countries.get((iso3 or "").upper()) or {}).get("region", "global")
     def centroid(self, iso3: str) -> tuple[float, float]:
         return self.countries[iso3.upper()]["centroid"]
-
     def iso_for_text(self, text: str | None) -> str | None:
-        text = text or ""
-        for name, iso in self._names:
-            if name and name in text:
-                return iso
-        return None
-
+        return next((iso for name, iso in self._names if name and name in (text or "")), None)
     def region_for_text(self, text: str | None) -> str | None:
         iso = self.iso_for_text(text)
         return self.region_for(iso) if iso else None
-
     def known_point(self, text: str | None) -> tuple[float, float] | None:
-        text = text or ""
-        for city, point in sorted({**CITY_COORDS, **STRAIT_COORDS}.items(), key=lambda row: -len(row[0])):
-            if city in text:
-                return point
-        return None
+        return next((point for city, point in _PLACES if city in (text or "")), None)
 
     # ---------- 坐标 ----------
     def _bbox_contains(self, iso3: str, lat: float, lng: float, margin: float) -> bool:
         c = self.countries[iso3.upper()]
         lat_min, lng_min, lat_max, lng_max = c["bbox"]
-        if not (lat_min - margin <= lat <= lat_max + margin):
-            return False
+        if not (lat_min - margin <= lat <= lat_max + margin): return False
         if c["dateline"]:
             # 跨 180° 的国家：原经度或 ±360° 后的经度任一落进范围即可
-            for shift in (-360, 0, 360):
-                if lng_min - margin <= lng + shift <= lng_max + margin:
-                    return True
-            return False
+            return any(lng_min - margin <= lng + shift <= lng_max + margin for shift in (-360, 0, 360))
         return lng_min - margin <= lng <= lng_max + margin
-
     def point_ok(self, iso3: str, lat: float | None, lng: float | None, margin: float = 3.0) -> bool:
-        if not self.has(iso3) or not isinstance(lat, (int, float)) or not isinstance(lng, (int, float)):
-            return False
-        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
-            return False
+        if not self.has(iso3) or not isinstance(lat, (int, float)) or not isinstance(lng, (int, float)): return False
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180): return False
         return self._bbox_contains(iso3, float(lat), float(lng), margin)
-
-    def fix_point(
-        self, iso3: str, lat: float | None, lng: float | None, margin: float = 3.0
-    ) -> tuple[float, float, bool]:
+    def fix_point(self, iso3: str, lat: float | None, lng: float | None,
+                  margin: float = 3.0) -> tuple[float, float, bool]:
         """点不在该国包围盒（外扩 margin 度）里就换该国最大块质心。"""
-        if self.point_ok(iso3, lat, lng, margin):
-            return float(lat), float(lng), False
-        if not self.has(iso3):
-            return 0.0, 0.0, False
-        clat, clng = self.centroid(iso3)
-        return clat, clng, True
-
+        if self.point_ok(iso3, lat, lng, margin): return float(lat), float(lng), False
+        if not self.has(iso3): return 0.0, 0.0, False
+        return (*self.centroid(iso3), True)
     def country_at(self, lat: float, lng: float) -> str | None:
         """点落在哪个国家的包围盒里；多个命中取 bbox 最小的。"""
         hits = []
         for iso, c in self.countries.items():
             lat_min, lng_min, lat_max, lng_max = c["bbox"]
-            if c["dateline"]:
-                inside = lat_min <= lat <= lat_max and any(
-                    lng_min <= lng + shift <= lng_max for shift in (-360, 0, 360)
-                )
-            else:
-                inside = lat_min <= lat <= lat_max and lng_min <= lng <= lng_max
+            inside = lat_min <= lat <= lat_max and (
+                any(lng_min <= lng + shift <= lng_max for shift in (-360, 0, 360))
+                if c["dateline"] else lng_min <= lng <= lng_max)
             if inside:
                 hits.append((abs(lat_max - lat_min) * abs(lng_max - lng_min), iso))
         return min(hits)[1] if hits else None
-
-
+_DEFAULT_GEO: Geo | None = None
+def default_geo() -> Geo:
+    """进程内共享的 Geo 单例：每次重建要重读并解析 countries.json（约 5.8ms）。"""
+    global _DEFAULT_GEO
+    if _DEFAULT_GEO is None:
+        _DEFAULT_GEO = Geo()
+    return _DEFAULT_GEO
 def is_china(iso3: str | None, *texts: str) -> bool:
-    if (iso3 or "").upper() in CHINA_ISO:
-        return True
+    if (iso3 or "").upper() in CHINA_ISO: return True
     blob = " ".join(t for t in texts if t)
     return any(w in blob for w in CHINA_WORDS)
-
-
 def distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     """粗略球面距离，给测试和报告用。"""
     r = 6371.0
