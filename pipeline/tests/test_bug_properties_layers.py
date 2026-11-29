@@ -20,27 +20,21 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 
 from jworld import layers
 from jworld.geo import ALIASES, CHINA_ISO, CITY_COORDS, Geo, is_china
-from jworld.layers import (
+from jworld.layers import _bj_basis, _breadth, _exchange_session, _fx_cny, basis_tag, index_rows_at
+from jworld.layers import base as layers_base, basis as layers_basis, facts as layers_facts
+from jworld.layers.ashare import _east_laggard_fill, _panel_industry
+from jworld.layers.base import _dedupe_sectors
+from jworld.layers.basis import _EXCHANGE_HOURS
+from jworld.layers.cache import _ashare_cache_fresh, _layer_cache_read, _layer_cache_write
+from jworld.layers.markets import (
+    COMMODITY_SPECS,
     INDEX_SPECS,
-    _EXCHANGE_HOURS,
-    _bj_basis,
-    _breadth,
-    _dedupe_sectors,
-    _east_laggard_fill,
-    _exchange_session,
     _fresh_day,
-    _fx_cny,
     _index_quotes,
     _is_preopen_or_weekend,
-    _panel_industry,
     _sina_quote,
     _sina_stamp,
     _world_from_quotes,
-    _ashare_cache_fresh,
-    _layer_cache_read,
-    _layer_cache_write,
-    basis_tag,
-    index_rows_at,
 )
 
 FAST = settings(
@@ -134,17 +128,10 @@ def test_bug04_known_city_point_is_valid_within_its_country(city):
         assert GEO.point_ok(iso, *point) is True
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COUNTEREXAMPLE: CITY_COORDS 含「班加西」(32.1194, 20.0868)，但 ALIASES 没有该键；"
-        "expected ALIASES['班加西'] 存在且 point_ok 为 True，observed KeyError（known_point 有坐标、iso_for_text 返回 None）"
-    ),
-)
 @FAST
 @given(st.sampled_from(sorted(CITY_COORDS)))
 def test_bug04_every_known_city_has_an_alias_and_valid_point(city):
-    # Bug #4 (8dc3aad)：每个 CITY_COORDS 城市都必须能映射到国家并通过坐标校验
+    # Bug #4 (8dc3aad)：每个 CITY_COORDS 城市都必须能映射到国家并通过坐标校验（已补齐班加西->LBY）
     assert city in ALIASES
     assert GEO.point_ok(ALIASES[city], *CITY_COORDS[city]) is True
 
@@ -175,17 +162,10 @@ def test_bug05_arcgis_returns_empty_list_only_for_zero_features(monkeypatch, _un
     assert layers.arcgis("PortWatch_test") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COUNTEREXAMPLE: body={'error': 'boom'}（truthy 且非 mapping）时 "
-        "observed AttributeError(\"'str' object has no attribute 'get'\")，expected RuntimeError 含 message"
-    ),
-)
 @FAST
 @given(st.one_of(st.text(min_size=1, max_size=20), st.lists(st.integers(), min_size=1, max_size=3)))
 def test_bug05_truthy_non_mapping_error_still_raises_runtime_error(monkeypatch, error_value):
-    # Bug #5 (e753b39)：只要 "error" 为真就应统一抛 RuntimeError（而不是 AttributeError）
+    # Bug #5 (e753b39)：只要 "error" 为真就应统一抛 RuntimeError（已修复非 mapping 报错）
     monkeypatch.setattr(
         layers, "get", lambda *a, **k: json.dumps({"error": error_value}).encode()
     )
@@ -210,13 +190,13 @@ def test_bug06_market_get_first_successful_push2_mirror_wins(monkeypatch, fail_c
             raise OSError(f"mirror {len(urls)} down")
         return payload
 
-    monkeypatch.setattr(layers, "_market_get_once", fake_once)
+    monkeypatch.setattr(layers_base, "_market_get_once", fake_once)
     result = layers._market_get(f"https://push2.eastmoney.com/api/qt/{slug}", {})
     assert result == payload
     assert len(urls) == fail_count + 1
     if fail_count:
         assert urls[0] == f"https://push2.eastmoney.com/api/qt/{slug}"
-        assert urls[1].startswith(f"https://{layers._PUSH2_MIRRORS[0]}/")
+        assert urls[1].startswith(f"https://{layers_base._PUSH2_MIRRORS[0]}/")
 
 
 @FAST
@@ -229,10 +209,10 @@ def test_bug06_market_get_raises_only_after_all_mirrors_exhausted(monkeypatch, s
         urls.append(url)
         raise OSError(f"down {len(urls)}")
 
-    monkeypatch.setattr(layers, "_market_get_once", fake_once)
+    monkeypatch.setattr(layers_base, "_market_get_once", fake_once)
     with pytest.raises(OSError):
         layers._market_get(f"https://push2.eastmoney.com/api/qt/{slug}", {})
-    assert len(urls) == 1 + len(layers._PUSH2_MIRRORS)
+    assert len(urls) == 1 + len(layers_base._PUSH2_MIRRORS)
 
 
 @FAST
@@ -245,7 +225,7 @@ def test_bug06_non_push2_url_never_retries(monkeypatch, slug):
         urls.append(url)
         raise OSError("down")
 
-    monkeypatch.setattr(layers, "_market_get_once", fake_once)
+    monkeypatch.setattr(layers_base, "_market_get_once", fake_once)
     with pytest.raises(OSError):
         layers._market_get(f"https://example.com/{slug}", {})
     assert urls == [f"https://example.com/{slug}"]
@@ -410,7 +390,7 @@ def test_bug12_markets_commodity_rows_unique_and_sina_primary(monkeypatch, now, 
     # Bug #12 (f367f15/8dc3aad) layers/markets.py:markets：
     # 每个商品 id 至多一行；新浪有报价时东财兜底不得覆盖
     sina = {}
-    for ident, symbol, _name, _unit in layers.COMMODITY_SPECS:
+    for ident, symbol, _name, _unit in COMMODITY_SPECS:
         if ident not in ("gold", "wti"):
             continue
         fields = ["0"] * 16
@@ -461,7 +441,7 @@ def _hours_for(tz):
     if tz in _EXCHANGE_HOURS:
         return _EXCHANGE_HOURS[tz]
     if tz.startswith("Europe/"):
-        return layers._EU_HOURS
+        return layers_basis._EU_HOURS
     return ((9, 30), (16, 0))
 
 
@@ -669,7 +649,7 @@ def test_bug18_dedupe_sectors_unique_base_names_and_limit(rows, limit):
     ]
     out = _dedupe_sectors(payload, limit)
     assert len(out) <= limit
-    keys = [layers._SECTOR_TIER_RE.sub("", row["name"]) for row in out]
+    keys = [layers_base._SECTOR_TIER_RE.sub("", row["name"]) for row in out]
     assert len(keys) == len(set(keys))
     assert all(row.get("change_pct") is not None and row.get("name") for row in out)
 
@@ -863,7 +843,7 @@ def test_bug23_volume_trend_state_matches_delta_sign(turnover, prev, session):
     # Bug #23 (20f749a) layers/facts.py:_fact_volume_trend：
     # 收盘/上一交易日收盘可比状态下 state 与 delta 符号一致；盘中一律 unknown
     delta = round(turnover - prev, 2)
-    fact = layers._fact_volume_trend(
+    fact = layers_facts._fact_volume_trend(
         {"session": session, "turnover_bn": turnover, "prev_turnover_bn": prev}
     )
     if session not in ("closed", "prev_close"):

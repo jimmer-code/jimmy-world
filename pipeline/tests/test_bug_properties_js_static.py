@@ -1262,19 +1262,8 @@ def _duplicate_dict_keys() -> list[dict]:
     return found
 
 
-_DUPLICATE_KEYS = _duplicate_dict_keys()
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COUNTEREXAMPLE: 当前 pipeline/jworld 仍有重复字典字面量键 "
-        f"{[(d['file'], d['line'], d['key']) for d in _DUPLICATE_KEYS]}；"
-        "重复键会静默覆盖前值（本次两处值相同，属无害残留），但性质要求零重复。"
-    ),
-)
 def test_bug3_no_duplicate_dict_literal_keys():
-    """#3 (8dc3aad)：任何 dict 字面量都不允许出现重复常量键（曾把 '纽约' 写了两遍）。"""
+    """#3 (8dc3aad)：任何 dict 字面量都不允许出现重复常量键（曾把 '纽约' 写了两遍，已清除 geo.py 重复键）。"""
     assert _duplicate_dict_keys() == []
 
 
