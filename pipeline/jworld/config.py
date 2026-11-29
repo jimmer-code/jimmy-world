@@ -6,6 +6,8 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .kit import now_z
+
 PKG_DIR = Path(__file__).resolve().parent
 PIPELINE_DIR = PKG_DIR.parent
 REPO_DIR = PIPELINE_DIR.parent
@@ -154,12 +156,4 @@ def edition_kind(edition: str | None) -> str:
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def edition_date(edition: str) -> str | None:
-    """从版次 id 取日期部分。"""
-    try:
-        return datetime.strptime(edition[:10], "%Y-%m-%d").date().isoformat()
-    except (TypeError, ValueError):
-        return None
+    return now_z()

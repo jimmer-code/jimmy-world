@@ -1,47 +1,39 @@
 """抓新闻标题：自选 RSS 源（feeds.json）+ news.acity.me 中文稿。"""
-
 from __future__ import annotations
 
 import concurrent.futures as cf
 import html
 import json
 import re
-import sys
 import urllib.request
 import xml.etree.ElementTree as ET
-from html.parser import HTMLParser
 from datetime import datetime, timedelta, timezone, tzinfo
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 
 from . import config
+from .kit import log
 from .news_roundup import is_roundup
 from .news_store import merge_store
 
-UA = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131 Safari/537.36"
-)
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131 Safari/537.36")
 ACITY_URL = "https://news.acity.me/search.json"
 ACITY_FEED_URL = "https://news.acity.me/world-feed.json"
 ACITY_BASE = "https://news.acity.me"
 PER_FEED = 25
 OPINION_PATHS = ("/commentary/", "/opinion/", "/editorial/", "/analysis/", "/column/")
 OPINION_PREFIXES = ("commentary:", "opinion:", "editorial:", "analysis:", "column:")
-NOISE_PATTERNS = (
+NOISE_RE = re.compile("|".join((
     r"\b(score|scores|fixtures?|standings?|live blog|live updates?)\b",
     r"\b(photo|photos|gallery|in pictures|week in review|weekly review)\b",
     r"\b(sports?|football|soccer|cricket|tennis|basketball|baseball)\b",
     r"(娱乐|八卦|直播|图片集锦|一周回顾|周报|推广|广告|赞助|促销)",
-)
-NOISE_RE = re.compile("|".join(NOISE_PATTERNS), re.I)
-
-def _log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
+)), re.I)
 
 
 def clean(text: str | None) -> str:
-    text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text or ""))).strip()
 
 
 def parse_date(value: str | int | float | None, default_tz: tzinfo | None = None) -> datetime | None:
@@ -70,8 +62,7 @@ def annotate(item: dict, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     when = parse_date(item.get("time")) if item.get("time") else None
     item["hours_ago"] = round(max(0.0, (now - when).total_seconds() / 3600), 1) if when else None
-    title = str(item.get("title") or "").strip().lower()
-    url = str(item.get("url") or "").lower()
+    title, url = str(item.get("title") or "").strip().lower(), str(item.get("url") or "").lower()
     item["is_opinion"] = any(path in url for path in OPINION_PATHS) or title.startswith(OPINION_PREFIXES)
     item["is_roundup"] = is_roundup(item.get("title") or "", item.get("summary") or "")
     if not item["is_roundup"] and item.get("title_en"):
@@ -85,27 +76,20 @@ def is_noise(title: str, summary: str = "") -> bool:
 
 def load_feeds(path: str | None = None) -> list[dict]:
     doc = json.loads((path or config.FEEDS_PATH).read_text(encoding="utf-8"))
-    feeds = doc["feeds"] if isinstance(doc, dict) else doc
     out, seen = [], set()
-    for feed in feeds:
+    for feed in doc["feeds"] if isinstance(doc, dict) else doc:
         url = (feed.get("url") or "").strip()
         if not url.startswith("http") or url in seen:
             continue
         seen.add(url)
-        out.append(
-            {
-                "name": feed.get("name") or url,
-                "url": url,
-                "topic": feed.get("topic") or "",
-                "region": feed.get("region") or "global",
-                "zh": bool(feed.get("zh")),
-                "tz": feed.get("tz"),
-                "pages": int(feed.get("pages") or 1),  # 快讯接口按 next_cursor 往前翻几页
-                "max_items": int(feed.get("max_items") or PER_FEED),
-                "rows": feed.get("rows"),  # JSON 快讯接口的列表路径，如 result.data.feed.list
-                "link": feed.get("link"),  # 链接模板，如 https://finance.eastmoney.com/a/{code}.html
-            }
-        )
+        out.append({
+            "name": feed.get("name") or url, "url": url, "topic": feed.get("topic") or "",
+            "region": feed.get("region") or "global", "zh": bool(feed.get("zh")), "tz": feed.get("tz"),
+            "pages": int(feed.get("pages") or 1),  # 快讯接口按 next_cursor 往前翻几页
+            "max_items": int(feed.get("max_items") or PER_FEED),
+            "rows": feed.get("rows"),  # JSON 快讯接口的列表路径，如 result.data.feed.list
+            "link": feed.get("link"),  # 链接模板，如 https://finance.eastmoney.com/a/{code}.html
+        })
     return out
 
 
@@ -137,63 +121,62 @@ def json_payload(raw: bytes):
         return None
 
 
+def _json_rows(doc, feed: dict):
+    for key in (feed.get("rows") or "").split(".") if feed.get("rows") else ():
+        doc = doc.get(key) if isinstance(doc, dict) else None
+    rows = doc if isinstance(doc, list) else (doc or {}).get("data") or (doc or {}).get("items") or []
+    if isinstance(rows, dict):
+        rows = rows.get("items") or rows.get("list") or rows.get("diff") or list(rows.values())
+    return list(rows.values()) if isinstance(rows, dict) else (rows if isinstance(rows, list) else [])
+
+
 def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
-    # A few free domestic finance endpoints return a JSON array/object rather
-    # than RSS.  Keep this small adapter generic so feeds can opt in without
-    # changing the fetcher.
+    # A few free domestic finance endpoints return a JSON array/object rather than RSS.
     default_tz = feed_tz(feed)
     doc = json_payload(raw)
     if doc is None and raw.lstrip().startswith((b"{", b"[")):
         return []
     if doc is not None:
-        for key in (feed.get("rows") or "").split(".") if feed.get("rows") else ():
-            doc = doc.get(key) if isinstance(doc, dict) else None
-        rows = doc if isinstance(doc, list) else (doc or {}).get("data") or (doc or {}).get("items") or []
-        if isinstance(rows, dict):
-            rows = rows.get("items") or rows.get("list") or rows.get("diff") or list(rows.values())
-        if isinstance(rows, dict):
-            rows = list(rows.values())
         result = []
-        for row in rows if isinstance(rows, list) else []:
+        for row in _json_rows(doc, feed):
             if not isinstance(row, dict):
                 continue
-            raw_content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("brief")
-                                or row.get("content") or row.get("NewsNotes") or row.get("rich_text"))
+            content = clean(row.get("content_text") or row.get("summary") or row.get("description") or row.get("brief")
+                            or row.get("content") or row.get("NewsNotes") or row.get("rich_text"))
             title = clean(row.get("title") or row.get("name") or row.get("f14") or row.get("NewsTitle"))
-            bracket = re.match(r"【([^】]{4,80})】", raw_content or "")
+            bracket = re.match(r"【([^】]{4,80})】", content or "")
             if not title and bracket:  # 新浪 / 东财快讯常以「【标题】正文」开头
                 title = bracket.group(1)
-            if not title and raw_content:
-                # 快讯常无独立标题，取首句或前 60 字作标题
-                first_sent = re.split(r"[。！？\n]", raw_content, maxsplit=1)[0].strip()
-                title = (first_sent or raw_content)[:80]
+            if not title and content:  # 快讯常无独立标题，取首句或前 60 字作标题
+                title = (re.split(r"[。！？\n]", content, maxsplit=1)[0].strip() or content)[:80]
             url = str(row.get("url") or row.get("uri") or row.get("link") or row.get("docurl") or "").strip()
             if feed.get("link"):
                 url = feed["link"].format_map({**row, "url": url})
-            raw_ts = (row.get("display_time") or row.get("CreateDate") or row.get("showTime") or row.get("create_time")
-                      or row.get("pubDate") or row.get("published") or row.get("focus_date") or row.get("time"))
-            date = parse_date(raw_ts, default_tz)
-            summary = raw_content[:400] if raw_content != title else ""
+            date = parse_date(row.get("display_time") or row.get("CreateDate") or row.get("showTime")
+                              or row.get("create_time") or row.get("pubDate") or row.get("published")
+                              or row.get("focus_date") or row.get("time"), default_tz)
+            summary = content[:400] if content != title else ""
             if not title or (date and date < cutoff) or is_noise(title, summary):
                 continue
-            result.append(annotate({"title": title, "summary": summary, "url": url,
-                                    "source": feed["name"], "zh": bool(feed.get("zh")),
-                                    "time": date.isoformat() if date else None,
-                                    "topic": feed.get("topic", ""), "region": feed.get("region", "global")}))
+            result.append(annotate({
+                "title": title, "summary": summary, "url": url, "source": feed["name"],
+                "zh": bool(feed.get("zh")), "time": date.isoformat() if date else None,
+                "topic": feed.get("topic", ""), "region": feed.get("region", "global"),
+            }))
         return result[:feed.get("max_items") or PER_FEED]
-    root = ET.fromstring(raw)
-    tag = lambda el: el.tag.split("}")[-1]  # noqa: E731
+
+    def tag(el) -> str:
+        return el.tag.split("}")[-1]
+
     items = []
-    for el in root.iter():
+    for el in ET.fromstring(raw).iter():
         if tag(el) not in ("item", "entry"):
             continue
         fields = {tag(child): child for child in el}
         title = clean(fields["title"].text if "title" in fields else "")
         if not title:
             continue
-        link = ""
-        if "link" in fields:
-            link = fields["link"].text or fields["link"].get("href", "")
+        link = (fields["link"].text or fields["link"].get("href", "")) if "link" in fields else ""
         summary = ""
         for key in ("description", "summary", "content"):
             if key in fields and fields[key].text:
@@ -209,18 +192,11 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                     break
         if date and date < cutoff:
             continue
-        items.append(annotate(
-            {
-                "title": title,
-                "summary": summary,
-                "url": (link or "").strip(),
-                "source": feed["name"],
-                "zh": bool(feed.get("zh")),
-                "time": date.isoformat() if date else None,
-                "topic": feed.get("topic", ""),
-                "region": feed.get("region", "global"),
-            }
-        ))
+        items.append(annotate({
+            "title": title, "summary": summary, "url": (link or "").strip(), "source": feed["name"],
+            "zh": bool(feed.get("zh")), "time": date.isoformat() if date else None,
+            "topic": feed.get("topic", ""), "region": feed.get("region", "global"),
+        }))
     return items[:feed.get("max_items") or PER_FEED]
 
 
@@ -241,21 +217,17 @@ class _SnippetParser(HTMLParser):
             self.depth -= 1
 
     def handle_data(self, data):
-        if not self.depth:
-            text = clean(data)
-            if text:
-                self.parts.append(text)
+        if not self.depth and (text := clean(data)):
+            self.parts.append(text)
 
 
 def fetch_article_snippet(url: str, max_chars: int = 800, timeout: float = 8.0) -> str:
     """Best-effort extraction of readable article text using only stdlib."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
-        raw = urllib.request.urlopen(req, timeout=timeout).read()
         parser = _SnippetParser()
-        parser.feed(raw.decode("utf-8", "replace"))
-        text = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
-        return text[:max(0, max_chars)]
+        parser.feed(urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "replace"))
+        return re.sub(r"\s+", " ", " ".join(parser.parts)).strip()[:max(0, max_chars)]
     except Exception:
         return ""
 
@@ -287,16 +259,11 @@ def fetch_feed(feed: dict, cutoff: datetime, timeout: float) -> tuple[list[dict]
         return (items, None) if items else ([], type(exc).__name__)
 
 
-def fetch_rss(
-    feeds: list[dict] | None = None,
-    hours: int | None = None,
-    workers: int | None = None,
-    timeout: float | None = None,
-) -> dict:
+def fetch_rss(feeds: list[dict] | None = None, hours: int | None = None,
+              workers: int | None = None, timeout: float | None = None) -> dict:
     feeds = feeds if feeds is not None else load_feeds()
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours or config.NEWS_HOURS)
-    workers = workers or config.NEWS_WORKERS
-    timeout = timeout or config.NEWS_TIMEOUT
+    workers, timeout = workers or config.NEWS_WORKERS, timeout or config.NEWS_TIMEOUT
     items, failed, ok = [], [], 0
     with cf.ThreadPoolExecutor(max_workers=min(workers, max(len(feeds), 1))) as pool:
         futures = [pool.submit(fetch_feed, feed, cutoff, timeout) for feed in feeds]
@@ -307,77 +274,47 @@ def fetch_rss(
                 continue
             ok += 1
             items.extend(rows)
-    return {
-        "items": items,
-        "feeds_total": len(feeds),
-        "feeds_ok": ok,
-        "failed": failed,
-    }
+    return {"items": items, "feeds_total": len(feeds), "feeds_ok": ok, "failed": failed}
 
 
 def parse_acity(rows) -> list[dict]:
     """news.acity.me 的数组 → 本站统一的新闻条目，只取今天/昨天。"""
     out = []
     for row in rows if isinstance(rows, list) else []:
-        title = clean(row.get("t"))
-        when = (row.get("dt") or "").strip()
+        title, when = clean(row.get("t")), (row.get("dt") or "").strip()
         if not title or not when.startswith(("今天", "昨天")):
             continue
         path = (row.get("u") or "").strip()
-        out.append(annotate(
-            {
-                "title": title,
-                "summary": clean(row.get("d"))[:400],
-                "url": (ACITY_BASE + path) if path.startswith("/") else (ACITY_BASE + "/" + path if path else ""),
-                "source": (row.get("s") or "news.acity.me").strip() + "（中文）",
-                "zh": True,
-                "time": None,
-                "topic": "zh",
-                "region": "global",
-            }
-        ))
+        out.append(annotate({
+            "title": title, "summary": clean(row.get("d"))[:400],
+            "url": (ACITY_BASE + path) if path.startswith("/") else (ACITY_BASE + "/" + path if path else ""),
+            "source": (row.get("s") or "news.acity.me").strip() + "（中文）",
+            "zh": True, "time": None, "topic": "zh", "region": "global",
+        }))
     return out
 
 
 def parse_world_feed(doc, now: datetime | None = None, max_hours: float | None = None) -> list[dict]:
     """world-feed.json → 统一新闻条目：真实 published_at、title_en、lead_zh、is_china、topics。
-
-    max_hours：发布时间早于 now − max_hours 的条目直接丢弃（world-feed 窗口是 72h，
-    生产路径 fetch_acity 传 NEWS_HOURS + 缓冲，挡住 45h/72h 旧闻）；None 表示不截断。"""
+    max_hours：发布时间早于 now − max_hours 的条目直接丢弃（world-feed 窗口 72h，挡 45h/72h 旧闻）。"""
     rows = doc.get("items") if isinstance(doc, dict) else doc
-    cutoff = None
-    if max_hours is not None:
-        cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=float(max_hours))
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=float(max_hours)) if max_hours is not None else None
     out = []
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
             continue
-        title = clean(row.get("title_zh"))
-        published = parse_date(row.get("published_at"))
-        if not title or not published:
-            continue  # 契约要求必有 published_at；缺时间线的素材不进流水线
-        if cutoff is not None and published < cutoff:
-            continue  # 超出时间窗的旧闻不进流水线
-        summary = clean(row.get("lead_zh")) or clean(row.get("summary_zh"))
+        title, published = clean(row.get("title_zh")), parse_date(row.get("published_at"))
+        if not title or not published or (cutoff is not None and published < cutoff):
+            continue  # 契约要求必有 published_at；缺时间线/超窗口的素材不进流水线
         source = (row.get("source_name") or row.get("source") or "news.acity.me").strip()
         url = (row.get("url") or row.get("canonical_url") or "").strip()
-        item = annotate(
-            {
-                "title": title,
-                "title_en": clean(row.get("title_en")),
-                "summary": summary[:900],
-                "url": url if url.startswith("http") else "",
-                "source": source + "（中文）",
-                "zh": True,
-                "time": published.isoformat(),
-                "topic": "zh",
-                "region": "global",
-                "is_china": bool(row.get("is_china")),
-                "topics": [str(t) for t in row.get("topics") or []],
-            },
-            now=now,
-        )
-        out.append(item)
+        out.append(annotate({
+            "title": title, "title_en": clean(row.get("title_en")),
+            "summary": (clean(row.get("lead_zh")) or clean(row.get("summary_zh")))[:900],
+            "url": url if url.startswith("http") else "", "source": source + "（中文）", "zh": True,
+            "time": published.isoformat(), "topic": "zh", "region": "global",
+            "is_china": bool(row.get("is_china")), "topics": [str(t) for t in row.get("topics") or []],
+        }, now=now))
     return out
 
 
@@ -391,17 +328,16 @@ def fetch_acity(timeout: float | None = None) -> dict:
         max_h = config.NEWS_HOURS + config.WORLD_FEED_GRACE_HOURS
         items = parse_world_feed(doc, max_hours=max_h)
         if items:
-            _log(f"  news: world-feed.json {len(items)} 条（含发布时间）")
+            log(f"  news: world-feed.json {len(items)} 条（含发布时间）")
             return {"items": items, "feed": "world-feed"}
         if isinstance(raw_rows, list) and raw_rows and parse_world_feed(doc):
-            _log(f"  news: world-feed.json 正常但近 {max_h:g}h 无新条目，不回退无时间戳的 search.json")
+            log(f"  news: world-feed.json 正常但近 {max_h:g}h 无新条目，不回退无时间戳的 search.json")
             return {"items": [], "feed": "world-feed"}
-        _log("  news: world-feed.json 无有效条目，回退 search.json")
+        log("  news: world-feed.json 无有效条目，回退 search.json")
     except Exception as exc:
-        _log(f"  news: world-feed.json 不可用（{type(exc).__name__}: {exc}），回退 search.json")
+        log(f"  news: world-feed.json 不可用（{type(exc).__name__}: {exc}），回退 search.json")
     req = urllib.request.Request(ACITY_URL, headers={"User-Agent": UA})
-    raw = urllib.request.urlopen(req, timeout=timeout).read()
-    return {"items": parse_acity(json.loads(raw)), "feed": "search"}
+    return {"items": parse_acity(json.loads(urllib.request.urlopen(req, timeout=timeout).read())), "feed": "search"}
 
 
 def dedupe(items: list[dict]) -> list[dict]:
@@ -418,33 +354,23 @@ def dedupe(items: list[dict]) -> list[dict]:
 def fetch_all(feeds_path: str | None = None) -> dict:
     """RSS + 中文稿；任何一边失败都不影响另一边。"""
     started = datetime.now(timezone.utc)
-    feeds = load_feeds(feeds_path)
-    rss = fetch_rss(feeds)
+    rss = fetch_rss(load_feeds(feeds_path))
     items = list(rss["items"])
     zh_ok, zh_error, zh_feed = True, None, None
     try:
         zh = fetch_acity()
         zh_feed = zh.get("feed")
         items.extend(zh["items"])
-        _log(f"  news: news.acity.me 中文稿 {len(zh['items'])} 条（{zh_feed}）")
+        log(f"  news: news.acity.me 中文稿 {len(zh['items'])} 条（{zh_feed}）")
     except Exception as exc:
         zh_ok, zh_error = False, f"{type(exc).__name__}: {exc}"
-        _log(f"  news: news.acity.me 失败 {zh_error}")
+        log(f"  news: news.acity.me 失败 {zh_error}")
     items = dedupe(items)
     # 国内源只给最新一页：把上几轮抓到、本轮已滚出源但仍在窗口内的标题合并回来
     carried = [annotate(item) for item in merge_store(items)]
     items = dedupe(items + carried)
-    _log(
-        f"  news: RSS {rss['feeds_ok']}/{rss['feeds_total']} 源，"
-        f"标题 {len(rss['items'])} 条，滚动库补回 {len(carried)} 条，去重后共 {len(items)} 条，"
-        f"耗时 {(datetime.now(timezone.utc) - started).total_seconds():.0f}s"
-    )
-    return {
-        "items": items,
-        "feeds_total": rss["feeds_total"],
-        "feeds_ok": rss["feeds_ok"],
-        "failed": rss["failed"],
-        "zh_ok": zh_ok,
-        "zh_error": zh_error,
-        "zh_feed": zh_feed,
-    }
+    log(f"  news: RSS {rss['feeds_ok']}/{rss['feeds_total']} 源，标题 {len(rss['items'])} 条，"
+        f"滚动库补回 {len(carried)} 条，去重后共 {len(items)} 条，"
+        f"耗时 {(datetime.now(timezone.utc) - started).total_seconds():.0f}s")
+    return {"items": items, "feeds_total": rss["feeds_total"], "feeds_ok": rss["feeds_ok"],
+            "failed": rss["failed"], "zh_ok": zh_ok, "zh_error": zh_error, "zh_feed": zh_feed}

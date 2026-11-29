@@ -8,6 +8,7 @@ PROD_ENV=/data/home/world/.env
 OUT=$ROOT/data
 TENCENT_HOST="ubuntu@100.95.230.77"
 REMOTE=/var/www/world-beta/data
+. "$(dirname "$0")/lib.sh"
 
 exec 9>/tmp/jimmy-world-beta.lock
 flock -n 9 || { echo "=== beta skipped: previous run still active ==="; exit 0; }
@@ -25,27 +26,6 @@ cd "$ROOT/app/pipeline"
 .venv/bin/python -m jworld run --out "$OUT" "$@"
 .venv/bin/python -m jworld validate "$OUT/latest.json"
 
-precompress() {
-  local f="$1"
-  [[ -f "$f" ]] || return 0
-  rm -f "${f}.gz" "${f}.zst" "${f}.br"
-  gzip -9 -c "$f" > "${f}.gz.tmp" && mv "${f}.gz.tmp" "${f}.gz"
-  if command -v zstd >/dev/null 2>&1; then
-    zstd -19 -q -c "$f" > "${f}.zst.tmp" && mv "${f}.zst.tmp" "${f}.zst"
-  fi
-  if command -v brotli >/dev/null 2>&1; then
-    brotli -q 11 -c "$f" > "${f}.br.tmp" && mv "${f}.br.tmp" "${f}.br"
-  fi
-}
-precompress "$OUT/latest.json"
-precompress "$OUT/index.json"
-precompress "$OUT/feed.xml"
-precompress "$OUT/llms.txt"
-for ef in "$OUT"/editions/*.json; do
-  [[ -f "$ef" ]] || continue
-  [[ -f "${ef}.gz" ]] || precompress "$ef"
-done
-
-rsync -az --chmod=D755,F644 "$OUT/editions/" "$TENCENT_HOST:$REMOTE/editions/"
-rsync -az --delete --include='latest.json' --include='latest.json.*' --include='index.json' --include='index.json.*' --include='feed.xml' --include='feed.xml.*' --include='llms.txt' --include='llms.txt.*' --exclude='*' --chmod=D755,F644 "$OUT/" "$TENCENT_HOST:$REMOTE/"
+precompress_edition "$OUT"
+sync_edition "$OUT" "$TENCENT_HOST" "$REMOTE"
 echo "=== world-beta $(date -u +%FT%TZ) done ==="

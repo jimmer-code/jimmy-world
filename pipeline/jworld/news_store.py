@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config
+from .kit import parse_dt, write_text_atomic
 
 
 def store_path(path=None) -> Path | None:
@@ -38,11 +39,10 @@ def _key(item: dict) -> str:
 
 def _when(item: dict) -> datetime | None:
     for value in (item.get("time"), item.get("first_seen")):
-        try:
-            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except (TypeError, ValueError):
-            continue
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        if value:
+            when = parse_dt(value)
+            if when:
+                return when
     return None
 
 
@@ -66,11 +66,8 @@ def merge_store(items: list[dict], now: datetime | None = None, path=None,
     carried = [o for o in old if isinstance(o, dict) and _key(o) not in current
                and (_when(o) or cutoff) > cutoff]
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(".tmp")
         keep = [x for x in items + carried if (_when(x) or now) > cutoff]
-        tmp.write_text(json.dumps({"saved_at": stamp, "items": keep}, ensure_ascii=False, default=str), encoding="utf-8")
-        os.replace(tmp, target)
+        write_text_atomic(target, json.dumps({"saved_at": stamp, "items": keep}, ensure_ascii=False, default=str))
     except Exception:
         pass
     return carried
