@@ -703,11 +703,21 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
             alive[b] = False
             if rep_key[b] > rep_key[a]:  # 代表换成更新的标题
                 rep_idx[a], rep_key[a] = rep_idx[b], rep_key[b]
+            new_keys = group_keys[b] - group_keys[a]
+            if new_keys:
+                group_keys[a] = group_keys[a] | group_keys[b]
+                for key in new_keys:
+                    postings[key].append(a)
             found, grams, tokens = _ranked(a)  # 合并后块键扩张，重新取候选
             rep = metas[rep_idx[a]]
             hot_a = hot_count[a] = sum(1 for key in group_keys[a] if len(postings[key]) > cap)
             if hot_a and a not in hot_members:
                 hot_members.append(a)
+            need_g = (3 * (len(rep.bigrams) + hot_min_gb) + 7) // 8
+            need_t = (3 * min(len(rep.tokens), hot_min_tok) + 4) // 5
+            if hot_a >= min(need_g, need_t):
+                found.update(hot_members)
+            ordered = sorted(found)
             ptr = 0
 
     keep = [i for i, ok in enumerate(alive) if ok]

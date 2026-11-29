@@ -91,38 +91,47 @@ def bj(dt: datetime) -> str:
 
 _NUM = re.compile(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 _NUM_POWER = {"k": 3, "m": 6, "b": 9}
-def _quantity(value) -> tuple[float | None, int, int]:
-    """→ (原样数值, 有效小数位, 量纲 10 的幂)。数值直接用真值，字符串支持科学计数法与 K/M/B。"""
-    if isinstance(value, bool) or value is None: return None, 0, 0
+def _quantity(value) -> tuple[float | None, int, int, int]:
+    """→ (原样数值, 展示小数位, 量纲 10 的幂, 有效末位 10 的幂)。数值直接用真值，字符串支持科学计数法与 K/M/B。"""
+    if isinstance(value, bool) or value is None: return None, 0, 0, 0
     if isinstance(value, (int, float)):
         number = float(value)
-        if not math.isfinite(number): return None, 0, 0
-        return number, max(0, -Decimal(repr(number)).as_tuple().exponent), 0
+        if not math.isfinite(number): return None, 0, 0, 0
+        exp = int(Decimal(repr(number)).as_tuple().exponent)
+        return number, max(0, -exp), 0, exp
     text = str(value).strip()
-    if not text: return None, 0, 0
+    if not text: return None, 0, 0, 0
     negative = text.startswith("(") and text.endswith(")")
     cleaned = text.replace(",", "")
     match = _NUM.search(cleaned)
-    if not match: return None, 0, 0
+    if not match: return None, 0, 0, 0
     raw = match.group(0)
+    try:
+        number = float(raw)
+    except ValueError:
+        return None, 0, 0, 0
+    if not math.isfinite(number): return None, 0, 0, 0
     mantissa, _, exponent = raw.lower().partition("e")
-    decimals = len(mantissa.split(".", 1)[1]) if "." in mantissa else 0
+    frac = len(mantissa.split(".", 1)[1]) if "." in mantissa else 0
     power = _NUM_POWER.get(cleaned[match.end():match.end() + 1].lower(), 0)
-    decimals = max(0, decimals - int(exponent or 0) - power)
-    number = float(raw)
-    return (-abs(number) if negative else number), decimals, power
+    exp_int = int(exponent or 0)
+    # 展示小数位（parse_num 兼容旧契约）；真实量纲末位幂 = power + exp_int - frac（220K → +3，0.3M → +5，3.2% → -1）
+    unit_exp = power + exp_int - frac
+    decimals = max(0, frac - exp_int - power)
+    return (-abs(number) if negative else number), decimals, power, unit_exp
 def parse_num(value) -> tuple[float | None, int]:
     """'0.3%' / '220K' / '$6.55' / '($0.01)' / '-1,234.5' → (数值, 小数位数)；解析不了 (None, 0)。
     K/M/B 量纲保留原始数字（兼容既有调用方），要按真实量级比较大小请用 _quantity。"""
-    number, decimals, _power = _quantity(value)
+    number, decimals, _power, _unit_exp = _quantity(value)
     return number, decimals
 def surprise(actual, forecast) -> str | None:
-    """只比数值大小：actual 按 forecast 的有效小数位四舍五入后相等 → inline，否则 beat（高于）/ miss（低于）。"""
-    a, _, a_power = _quantity(actual)
-    f, f_dec, f_power = _quantity(forecast)
+    """只比数值大小：actual 按 forecast 的真实精度量子四舍五入后相等 → inline，否则 beat（高于）/ miss（低于）。"""
+    a, _, a_power, _ = _quantity(actual)
+    f, _, f_power, f_unit_exp = _quantity(forecast)
     if a is None or f is None: return None
     a_value, f_value = a * 10.0 ** a_power, f * 10.0 ** f_power
-    quant = Decimal(1).scaleb(-f_dec)
+    if not (math.isfinite(a_value) and math.isfinite(f_value)): return None
+    quant = Decimal(1).scaleb(f_unit_exp)
     a_round = Decimal(str(a_value)).quantize(quant, rounding=ROUND_HALF_UP)
     f_round = Decimal(str(f_value)).quantize(quant, rounding=ROUND_HALF_UP)
     if a_round == f_round: return "inline"

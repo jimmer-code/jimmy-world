@@ -105,16 +105,14 @@ def test_bug02_taiwan_and_hk_macos_aliases_resolve_to_china(name):
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "COUNTEREXAMPLE: ALIASES['加沙']=='PSE' 与 ALIASES['新加坡']=='SGP'，"
-        "但 Geo().countries 不含 PSE / SGP（countries.json 缺这两个 feature），"
-        "expected ALIASES[alias] in countries，observed geo.has('PSE') is False、geo.has('SGP') is False"
+        "DATA GAP: ALIASES['加沙'] 已修复为 'PSX'，但 ALIASES['新加坡']=='SGP' 在 "
+        "Natural Earth 110m countries.json 中缺对应多边形 feature（observed geo.has('SGP') is False）"
     ),
 )
-@FAST
-@given(st.sampled_from(sorted(ALIASES)))
-def test_bug02_every_alias_target_exists_in_countries(alias):
-    # Bug #2 (4d77ca7)：ALIASES 映射目标必须都是 Geo 已知国家（否则卡片国家解析直接丢事件）
-    assert ALIASES[alias] in GEO.countries
+def test_bug02_every_alias_target_exists_in_countries():
+    # Bug #2 (4d77ca7)：全量确定性检查（不抽样，零抖动）ALIASES 映射目标是否均为 Geo 已知国家
+    missing = sorted((alias, iso) for alias, iso in ALIASES.items() if iso not in GEO.countries)
+    assert missing == []
 
 
 @FAST
