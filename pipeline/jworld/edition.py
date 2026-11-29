@@ -312,10 +312,22 @@ def rebuild_index(out_dir: str | Path, max_items: int = config.INDEX_MAX) -> lis
 
 
 def _refresh_index(out_dir: Path, edition: dict) -> None:
-    """index.json 可读就增量更新（只读一个文件），缺失/损坏才全量重建。"""
+    """index.json 可读就增量更新，并用 editions/ 目录文件名集合 O(N) 剔除已删除的过期条目。"""
     existing = read_json(out_dir / INDEX)
     if isinstance(existing, list) and all(isinstance(row, dict) and row.get("id") for row in existing):
-        update_index(out_dir, edition)
+        ed_dir = out_dir / EDITIONS
+        live_ids = {p.stem for p in ed_dir.glob("*.json")} if ed_dir.is_dir() else set()
+        entries = [row for row in existing if row.get("id") in live_ids and row.get("id") != edition["id"]]
+        entry = {
+            "id": edition["id"],
+            "generated": edition["generated"],
+            "headline": edition.get("headline") or "",
+            "stories": edition["stories"] if isinstance(edition.get("stories"), int)
+            else len(edition.get("stories") or []),
+        }
+        entries.insert(0, entry)
+        entries.sort(key=lambda row: _edition_sort_key(row.get("id")), reverse=True)
+        atomic_write_json(out_dir / INDEX, entries[:config.INDEX_MAX])
     else:
         rebuild_index(out_dir)
 

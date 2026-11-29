@@ -991,3 +991,66 @@ def test_counterexample_a14_dirty_future_close_and_first_seen_monotonic():
         "2026-11-30T01:00:00Z",
     )
     assert stories_rows[0]["first_seen"] <= "2026-11-30T01:00:00Z"
+
+
+# ======================================================================
+# Phase 3 对抗式审查回归守卫（防止优化引入任何语义退化）
+# ======================================================================
+def test_review_cluster_merge_expands_blocking_keys_for_transitive_bridge():
+    """cluster.py：A-B 合并且代表切到 B 后，必须扩张块键并重排候选，避免漏并 B-C。"""
+    from jworld import cluster
+
+    items = [
+        {"title": "Alpha Beta Gamma", "summary": "", "source": "S1", "zh": False, "hours_ago": 5.0},
+        {"title": "Alpha Beta Gamma Omega Sigma Tau", "summary": "", "source": "S2", "zh": True, "hours_ago": 1.0},
+        {"title": "Omega Sigma Tau", "summary": "", "source": "S3", "zh": False, "hours_ago": 2.0},
+    ]
+    # 三个完全正交的单位向量，强制完全依赖簇级近重复合并路径验证传递桥接
+    eye = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    fake_embedder = type("FakeEmbedder", (), {"embed": staticmethod(lambda texts: eye[: len(texts)])})()
+    res = cluster.cluster_items(items, embedder=fake_embedder)
+    assert [sorted(c["ids"]) for c in res["clusters"]] == [[0, 1, 2]]
+
+
+def test_review_calendar_surprise_unit_quantum_and_nonfinite_guard():
+    """calendar_live.py：K/M/B 按真实量纲末位做四舍五入量子；溢出科学计数不崩溃。"""
+    assert calendar_live.surprise("219.6K", "220K") == "inline"
+    assert calendar_live.surprise("219.4K", "220K") == "miss"
+    assert calendar_live.surprise("250K", "0.3M") == "inline"
+    assert calendar_live.surprise("0.3M", "300K") == "inline"
+    assert calendar_live.surprise("0.4M", "300K") == "beat"
+    assert calendar_live.surprise("1e999", "1e999") is None
+    assert calendar_live.surprise("1e999", "10") is None
+
+
+def test_review_incremental_index_prunes_deleted_editions(tmp_path):
+    """edition.py：增量刷新 index.json 必须剔除 editions/ 中已不存在的陈旧条目。"""
+    (tmp_path / "editions").mkdir()
+    edition.atomic_write_json(
+        tmp_path / "index.json",
+        [{"id": "2026-10-01-00", "generated": "2026-10-01T00:00:00Z", "headline": "旧", "stories": 1}],
+    )
+    doc = {
+        "version": 1, "id": "2026-11-30-12", "edition_type": "pm",
+        "generated": "2026-11-30T04:00:00Z", "headline": "新", "stories": [], "links": [], "threads": [],
+    }
+    edition.save(tmp_path, doc)
+    idx = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in idx] == ["2026-11-30-12"]
+
+
+def test_review_a2_adverbial_predicate_negation_not_false_positive():
+    """validation/rules.py：主句谓语否定 + 比喻状语不得误报；定语否定仍须拦截。"""
+    facts_view = {"near_inverted": False, "fx": {}, "volume": None, "team": "off", "lines": []}
+    assert not find_violations("国家队并没有如传言所说的那样进场。", facts_view, frozenset())
+    assert find_violations("不是汇金的国家队进场。", facts_view, frozenset())
+    assert find_violations("不看好股市的国家队护盘。", facts_view, frozenset())
+
+
+def test_review_geo_gaza_maps_to_valid_psx_feature():
+    """geo.py：加沙映射到 countries.json 中真实存在的 PSX，不再落空到 PSE。"""
+    from jworld.geo import default_geo
+
+    g = default_geo()
+    assert g.iso_for_text("加沙停火协议进展") == "PSX"
+    assert g.has("PSX") is True

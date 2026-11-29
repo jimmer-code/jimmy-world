@@ -76,19 +76,23 @@ _NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别)[^。；，
 _INV_NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别|走出|结束|修复|终结)[^。；，]{0,6}$")
 _CLAUSE_BREAK = re.compile(r"[。；;，,！？!?：:\n]")
 _CAUSAL_NEG = re.compile(r"(?:不是|并非)(?:因为|由于)")
+_ADV_PRED_NEG = re.compile(r"(?:并没有|并未|从未|未曾|绝未|没有)(?:如|像|按|照)[^。；，]{0,12}的[^。；，]{0,4}$")
 
 
 def _negated(sentence: str, match: re.Match, tail: re.Pattern = _NEG_TAIL) -> bool:
-    """分句 / 谓语作用域内的否定才算否定谓语：只在本分句内、且只看最后一个「的」之后的部分。
+    """分句 / 谓语作用域内的否定才算否定谓语：只在本分句内、且优先看最后一个「的」之后的部分。
 
     定语里的否定（「不是汇金的国家队进场」「不看好股市的国家队护盘」）修饰的是定语，
-    因果否定（「不是因为收益率倒挂才降息」）否定的是因果链，都不能豁免后面的谓语断言。
+    因果否定（「不是因为收益率倒挂才降息」）否定的是因果链，都不能豁免后面的谓语断言；
+    但主句谓语否定 + 比喻状语（「国家队并没有如传言所说的那样进场」）仍正确识别为否定。
     """
     prefix = sentence[: match.start()]
     clause = prefix[max((m.end() for m in _CLAUSE_BREAK.finditer(prefix)), default=0):]
     scope = clause[clause.rfind("的") + 1:]
     hit = tail.search(scope)
-    return bool(hit) and not _CAUSAL_NEG.match(scope, hit.start())
+    if hit and not _CAUSAL_NEG.match(scope, hit.start()):
+        return True
+    return bool(_ADV_PRED_NEG.search(clause))
 
 
 # ---------------------------------------------------------------- 通用规则工厂

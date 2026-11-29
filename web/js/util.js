@@ -330,13 +330,13 @@ function geoBBox(f) { const g = f?.geometry;
 export function makeGeo(countries) { const feats = (countries?.features || []).filter((f) => f.properties?.zh);
   let cents = null; const getCents = () => (cents ??= feats.map((f) => ({ zh: f.properties.zh, c: d3.geoCentroid(f), f })));
   const byIso = new Map(feats.map((f) => [f.properties.iso, f.properties])); const boxes = feats.map(geoBBox);
-  const memo = new Map(); // `${lng.toFixed(2)},${lat.toFixed(2)}` → 结果；命中即免去整轮几何判定
+  const memo = new Map(); // 精确坐标 `${lng},${lat}` → 结果（不量化，避免国界线邻近点串缓存）
   const contains = (f, box, lng, lat) => { if (box && !box.anti && (lng < box.x0 || lng > box.x1 || lat < box.y0 || lat > box.y1)) return false;
     return d3.geoContains(f, [lng, lat]);
   };
   return { byIso,
     at(lng, lat) { if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-      const key = `${lng.toFixed(2)},${lat.toFixed(2)}`; const memoHit = memo.get(key);
+      const key = `${lng},${lat}`; const memoHit = memo.get(key);
       if (memoHit !== undefined) return memoHit; let hit = null;
       for (let i = 0; i < feats.length; i++) if (contains(feats[i], boxes[i], lng, lat)) { hit = feats[i]; break; }
       let out; if (hit) out = { zh: hit.properties.zh, sea: false };

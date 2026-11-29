@@ -25,7 +25,7 @@ precompress_edition() {
   precompress "$out/llms.txt"
   for ef in "$out"/editions/*.json; do
     [[ -f "$ef" ]] || continue
-    [[ -f "${ef}.gz" ]] || precompress "$ef"
+    [[ -f "${ef}.gz" && "${ef}.gz" -nt "$ef" ]] || precompress "$ef"
   done
 }
 
