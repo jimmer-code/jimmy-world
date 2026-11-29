@@ -21,14 +21,13 @@ CAT_ZH = {"conflict": "冲突", "politics": "政治", "economy": "经济", "tech
 ET.register_namespace("atom", ATOM_NS)
 
 
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 def _xml_text(value) -> str:
     """去掉 XML 1.0 不允许的控制字符；其余转义交给 ElementTree。"""
-    out = []
-    for char in str(value or ""):
-        code = ord(char)
-        if code in (9, 10, 13) or 32 <= code <= 0xD7FF or 0xE000 <= code <= 0xFFFD or code >= 0x10000:
-            out.append(char)
-    return "".join(out)
+    text = str(value or "")
+    return _XML_ILLEGAL.sub("", text) if _XML_ILLEGAL.search(text) else text
 
 
 def _inline(value) -> str:
@@ -53,9 +52,7 @@ def _rfc2822(*values) -> str:
 
 def _beijing_minute(value) -> str:
     when = _parse_dt(value)
-    if not when:
-        return "未知"
-    return when.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M")
+    return when.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M") if when else "未知"
 
 
 def _site(site_url: str | None) -> str:
@@ -151,17 +148,12 @@ def build_rss(edition: dict, site_url: str = DEFAULT_SITE_URL, recent: list[dict
         _sub(item, "description", _description(story))
 
     ET.indent(root, space="  ")
-    xml = ET.tostring(root, encoding="unicode")
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml + "\n"
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
 def _md(value) -> str:
     text = _inline(value)
     return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-
-
-def _md_table(value) -> str:
-    return _md(value).replace("|", "\\|")
 
 
 def _one_sentence(value) -> str:
@@ -178,7 +170,8 @@ def build_llms_txt(edition: dict, site_url: str = DEFAULT_SITE_URL) -> str:
     lines = [
         "# 今日世界",
         "",
-        "> 今日世界是一份以亚洲为中心的每日全球要闻静态站：交互式地球标注当天大事、事件关联、核心主线，并配市场、宏观日程、海上咽喉、国债收益率、地震灾害等结构化数据。",
+        "> 今日世界是一份以亚洲为中心的每日全球要闻静态站：交互式地球标注当天大事、事件关联、核心主线，"
+        "并配市场、宏观日程、海上咽喉、国债收益率、地震灾害等结构化数据。",
         "",
         "## 数据入口",
         "",
@@ -199,7 +192,6 @@ def build_llms_txt(edition: dict, site_url: str = DEFAULT_SITE_URL) -> str:
         "## 今日五件大事",
         "",
     ]
-
     stories = _stories(edition or {})
     by_id = {story.get("id"): story for story in stories}
     for story_id in (edition or {}).get("top") or []:
@@ -209,9 +201,8 @@ def build_llms_txt(edition: dict, site_url: str = DEFAULT_SITE_URL) -> str:
         title = _md(story.get("title") or "未命名事件")
         place = _md(story.get("place") or story.get("country") or "地点未知")
         summary = _md(_one_sentence(story.get("brief") or story.get("why")))
-        link = _story_link(site, edition_id, story)
         suffix = f"：{summary}" if summary else ""
-        lines.append(f"- [{title}]({link}) — {place}{suffix}")
+        lines.append(f"- [{title}]({_story_link(site, edition_id, story)}) — {place}{suffix}")
 
     lines.extend(["", "## 核心主线", ""])
     for thread in (edition or {}).get("threads") or []:
@@ -220,9 +211,7 @@ def build_llms_txt(edition: dict, site_url: str = DEFAULT_SITE_URL) -> str:
         name = _md(thread.get("name") or thread.get("id") or "未命名主线")
         note = _md(thread.get("note"))
         count = len(thread.get("story_ids") or [])
-        count_text = f"（{count} 件事件）" if count else ""
-        note_text = f"：{note}" if note else ""
-        lines.append(f"- **{name}**{count_text}{note_text}")
+        lines.append(f"- **{name}**{f'（{count} 件事件）' if count else ''}{f'：{note}' if note else ''}")
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -242,8 +231,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
 def write_syndication(out_dir: str | Path, edition: dict, recent: list[dict] | None = None) -> dict:
     """原子写出 out_dir/feed.xml 与 out_dir/llms.txt，返回路径；recent 是近 24 小时往期版次（新的在前）。"""
     out_dir = Path(out_dir)
-    feed_path = out_dir / "feed.xml"
-    llms_path = out_dir / "llms.txt"
+    feed_path, llms_path = out_dir / "feed.xml", out_dir / "llms.txt"
     _atomic_write_text(feed_path, build_rss(edition, recent=recent))
     _atomic_write_text(llms_path, build_llms_txt(edition))
     return {"feed": str(feed_path), "llms": str(llms_path)}
