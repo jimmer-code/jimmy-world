@@ -19,6 +19,11 @@ from .rank import _BJ, _by_rank, _is_multi_source, _parse_iso, norm_text, publis
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
+def _pick(rows: Iterable[dict], *keys: str) -> list[dict]:
+    """行情行只留投影需要的字段（其余字段进提示词只会被模型抄成无关数字）。"""
+    return [{key: row.get(key) for key in keys} for row in rows or []]
+
+
 def data_summary(layers: dict) -> dict:
     """给 D 步看的世界数据（短）。"""
     out: dict = {}
@@ -43,8 +48,8 @@ def data_summary(layers: dict) -> dict:
     if markets_:
         out["markets"] = {
             "asof": markets_.get("asof"),
-            "commodities": [{"id": x.get("id"), "price": x.get("price"), "change_pct": x.get("change_pct")} for x in (markets_.get("commodities") or [])],
-            "indices": [{"id": x.get("id"), "price": x.get("price"), "change_pct": x.get("change_pct")} for x in (markets_.get("indices") or [])],
+            "commodities": _pick(markets_.get("commodities"), "id", "price", "change_pct"),
+            "indices": _pick(markets_.get("indices"), "id", "price", "change_pct"),
             "crypto": markets_.get("crypto"), "dxy": markets_.get("dxy"),
         }
     if layers.get("ashare") is not None:
@@ -177,8 +182,13 @@ def slugify(value: str) -> str:
 def normalize_threads(
     raw_threads: Iterable[dict], story_ids: set[int], prev_threads: Sequence[dict]
 ) -> list[dict]:
+    """整理主线：每个事件只能属于一条主线（story.thread 是单值），先到先得。
+
+    先出现的主线优先认领事件；后来的主线去掉已被认领的事件后为空就直接丢掉，
+    避免同一事件出现在两条主线里、story.thread 与 threads[].story_ids 互相打架。
+    """
     prev_by_id = {t.get("id"): t for t in prev_threads}
-    out, used = [], set()
+    out, used, claimed = [], set(), set()
     for thread in raw_threads:
         if not isinstance(thread, dict):
             continue
@@ -204,10 +214,11 @@ def normalize_threads(
                 int(i)
                 for i in thread.get("ids", [])
                 if isinstance(i, (int, float)) and int(i) in story_ids
-            }
+            } - claimed
         )
         if not ids:
             continue
+        claimed |= set(ids)
         out.append(
             {
                 "id": thread_id,

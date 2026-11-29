@@ -39,7 +39,7 @@ from .prompts import SYS_C, SYS_C_DEEP, SYS_CAUSE, SYS_D, SYS_FILL
 from .rank import (
     CJK, _BJ, _STALE_HOURS, _SUPERSEDED_FACTOR, _SUPERSEDED_RANK_PENALTY, _by_rank, _heat_of, _imp,
     _importance_of, _is_multi_source, _is_num, _media_key, _parse_iso, _published_factor,
-    _reindex_stories, _text_for_item, _uncapped_importance_of, apply_staleness_decay, char_set,
+    _reindex_stories, _resort, _text_for_item, _uncapped_importance_of, apply_staleness_decay, char_set,
     cluster_and_rank, compute_heat, imp_from_importance, jaccard, norm_text, pick_hot, pick_top,
     published_age_hours,
 )
@@ -158,9 +158,7 @@ def build(
         story["first_seen"] = generated
     # D 步之前先按真实发布年龄衰减并重排，排名与 headline 候选才反映新鲜度（衰减幂等，D 后不会重复打折）
     apply_staleness_decay(stories, generated, store=store)
-    stories = sorted(stories, key=lambda s: (-_importance_of(s), -_heat_of(s)))
-    for index, story in enumerate(stories):
-        story["id"] = index
+    _resort(stories)
     _log(f"  stories: 去重后 {len(stories)} 件")
     if len(stories) < config.STORY_MIN:
         _log(f"  stories: 警告：只有 {len(stories)} 件，少于 {config.STORY_MIN}")

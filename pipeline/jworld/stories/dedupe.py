@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Iterable
 
 from .. import config
 from ..cluster import count_independent_sources
@@ -18,6 +19,13 @@ from .rank import (
     norm_text,
 )
 from .write import _cap_source_list
+
+
+def _keep_first(keep: dict, drop: dict, keys: Iterable[str]) -> None:
+    """keep 里为空的文字字段用 drop 的非空值补上，不覆盖已有内容。"""
+    for key in keys:
+        if not norm_text(str(keep.get(key) or "")):
+            keep[key] = norm_text(str(drop.get(key) or "")) or keep.get(key) or ""
 
 
 def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
@@ -53,6 +61,8 @@ def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
         else:
             merged["scores"]["importance"] = round(raw_imp, 1)
         merged["imp"] = imp_from_importance(merged["scores"]["importance"])
+        # 合并后重要性是按未封顶值重算的，衰减基数必须重新取（下次衰减再按当前值/折扣反推）
+        meta.base_importance = None
     else:
         merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     ages = [x for x in (meta_a.min_hours_ago, meta_b.min_hours_ago) if _is_num(x)]
@@ -65,9 +75,7 @@ def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
     )
     merged["is_china"] = bool(a.get("is_china") or b.get("is_china"))
     # 深度字段保真：任一方是 deep 或有非空 market_reaction / watch_next / why，不被另一方的空串冲掉
-    for key in ("market_reaction", "watch_next", "why"):
-        if not norm_text(str(merged.get(key) or "")):
-            merged[key] = norm_text(str(drop.get(key) or "")) or merged.get(key) or ""
+    _keep_first(merged, drop, ("market_reaction", "watch_next", "why"))
     if "deep" in (a.get("tier"), b.get("tier")):
         merged["tier"] = "deep"
     # 两边都被反转才算被反转；任一方是最新走势就保留
