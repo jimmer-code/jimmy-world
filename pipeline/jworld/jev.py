@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sys
 import threading
 import time
 import urllib.error
@@ -13,10 +12,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import config
+from .kit import log
 
 # 4 个正交慢变量维度，各 5 档（Jev score 原语 0..4 → 映射到 1.0..5.0）
 SCORE_DIMS = ("impact", "materiality", "durability", "market_impact")
-
 _DIM_CRITERIA = {
     "impact": [
         "1 = local triviality: routine minor item with no wider consequence",
@@ -47,7 +46,6 @@ _DIM_CRITERIA = {
         "5 = sharp repricing across global equities/bonds/FX/commodities or China's core industry chains",
     ],
 }
-
 _DIM_INSTRUCTIONS = {
     "impact": "Rate ONLY the scale of real-world impact and consequences of this event, independent of how widely it is reported.",
     "materiality": (
@@ -61,12 +59,10 @@ _DIM_INSTRUCTIONS = {
         "commodities, or Chinese core supply chains / A-share sectors?"
     ),
 }
-
 _BLIND_INSTRUCTION = (
     "Publication and outlet names are intentionally omitted. Rate the event itself from the text, "
     "not the reputation, reach, or authority of any media brand."
 )
-
 # 「对中国读者的重要性」视角（JW_JEV_LENS=china）：加在 impact / durability 维与成对校准上
 _CHINA_LENS = (
     "Judge from the standpoint of a general reader in mainland China: consequences for China's economy, markets, "
@@ -102,15 +98,6 @@ def lens_suffix(dim: str | None = None) -> str:
     return " " + text if text and (dim is None or dim in dims) else ""
 
 
-# 旧版单维打分标准（兼容旧缓存响应解析）
-_IMPORTANCE_CRITERIA = [
-    "low: minor local, routine, sports, entertainment, or fluff item",
-    "medium: notable regional, sector, or company development",
-    "high: major geopolitical, macroeconomic, policy, or market-moving event",
-    "critical: systemic shock, major war escalation, central bank surprise, or top global headline",
-]
-
-
 def materiality_gate(materiality: float) -> float:
     """实质性门控：materiality < 2.6（口头回应/传闻/表态）按比例打折。"""
     if materiality >= 2.6:
@@ -123,12 +110,10 @@ def materiality_gate(materiality: float) -> float:
 def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | None = None) -> float:
     """4 维 1..5 → 0-100 慢变量重要性（含实质性门控与温和涉华加成），保留 1 位小数。
 
-    market_impact 不当必考项：核心影响轴取事件影响与市场影响的较大值，仅两者
-    都高时给小幅奖励，市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在
-    1.2..4.35，按 [1.2, 4.35] 平滑拉伸到 0..100。涉华加成仅给实质事件：
-    默认 china_relevance ≥ 0.70 时最多 +4；china / investor 视角放宽到 ≥ 0.60、最多 +8。
-    investor 视角下事件影响高于市场影响时，核心轴只取两者均值（无价格传导的大事减半计入），
-    且涉华加成只给 market_impact ≥ 2.5 的事件。
+    market_impact 不当必考项：核心影响轴取事件影响与市场影响的较大值，仅两者都高时给小幅奖励，
+    市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在 1.2..4.35，按 [1.2, 4.35] 拉伸到 0..100。
+    涉华加成仅给实质事件：默认 china_relevance ≥ 0.70 时最多 +4；china / investor 视角放宽到 ≥ 0.60、最多 +8。
+    investor 视角下事件影响高于市场影响时，核心轴只取两者均值（无价格传导的大事减半计入），且涉华加成只给 market_impact ≥ 2.5 的事件。
     """
     impact = float(dims.get("impact", 3.0))
     materiality = float(dims.get("materiality", 3.0))
@@ -136,10 +121,7 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
     market = float(dims.get("market_impact", dims.get("market", 3.0)))
     if _lens(lens) == "investor" and impact > market:
         impact = (impact + market) / 2
-    eff_impact = max(
-        1.0,
-        min(5.0, max(impact, market) + 0.08 * max(0.0, min(impact, market) - 2.5)),
-    )
+    eff_impact = max(1.0, min(5.0, max(impact, market) + 0.08 * max(0.0, min(impact, market) - 2.5)))
     raw = 0.45 * eff_impact + 0.30 * durability + 0.25 * materiality
     base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(materiality)
     if china_lens(lens):
@@ -151,26 +133,14 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
     return round(max(0.0, min(100.0, base)), 1)
 
 
-def _log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
-
-
 class JevClient:
-    def __init__(
-        self,
-        *,
-        api_key: str | None = None,
-        base_url: str | None = None,
-        model: str | None = None,
-        cache_dir: str | Path | None = None,
-    ):
+    def __init__(self, *, api_key: str | None = None, base_url: str | None = None,
+                 model: str | None = None, cache_dir: str | Path | None = None):
         self._explicit_key = api_key
         self.base_url = base_url or config.JEV_BASE_URL
         self.model = model or config.JEV_MODEL
         self.cache_dir = Path(cache_dir or config.JEV_CACHE_DIR)
-        self.calls = 0
-        self.cache_hits = 0
-        self.failures = 0
+        self.calls = self.cache_hits = self.failures = 0
         self._lock = threading.Lock()
 
     @property
@@ -182,13 +152,9 @@ class JevClient:
         return bool(self.api_key)
 
     def _key(self, state: str, questions: dict) -> Path:
-        digest = hashlib.sha256(
-            json.dumps(
-                {"model": self.model, "state": state, "questions": questions},
-                ensure_ascii=False,
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest()
+        digest = hashlib.sha256(json.dumps(
+            {"model": self.model, "state": state, "questions": questions},
+            ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
         return self.cache_dir / f"{digest}.json"
 
     @staticmethod
@@ -199,23 +165,24 @@ class JevClient:
                 return JevClient._parse(json.loads(body))
             except (ValueError, json.JSONDecodeError):
                 return {}
-        if isinstance(payload, dict):
-            for key in ("answers", "result", "decision", "answer", "output", "data", "decisions"):
-                if key in payload:
-                    value = payload[key]
-                    if isinstance(value, dict):
-                        return value
-                    if isinstance(value, list) and value:
-                        return JevClient._parse(value[0])
-                    if isinstance(value, str):
-                        try:
-                            return JevClient._parse(json.loads(value))
-                        except ValueError:
-                            pass
-            return payload
-        if isinstance(payload, list) and payload:
-            return JevClient._parse(payload[0])
-        return {}
+        if isinstance(payload, list):
+            return JevClient._parse(payload[0]) if payload else {}
+        if not isinstance(payload, dict):
+            return {}
+        for key in ("answers", "result", "decision", "answer", "output", "data", "decisions"):
+            if key not in payload:
+                continue
+            value = payload[key]
+            if isinstance(value, dict):
+                return value
+            if isinstance(value, list) and value:
+                return JevClient._parse(value[0])
+            if isinstance(value, str):
+                try:
+                    return JevClient._parse(json.loads(value))
+                except ValueError:
+                    pass
+        return payload
 
     def decide(self, state: str, questions: dict, tag: str = "") -> dict:
         path = self._key(state, questions)
@@ -231,20 +198,11 @@ class JevClient:
         key = self.api_key
         if not key:
             return {}
-        body = json.dumps(
-            {"model": self.model, "state": state, "questions": questions},
-            ensure_ascii=False,
-        ).encode("utf-8")
+        body = json.dumps({"model": self.model, "state": state, "questions": questions}, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            self.base_url,
-            method="POST",
-            data=body,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://world.acity.me",
-                "X-Title": "jimmy-world",
-            },
+            self.base_url, method="POST", data=body,
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                     "HTTP-Referer": "https://world.acity.me", "X-Title": "jimmy-world"},
         )
         last_err = None
         for attempt in range(3):
@@ -273,7 +231,7 @@ class JevClient:
         with self._lock:
             self.failures += 1
         if tag:
-            _log(f"  [jev] {tag} 失败（{last_err}），降级处理")
+            log(f"  [jev] {tag} 失败（{last_err}），降级处理")
         return {}
 
     @staticmethod
@@ -287,9 +245,9 @@ class JevClient:
             return 1.0 if value else 0.0
         try:
             num = float(value)
-            return num / 100.0 if num > 1.0 else max(0.0, min(1.0, num))
         except (TypeError, ValueError):
             return default
+        return num / 100.0 if num > 1.0 else max(0.0, min(1.0, num))
 
     @staticmethod
     def _importance(value) -> tuple[str, float]:
@@ -301,15 +259,12 @@ class JevClient:
                 raw_score = value.get("position")
             if isinstance(raw_score, (int, float)):
                 clamped = max(0.0, min(3.0, float(raw_score)))
-                label = labels[min(3, int(round(clamped)))]
-                return label, round(3.0 + clamped * (7.0 / 3.0), 2)
+                return labels[min(3, int(round(clamped)))], round(3.0 + clamped * (7.0 / 3.0), 2)
             if isinstance(value.get("choice"), str):
                 value = value["choice"]
-        if isinstance(value, str):
+        if isinstance(value, str) and value.strip().lower() in ("low", "medium", "high", "critical"):
             low = value.strip().lower()
-            mapping = {"low": 4.0, "medium": 6.0, "high": 8.0, "critical": 9.8}
-            if low in mapping:
-                return low, mapping[low]
+            return low, {"low": 4.0, "medium": 6.0, "high": 8.0, "critical": 9.8}[low]
         if isinstance(value, (int, float)):
             clamped = max(0.0, min(3.0, float(value)))
             return labels[min(3, int(round(clamped)))], round(3.0 + clamped * (7.0 / 3.0), 2)
@@ -330,11 +285,8 @@ class JevClient:
                 value = value["value"]
         if isinstance(value, str):
             low = value.strip().lower()
-            mapping = {
-                "1": 1.0, "2": 2.0, "3": 3.0, "4": 4.0, "5": 5.0,
-                "trivial": 1.0, "minor": 1.8, "low": 1.8, "moderate": 3.0,
-                "medium": 3.0, "major": 4.0, "high": 4.0, "critical": 5.0,
-            }
+            mapping = {"1": 1.0, "2": 2.0, "3": 3.0, "4": 4.0, "5": 5.0, "trivial": 1.0, "minor": 1.8,
+                       "low": 1.8, "moderate": 3.0, "medium": 3.0, "major": 4.0, "high": 4.0, "critical": 5.0}
             if low in mapping:
                 return mapping[low]
             try:
@@ -343,24 +295,16 @@ class JevClient:
                 return None
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             num = float(value)
-            if 0.0 <= num <= 4.0:
-                return round(1.0 + num, 2)
-            return round(max(1.0, min(5.0, num)), 2)
+            return round(1.0 + num, 2) if 0.0 <= num <= 4.0 else round(max(1.0, min(5.0, num)), 2)
         return None
 
     def adjudicate_merge(self, rep_a: str, rep_b: str) -> float:
         result = self.decide(
             f"Report A: {rep_a[:450]}\nReport B: {rep_b[:450]}",
-            {
-                "same_event": {
-                    "type": "noul",
-                    "instructions": (
-                        "Do Report A and Report B describe the exact same specific news event "
-                        "(same concrete incident, decision, or announcement), rather than two separate "
-                        "events that merely share a broad topic, country, or company?"
-                    ),
-                }
-            },
+            {"same_event": {"type": "noul", "instructions": (
+                "Do Report A and Report B describe the exact same specific news event "
+                "(same concrete incident, decision, or announcement), rather than two separate "
+                "events that merely share a broad topic, country, or company?")}},
             "merge",
         )
         for key in ("same_event", "noul", "merge", "is_same"):
@@ -374,61 +318,48 @@ class JevClient:
             return {}
         out: dict[tuple[int, int], float] = {}
         with ThreadPoolExecutor(max_workers=max(1, config.JEV_CONCURRENCY)) as pool:
-            futures = {
-                pool.submit(self.adjudicate_merge, rep_a, rep_b): (a, b)
-                for a, b, rep_a, rep_b in pairs
-            }
+            futures = {pool.submit(self.adjudicate_merge, rep_a, rep_b): (a, b) for a, b, rep_a, rep_b in pairs}
             for future in as_completed(futures):
-                key = futures[future]
                 try:
-                    out[key] = future.result()
+                    out[futures[future]] = future.result()
                 except Exception:
-                    out[key] = 0.0
+                    out[futures[future]] = 0.0
         return out
 
     @staticmethod
     def _label(importance_score: float) -> str:
         if importance_score >= 9.7:  # 新量程下仅近乎全维度拉满的系统性冲击
             return "critical"
-        if importance_score >= 7.0:
-            return "high"
-        if importance_score >= 5.0:
-            return "medium"
-        return "low"
+        return "high" if importance_score >= 7.0 else "medium" if importance_score >= 5.0 else "low"
+
+    @staticmethod
+    def _assemble(dims: dict, real: float, moving: float, china_rel: float) -> dict:
+        imp_score = round(3.0 + weighted_importance(dims, china_relevance=china_rel) / 100.0 * 7.0, 2)
+        return {"is_real_news": real, "market_moving": moving, "china_relevance": china_rel, **dims,
+                "importance": JevClient._label(imp_score), "importance_score": imp_score}
 
     def score_clusters(self, clusters, items) -> list[dict]:
         """一次 decide() 并行评估 4 个正交慢变量维度 + is_real_news / china_relevance。"""
         questions = {
-            "is_real_news": {
-                "type": "noul",
-                "instructions": (
-                    "Is this a genuine hard news event (geopolitics, policy, macro economy, financial market, "
-                    "major tech/science, disaster) rather than opinion/commentary, sports, celebrity, PR, or trivial local crime?"
-                ),
-            },
-            "china_relevance": {
-                "type": "noul",
-                "instructions": "Is this event directly relevant to China, Chinese markets/A-shares, Chinese policy, or major Chinese companies?",
-            },
+            "is_real_news": {"type": "noul", "instructions": (
+                "Is this a genuine hard news event (geopolitics, policy, macro economy, financial market, "
+                "major tech/science, disaster) rather than opinion/commentary, sports, celebrity, PR, or trivial local crime?")},
+            "china_relevance": {"type": "noul", "instructions": (
+                "Is this event directly relevant to China, Chinese markets/A-shares, Chinese policy, or major Chinese companies?")},
         }
         for dim in SCORE_DIMS:
             questions[dim] = {
                 "type": "score",
-                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim]
-                + lens_suffix(dim),
+                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim] + lens_suffix(dim),
                 "criteria": _DIM_CRITERIA[dim],
             }
 
         def one(index, cluster):
-            ids = cluster.get("ids", [])[:6]
             lines = []
-            for i in ids:
-                it = items[i]
-                title = it.get("title", "")
-                summary = str(it.get("summary") or "")[:120]
-                lines.append(f"{title}" + (f" — {summary}" if summary else ""))
-            text = "\n".join(lines)[:1200]
-            result = self.decide(text, questions, f"score-{index}") if self.available() else {}
+            for i in cluster.get("ids", [])[:6]:
+                it, summary = items[i], str(items[i].get("summary") or "")[:120]
+                lines.append(f"{it.get('title', '')}" + (f" — {summary}" if summary else ""))
+            result = self.decide("\n".join(lines)[:1200], questions, f"score-{index}") if self.available() else {}
             if not result:
                 return index, None
             parsed = {dim: self._score5(result.get(dim)) for dim in SCORE_DIMS}
@@ -440,17 +371,10 @@ class JevClient:
                 present = [v for v in parsed.values() if v is not None]
                 fill = round(sum(present) / len(present), 2) if present else 3.0
                 dims = {dim: (parsed[dim] if parsed[dim] is not None else fill) for dim in SCORE_DIMS}
-            china_rel = self._prob(result.get("china_relevance"), 0.2)
-            imp100 = weighted_importance(dims, china_relevance=china_rel)
-            imp_score = round(3.0 + imp100 / 100.0 * 7.0, 2)
-            return index, {
-                "is_real_news": self._prob(result.get("is_real_news"), 0.5),
-                "market_moving": self._prob(result.get("market_moving"), (dims["market_impact"] - 1) / 4),
-                "china_relevance": china_rel,
-                **dims,
-                "importance": self._label(imp_score),
-                "importance_score": imp_score,
-            }
+            return index, self._assemble(
+                dims, self._prob(result.get("is_real_news"), 0.5),
+                self._prob(result.get("market_moving"), (dims["market_impact"] - 1) / 4),
+                self._prob(result.get("china_relevance"), 0.2))
 
         out: list[dict | None] = [None] * len(clusters)
         if self.available() and clusters:
@@ -466,8 +390,8 @@ class JevClient:
             if out[i] is None:
                 # 无 key / 单次失败：启发式降级，仍产出完整 4 维数值
                 sources = cluster.get("sources_n", 0)
-                fresh = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0)
-                real = min(1.0, 0.28 + min(sources, 5) * 0.12 + fresh * 0.30)
+                real = min(1.0, 0.28 + min(sources, 5) * 0.12
+                           + max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0) * 0.30)
                 level = 1.0 + real * 3.2
                 dims = {
                     "impact": round(level, 2),
@@ -475,17 +399,8 @@ class JevClient:
                     "durability": round(min(5.0, level * 0.85 + (0.4 if sources >= 3 else 0.0)), 2),
                     "market_impact": round(min(5.0, level * 0.8 + (0.6 if cluster.get("is_china_hint") else 0.0)), 2),
                 }
-                china_rel = 0.75 if cluster.get("is_china_hint") else 0.15
-                imp100 = weighted_importance(dims, china_relevance=china_rel)
-                imp_score = round(3.0 + imp100 / 100.0 * 7.0, 2)
-                out[i] = {
-                    "is_real_news": real,
-                    "market_moving": min(1.0, (dims["market_impact"] - 1) / 4),
-                    "china_relevance": china_rel,
-                    **dims,
-                    "importance": self._label(imp_score),
-                    "importance_score": imp_score,
-                }
+                out[i] = self._assemble(dims, real, min(1.0, (dims["market_impact"] - 1) / 4),
+                                        0.75 if cluster.get("is_china_hint") else 0.15)
         return out
 
     # ---------------------------------------------------------------- 成对校准
@@ -495,18 +410,11 @@ class JevClient:
             return 0.5
         result = self.decide(
             f"Event A: {text_a[:400]}\nEvent B: {text_b[:400]}",
-            {
-                "a_more_important": {
-                    "type": "noul",
-                    "instructions": (
-                        "Which event is itself more substantively important for global affairs or financial markets? "
-                        "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
-                        "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
-                        "or speculation. Answer true if Event A is the more substantively important one."
-                        + lens_suffix()
-                    ),
-                }
-            },
+            {"a_more_important": {"type": "noul", "instructions": (
+                "Which event is itself more substantively important for global affairs or financial markets? "
+                "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
+                "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
+                "or speculation. Answer true if Event A is the more substantively important one." + lens_suffix())}},
             "pair",
         )
         for key in ("a_more_important", "noul", "answer", "decision"):
@@ -522,37 +430,22 @@ class JevClient:
             return self._prob(value, 0.5)
         return 0.5
 
-    def calibrate_top_pairs(
-        self,
-        candidates,
-        *,
-        max_pairs: int = config.JEV_PAIR_CAP,
-        span: float = 6.0,
-    ) -> list[float]:
+    def calibrate_top_pairs(self, candidates, *, max_pairs: int = config.JEV_PAIR_CAP,
+                            span: float = 6.0) -> list[float]:
         """对头部候选做轻量成对比较，返回每个候选的有界校准偏移 [-span, +span]。
 
-        candidates 里每项是带 "text" 键的 dict 或直接是文本。每对交换 A/B 位置各测
-        一次消除位置偏差；胜率经 Beta(2,2) 平滑后映射到偏移量。无 key 返回全 0。
+        candidates 里每项是带 "text" 键的 dict 或直接是文本。每对交换 A/B 位置各测一次消除位置偏差；
+        胜率经 Beta(2,2) 平滑后映射到偏移量。无 key 返回全 0。
         """
         n = min(len(candidates), 10)
         offsets = [0.0] * len(candidates)
         if n < 2 or not self.available():
             return offsets
-        texts = [
-            (c.get("text") if isinstance(c, dict) else str(c)) or ""
-            for c in candidates[:n]
-        ]
-        pairs = [(i, i + 1) for i in range(n - 1)]
-        pairs += [(i, i + 2) for i in range(n - 2)]
-        pairs = pairs[: max(0, max_pairs)]
-
-        wins = [0.0] * n
-        games = [0] * n
+        texts = [(c.get("text") if isinstance(c, dict) else str(c)) or "" for c in candidates[:n]]
+        pairs = ([(i, i + 1) for i in range(n - 1)] + [(i, i + 2) for i in range(n - 2)])[: max(0, max_pairs)]
+        wins, games = [0.0] * n, [0] * n
         with ThreadPoolExecutor(max_workers=max(1, config.JEV_CONCURRENCY)) as pool:
-            futures = {
-                pool.submit(self._compare_pair_debiased, texts[i], texts[j]): (i, j)
-                for i, j in pairs
-            }
+            futures = {pool.submit(self._compare_pair_debiased, texts[i], texts[j]): (i, j) for i, j in pairs}
             for future in as_completed(futures):
                 i, j = futures[future]
                 try:
@@ -571,9 +464,7 @@ class JevClient:
 
     def _compare_pair_debiased(self, text_i: str, text_j: str) -> float:
         """同一对交换 A/B 位置各测一次，返回 i 胜的去偏概率。"""
-        p_forward = self.compare_pair(text_i, text_j)
-        p_backward = self.compare_pair(text_j, text_i)
-        return (p_forward + (1.0 - p_backward)) / 2.0
+        return (self.compare_pair(text_i, text_j) + (1.0 - self.compare_pair(text_j, text_i))) / 2.0
 
 
 _default = JevClient()
