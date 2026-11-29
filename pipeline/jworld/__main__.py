@@ -4,19 +4,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
-import sys
 import time
-import inspect
 from collections import Counter
 from pathlib import Path
 
 from . import config, edition as edition_mod, layers, news, stories, validate
 from .geo import Geo
+from .kit import log
 from .llm import LLMClient, prune_cache_dir
-
-
-def log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -46,17 +41,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     log(f"上一版：{prev.get('id') if prev else '无'}")
 
     # 新闻和数据层互不依赖，并发抓
-    news_result: dict | None = None
-    layer_data: dict | None = None
     with cf.ThreadPoolExecutor(max_workers=2) as pool:
         news_future = pool.submit(news.fetch_all)
-        fetch_kwargs = {}
-        try:
-            if "prev_data" in inspect.signature(layers.fetch_layers).parameters:
-                fetch_kwargs["prev_data"] = (prev or {}).get("data")
-        except (TypeError, ValueError):
-            pass
-        layer_future = pool.submit(layers.fetch_layers, **fetch_kwargs)
+        layer_future = pool.submit(layers.fetch_layers, prev_data=(prev or {}).get("data"))
         news_result = news_future.result()
         layer_data = layer_future.result()
 
@@ -70,9 +57,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         log(f"layers: {name} = {'null' if value is None else 'ok'}")
 
     client = LLMClient()
-    q_zh, d_zh = stories.translate_hazards(
-        client, layer_data.get("quakes") or [], layer_data.get("disasters") or []
-    )
+    q_zh, d_zh = stories.translate_hazards(client, layer_data.get("quakes") or [], layer_data.get("disasters") or [])
     if layer_data.get("quakes") is not None:
         layer_data["quakes"] = q_zh
     if layer_data.get("disasters") is not None:
@@ -89,8 +74,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
     edition_mod.apply_story_status(result["stories"], prev, result["prev_map"])
     edition_mod.apply_heat_trend(result["stories"], prev, result["prev_map"], ok_feeds)
-    edition_mod.apply_thread_history(result["threads"], prev, edition_id, generated,
-                                     load_edition=lambda eid: edition_mod.load_edition(out_dir, eid))
+    edition_mod.apply_thread_history(
+        result["threads"], prev, edition_id, generated,
+        load_edition=lambda eid: edition_mod.load_edition(out_dir, eid),
+    )
 
     stats = {
         "headlines": len(items),
@@ -140,24 +127,17 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     regions = Counter(s["region"] for s in result["stories"])
     log("各地区事件数：" + "、".join(f"{k} {v}" for k, v in sorted(regions.items())))
-    log(
-        "主线：" + "、".join(f"{t['id']}({len(t['story_ids'])})" for t in result["threads"])
-    )
+    log("主线：" + "、".join(f"{t['id']}({len(t['story_ids'])})" for t in result["threads"]))
     elapsed = time.time() - started
-    log(
-        f"LLM：调用 {client.stats['calls']} 次，缓存命中 {client.stats['cache_hits']} 次，"
-        f"重试 {client.stats['retries']} 次，失败 {client.stats['failures']} 次"
-    )
-    summary = (
-        f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/"
-        f"{news_result['feeds_total']} 聚类={result.get('clusters', 0)} Jev={result.get('jev_calls', 0)} "
+    log(f"LLM：调用 {client.stats['calls']} 次，缓存命中 {client.stats['cache_hits']} 次，"
+        f"重试 {client.stats['retries']} 次，失败 {client.stats['failures']} 次")
+    log(f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/{news_result['feeds_total']} "
+        f"聚类={result.get('clusters', 0)} Jev={result.get('jev_calls', 0)} "
         f"事件={len(result['stories'])}(深度{result.get('deep_stories', 0)}) "
         f"闸门={doc['stats'].get('gate_violations', 0)}/{doc['stats'].get('gate_fixed', 0)} "
-        f"关联={len(result['links'])} "
-        f"主线={len(result['threads'])} 数据层={sum(1 for v in layer_data.values() if v is not None)}/{len(layer_data)} "
-        f"总耗时={elapsed / 60:.1f}分钟 | {paths['latest']}"
-    )
-    log(summary)
+        f"关联={len(result['links'])} 主线={len(result['threads'])} "
+        f"数据层={sum(1 for v in layer_data.values() if v is not None)}/{len(layer_data)} "
+        f"总耗时={elapsed / 60:.1f}分钟 | {paths['latest']}")
     return 0
 
 
@@ -165,13 +145,13 @@ def cmd_validate(args: argparse.Namespace) -> int:
     errors, warnings = validate.validate_file(args.file)
     for warning in warnings:
         print(f"提醒：{warning}")
-    if errors:
-        for error in errors:
-            print(f"错误：{error}")
-        print(f"未通过：{len(errors)} 个错误")
-        return 1
-    print(f"通过：{args.file}")
-    return 0
+    if not errors:
+        print(f"通过：{args.file}")
+        return 0
+    for error in errors:
+        print(f"错误：{error}")
+    print(f"未通过：{len(errors)} 个错误")
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -180,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="跑完整一轮，写版次 JSON")
     run.add_argument("--out", required=True, help="输出目录（写 latest.json / editions/ / index.json）")
-    run.add_argument("--edition", help="手动指定版次 id（默认按北京时间 am/pm）")
+    run.add_argument("--edition", help="手动指定版次 id（默认按北京时间 align 到 7 档）")
     run.set_defaults(func=cmd_run)
 
     val = sub.add_parser("validate", help="校验一份版次 JSON")
@@ -190,10 +170,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
     return args.func(args)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

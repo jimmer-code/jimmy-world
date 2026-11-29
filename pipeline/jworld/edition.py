@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import sys
-import tempfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Sequence
 
 from . import config
+from .kit import jaccard, log, parse_dt, read_json, write_json_atomic
 from .layers.basis import basis_tag, index_rows_at
 from .syndication import write_syndication
 from .validation import annotate_index_basis, find_violations, index_view
@@ -22,6 +20,7 @@ INDEX = "index.json"
 EDITIONS = "editions"
 
 _SLOT_ALIAS = {"am": 7, "pm": 17}  # 旧版次后缀折算小时档：am≈早7点，pm≈傍晚17点
+_parse_dt = parse_dt
 
 
 def _edition_sort_key(edition_id: str) -> tuple[str, int]:
@@ -36,34 +35,15 @@ def _edition_sort_key(edition_id: str) -> tuple[str, int]:
     return (date_part, slot)
 
 
-def _log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
-
-
 def atomic_write_json(path: str | Path, data) -> None:
     """同目录临时文件 + os.replace，写一半不会留下坏文件。"""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=1)
-            handle.write("\n")
-        os.chmod(tmp, 0o644)  # mkstemp 默认 0600，网页服务器读不了
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_json_atomic(path, data)
 
 
 def load_edition(out_dir: str | Path, edition_id: str) -> dict | None:
     """读 editions/<id>.json；不存在或坏了返回 None。"""
-    path = Path(out_dir) / EDITIONS / f"{edition_id}.json"
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        return doc if isinstance(doc, dict) else None
-    except (OSError, ValueError):
-        return None
+    doc = read_json(Path(out_dir) / EDITIONS / f"{edition_id}.json")
+    return doc if isinstance(doc, dict) else None
 
 
 def load_previous(out_dir: str | Path) -> dict | None:
@@ -74,7 +54,7 @@ def load_previous(out_dir: str | Path) -> dict | None:
         doc = json.loads(path.read_text(encoding="utf-8"))
         return doc if isinstance(doc, dict) and doc.get("stories") else None
     except (OSError, ValueError) as exc:
-        _log(f"  edition: 读上一版失败（{exc}），当作没有上一版")
+        log(f"  edition: 读上一版失败（{exc}），当作没有上一版")
         return None
 
 
@@ -85,39 +65,27 @@ def apply_first_seen(
 
     event_key 是跨版次稳定的事件标识（RSS guid 用它，同一件事 7 档版次只推一次）：
     新事件 = 本版生成时间#重排前序号（版内唯一即可）；上一版没有 event_key 的旧事件沿用旧 guid「版次:序号」。
+    上一版的 first_seen 若晚于本版 generated（时钟回拨/乱序跑批），钳到 generated，保证 first_seen <= generated。
     """
     prev_stories = {s.get("id"): s for s in (prev or {}).get("stories", [])}
+    gen_dt = _parse_dt(generated)
     for story in stories:
         previous = prev_stories.get(prev_map.get(story["id"]))
         if previous:
-            story["first_seen"] = (
-                previous.get("first_seen") or (prev or {}).get("generated") or generated
-            )
+            seen = previous.get("first_seen") or (prev or {}).get("generated") or generated
+            seen_dt = _parse_dt(seen)
+            if gen_dt is not None and seen_dt is not None and seen_dt > gen_dt:
+                seen = generated
+            story["first_seen"] = seen
             story["event_key"] = previous.get("event_key") or f"{(prev or {}).get('id')}:{previous.get('id')}"
         else:
             story["first_seen"] = generated
             story["event_key"] = f"{generated}#{story['id']}"
 
 
-def _parse_dt(value) -> datetime | None:
-    try:
-        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-
-
-def _bigrams(text: str) -> set[str]:
-    text = re.sub(r"\s+", "", str(text or ""))
-    return {text[i : i + 2] for i in range(len(text) - 1)} or ({text} if text else set())
-
-
 def bigram_jaccard(a: str, b: str) -> float:
     """字符二元组 Jaccard（往期回顾去重闸）。"""
-    left, right = _bigrams(a), _bigrams(b)
-    if not left or not right:
-        return 0.0
-    return len(left & right) / len(left | right)
+    return jaccard(a, b)
 
 
 def _edition_index_facts(doc: dict | None) -> list[dict]:
@@ -170,13 +138,8 @@ def apply_thread_history(
     上一版 note 与本期 note 的字符二元组 Jaccard ≥0.6 不写；同一 edition 不重复。
     """
     prev_threads = {t.get("id"): t for t in (prev or {}).get("threads", [])}
-    prev_gen = _parse_dt((prev or {}).get("generated"))
-    cur_gen = _parse_dt(generated)
-    too_soon = (
-        prev_gen is not None
-        and cur_gen is not None
-        and abs((cur_gen - prev_gen).total_seconds()) < 2 * 3600
-    )
+    prev_gen, cur_gen = _parse_dt((prev or {}).get("generated")), _parse_dt(generated)
+    too_soon = prev_gen is not None and cur_gen is not None and abs((cur_gen - prev_gen).total_seconds()) < 2 * 3600
     docs: dict = {}
     for thread in threads:
         previous = prev_threads.get(thread["id"])
@@ -215,14 +178,10 @@ def apply_story_status(stories: Sequence[dict], prev: dict | None, prev_map: dic
         if published is not None and prev_generated is not None:
             story["status"] = "developing" if published > prev_generated else "ongoing"
             continue
-        title = str(story.get("title") or "")
-        brief = str(story.get("brief") or "")
-        old_text = str(old.get("title") or "") + str(old.get("brief") or "")
-        left = set(title + brief)
-        right = set(old_text)
+        left = set(str(story.get("title") or "") + str(story.get("brief") or ""))
+        right = set(str(old.get("title") or "") + str(old.get("brief") or ""))
         similarity = len(left & right) / max(len(left | right), 1)
-        old_n = int(old.get("n") or 0)
-        story["status"] = "developing" if similarity < 0.72 or int(story.get("n") or 0) >= old_n + 2 else "ongoing"
+        story["status"] = "developing" if similarity < 0.72 or int(story.get("n") or 0) >= int(old.get("n") or 0) + 2 else "ongoing"
 
 
 def _numeric(value) -> float | None:
@@ -242,15 +201,10 @@ def apply_heat_trend(
 ) -> None:
     """给跨版次延续的事件标注可比口径热度趋势；信源口径不可比时诚实标 unknown。"""
     prev = prev if isinstance(prev, dict) else {}
-    previous = {
-        row.get("id"): row for row in prev.get("stories") or [] if isinstance(row, dict)
-    }
+    previous = {row.get("id"): row for row in prev.get("stories") or [] if isinstance(row, dict)}
     old_stats = prev.get("stats") if isinstance(prev.get("stats"), dict) else {}
-    old_has_ok_feeds = "ok_feeds" in old_stats
-    old_ok = _feed_names(old_stats.get("ok_feeds"))
-    cur_ok = _feed_names(ok_feeds)
-    old_feed_count = _numeric(old_stats.get("feeds"))
-    cur_feed_count = float(len(cur_ok)) if ok_feeds is not None else None
+    old_ok, cur_ok = _feed_names(old_stats.get("ok_feeds")), _feed_names(ok_feeds)
+    old_feed_count, cur_feed_count = _numeric(old_stats.get("feeds")), float(len(cur_ok)) if ok_feeds is not None else None
 
     for story in stories:
         scores = story.get("scores") if isinstance(story, dict) else None
@@ -258,31 +212,17 @@ def apply_heat_trend(
             continue
         old = previous.get(prev_map.get(story.get("id")))
         if not old:
-            scores["heat_trend"] = "new"
-            scores["heat_delta_pct"] = None
+            scores["heat_trend"], scores["heat_delta_pct"] = "new", None
             continue
-
-        old_scores = old.get("scores") if isinstance(old.get("scores"), dict) else {}
-        old_heat = _numeric(old_scores.get("heat"))
+        old_heat = _numeric((old.get("scores") if isinstance(old.get("scores"), dict) else {}).get("heat"))
         cur_heat = _numeric(scores.get("heat"))
         comparable = old_heat is not None and old_heat > 0 and cur_heat is not None
-        if comparable:
-            if old_has_ok_feeds:
-                comparable = bool(old_ok and cur_ok)
-                if comparable:
-                    overlap_ratio = len(old_ok & cur_ok) / max(len(old_ok | cur_ok), 1)
-                    comparable = overlap_ratio >= 0.5
-            else:
-                comparable = (
-                    old_feed_count is not None
-                    and cur_feed_count is not None
-                    and old_feed_count > 0
-                    and abs(cur_feed_count - old_feed_count) / old_feed_count <= 0.4
-                )
-
+        if comparable and "ok_feeds" in old_stats:
+            comparable = bool(old_ok and cur_ok) and len(old_ok & cur_ok) / max(len(old_ok | cur_ok), 1) >= 0.5
+        elif comparable:
+            comparable = bool(old_feed_count and cur_feed_count and abs(cur_feed_count - old_feed_count) / old_feed_count <= 0.4)
         if not comparable:
-            scores["heat_trend"] = "unknown"
-            scores["heat_delta_pct"] = None
+            scores["heat_trend"], scores["heat_delta_pct"] = "unknown", None
             continue
         delta_pct = round((cur_heat - old_heat) / old_heat * 100, 1)
         scores["heat_delta_pct"] = delta_pct
@@ -306,16 +246,6 @@ def build_edition(
     edition_type: str | None = None,
     hot: Sequence[int] | None = None,
 ) -> dict:
-    clean_threads = [
-        {
-            "id": thread["id"],
-            "name": thread["name"],
-            "note": thread["note"],
-            "story_ids": list(thread["story_ids"]),
-            "history": list(thread.get("history", [])),
-        }
-        for thread in threads
-    ]
     doc = {
         "version": version,
         "id": edition,
@@ -327,7 +257,11 @@ def build_edition(
         "top": list(top),
         "stories": [dict(story) for story in stories],
         "links": [dict(link) for link in links],
-        "threads": clean_threads,
+        "threads": [
+            {"id": t["id"], "name": t["name"], "note": t["note"],
+             "story_ids": list(t["story_ids"]), "history": list(t.get("history", []))}
+            for t in threads
+        ],
         "data": data,
         "data_notes": data_notes,
     }
@@ -340,12 +274,9 @@ def update_index(out_dir: str | Path, edition: dict, max_items: int = config.IND
     path = Path(out_dir) / INDEX
     entries: list[dict] = []
     if path.exists():
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                entries = [row for row in loaded if isinstance(row, dict) and row.get("id")]
-        except (OSError, ValueError):
-            entries = []
+        loaded = read_json(path)
+        if isinstance(loaded, list):
+            entries = [row for row in loaded if isinstance(row, dict) and row.get("id")]
     entry = {
         "id": edition["id"],
         "generated": edition["generated"],
@@ -366,17 +297,27 @@ def rebuild_index(out_dir: str | Path, max_items: int = config.INDEX_MAX) -> lis
     directory = Path(out_dir) / EDITIONS
     entries = []
     for path in directory.glob("*.json") if directory.is_dir() else []:
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
+        doc = read_json(path)
         if not isinstance(doc, dict) or not doc.get("id"):
             continue
-        entries.append({"id": doc["id"], "generated": doc.get("generated", ""), "headline": doc.get("headline", ""), "stories": len(doc.get("stories", [])) if isinstance(doc.get("stories"), list) else doc.get("stories", 0)})
+        stories = doc.get("stories")
+        entries.append({
+            "id": doc["id"], "generated": doc.get("generated", ""), "headline": doc.get("headline", ""),
+            "stories": len(stories) if isinstance(stories, list) else stories or 0,
+        })
     entries.sort(key=lambda row: _edition_sort_key(row["id"]), reverse=True)
     entries = entries[:max_items]
     atomic_write_json(Path(out_dir) / INDEX, entries)
     return entries
+
+
+def _refresh_index(out_dir: Path, edition: dict) -> None:
+    """index.json 可读就增量更新（只读一个文件），缺失/损坏才全量重建。"""
+    existing = read_json(out_dir / INDEX)
+    if isinstance(existing, list) and all(isinstance(row, dict) and row.get("id") for row in existing):
+        update_index(out_dir, edition)
+    else:
+        rebuild_index(out_dir)
 
 
 def prune_editions(
@@ -402,13 +343,27 @@ def prune_editions(
 
 def recent_editions(out_dir: str | Path, edition: dict, hours: int = 24) -> list[dict]:
     """本版之前 hours 小时内、已带 event_key 的往期版次（新的在前），供 RSS 合并近一天的事件；
-    更早没有 event_key 的旧版次 guid 口径不同，不混进来。"""
+    更早没有 event_key 的旧版次 guid 口径不同，不混进来。
+
+    先用文件名日期（版次 id 的北京日期）粗筛，只解析窗口内那十几个文件，不再遍历全部归档。
+    """
     now, out = _parse_dt(edition.get("generated")), []
-    for path in (Path(out_dir) / EDITIONS).glob("*.json") if now else ():
+    directory = Path(out_dir) / EDITIONS
+    if not now or not directory.is_dir():
+        return []
+    # 版次 id 的日期是生成时刻的北京日期：窗口两端各留一天余量，覆盖时区跨界
+    start = (now - timedelta(hours=hours)).astimezone(config.BEIJING).date() - timedelta(days=1)
+    end = now.astimezone(config.BEIJING).date() + timedelta(days=1)
+    for path in directory.glob("*.json"):
+        if path.stem == edition.get("id"):
+            continue
         try:
-            doc = json.loads(path.read_text(encoding="utf-8")) if path.stem != edition.get("id") else None
-        except (OSError, ValueError):
-            doc = None
+            stamp = date.fromisoformat(path.stem[:10])
+        except ValueError:
+            stamp = None
+        if stamp is not None and not (start <= stamp <= end):
+            continue
+        doc = read_json(path)
         when = _parse_dt(doc.get("generated")) if isinstance(doc, dict) else None
         if when and timedelta(0) < now - when <= timedelta(hours=hours) and any(
                 isinstance(s, dict) and s.get("event_key") for s in doc.get("stories") or []):
@@ -422,6 +377,6 @@ def save(out_dir: str | Path, edition: dict) -> dict:
     edition_path = out_dir / EDITIONS / f"{edition['id']}.json"
     atomic_write_json(edition_path, edition)
     atomic_write_json(out_dir / LATEST, edition)
-    rebuild_index(out_dir)
+    _refresh_index(out_dir, edition)
     syndication = write_syndication(out_dir, edition, recent_editions(out_dir, edition))
     return {"edition": str(edition_path), "latest": str(out_dir / LATEST), **syndication}
