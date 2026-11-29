@@ -32,7 +32,10 @@ def _imp(value, default: int = 5) -> int:
 
 
 def imp_from_importance(importance: float) -> int:
-    """0-100 慢变量重要性 → 1-10 整数（四舍五入，严格单调，向后兼容旧 imp 字段）。"""
+    """0-100 慢变量重要性 → 1-10 整数（四舍五入，单调不减，向后兼容旧 imp 字段）。
+
+    连续的 0-100 压成 10 个桶，按鸽笼原理不可能严格单调：同一桶里的不同重要性给出同一个 imp。
+    """
     try:
         return max(1, min(10, int(float(importance) / 10 + 0.5)))
     except (TypeError, ValueError):
@@ -105,7 +108,8 @@ def apply_staleness_decay(
     ① 真实发布年龄（published_at）超 24h / 36h 打折 importance，与 status 无关；
     ② ongoing 且距 first_seen 超龄时打折；两者取较强的一个，不叠乘。
     幂等：每件事每种衰减只打一次（build 在 D 步前后各调用一次）。同时计算 heat 并重导 imp。
-    衰减力度与聚类时间存在 StoryMetaStore 里，不写进 story 字典。"""
+    折扣力度与衰减前重要性存在 StoryMetaStore 里，不写进 story 字典；多次收紧都从
+    `base_importance × target` 一次算到位，不在上一轮的中间值上继续乘除。"""
     store = store or default_store()
     gen_dt = _parse_iso(generated) or datetime.now(timezone.utc)
     for story in stories:
@@ -120,7 +124,10 @@ def apply_staleness_decay(
         if story.get("status") == "ongoing":
             target = min(target, 0.80 if age_h > 36 else (0.88 if age_h > 16 else 1.0))
         if target < applied:
-            scores["importance"] = round(max(0.0, float(scores.get("importance", 0)) * target / applied), 1)
+            base = meta.base_importance if _is_num(meta.base_importance) \
+                else float(scores.get("importance", 0)) / applied
+            meta.base_importance = base
+            scores["importance"] = round(max(0.0, base * target), 1)
             meta.decay_applied = target
         cluster_age = meta.min_hours_ago
         fresh_age = min(age_h, float(cluster_age)) if _is_num(cluster_age) else age_h
@@ -175,11 +182,8 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
         authority = min(2.0, 0.7 * sum(1 for i in cluster.get("ids", []) if _is_authority(items[i])))
         fresh = max(0.0, 1.0 - float(cluster.get("min_hours_ago", 24)) / 24.0)
         return (
-            -(cluster.get("sources_n", 1) * 3
-              + (1.5 if cluster.get("has_zh") else 0)
-              + (1.0 if cluster.get("is_china_hint") else 0)
-              + authority
-              + fresh * 2.0),
+            -(cluster.get("sources_n", 1) * 3 + (1.5 if cluster.get("has_zh") else 0)
+              + (1.0 if cluster.get("is_china_hint") else 0) + authority + fresh * 2.0),
             float(cluster.get("min_hours_ago", 24)),
             -cluster.get("n", 1),
         )
@@ -223,13 +227,9 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
             "where": items[cluster["rep_idx"]].get("region", "global"),
             "region": cluster.get("region_hint", "global"),
             "sources_unique": int(cluster.get("sources_n", 1)),
-            "scores": {
-                "importance": importance,
-                "impact": dims["impact"],
-                "materiality": dims["materiality"],
-                "durability": dims["durability"],
-                "market": dims["market_impact"],
-            },
+            "scores": {"importance": importance,
+                       "impact": dims["impact"], "materiality": dims["materiality"],
+                       "durability": dims["durability"], "market": dims["market_impact"]},
             "cluster": cluster,
             "superseded": superseded,
         })
@@ -325,6 +325,15 @@ def _thread_lead_score(story: dict, store: StoryMetaStore) -> float:
     return imp + (0.15 * heat if has_heat else 0.0) + coverage - penalty
 
 
+def _fill(chosen: list[dict], pool, n: int, take, accept=None) -> None:
+    """按顺序补满 n 席；accept 为空表示来者不拒（take 自己负责主线席位约束）。"""
+    for story in pool:
+        if len(chosen) >= n:
+            return
+        if accept is None or accept(story):
+            take(story)
+
+
 def pick_top(
     stories: Sequence[dict], n: int = 5, store: StoryMetaStore | None = None
 ) -> list[int]:
@@ -350,11 +359,7 @@ def pick_top(
             used_threads.add(thread)
         return True
 
-    for story in pool:  # pinned 优先，仍占主线席位
-        if len(chosen) >= n:
-            break
-        if story.get("pinned"):
-            take(story)
+    _fill(chosen, pool, n, take, lambda s: s.get("pinned"))   # pinned 优先，仍占主线席位
 
     # 多源候选：同主线多条事件先选出最具代表性的主新闻，并沿用该主线最高多源重要度参与全版竞争
     eligible = [s for s in pool if id(s) not in chosen_ids and _is_multi_source(s) and not store.get(s).superseded]
@@ -372,16 +377,10 @@ def pick_top(
         lead = best if _importance_of(best) - _importance_of(lead) >= config.THREAD_LEAD_IMP_GAP else lead  # 起因政策明显更重要时不被热度/媒体数更高的行情结果抢走
         multi_candidates.append((max(_importance_of(m) for m in members), lead))
     multi_candidates.sort(key=lambda pair: (-pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
-    for _, story in multi_candidates:
-        if len(chosen) >= n:
-            break
-        take(story)
+    _fill(chosen, [story for _, story in multi_candidates], n, take)
 
-    for story in pool:  # 全版多源不足时单源补位（被反转的旧走势不补位）
-        if len(chosen) >= n:
-            break
-        if id(story) not in chosen_ids and not store.get(story).superseded:
-            take(story)
+    # 全版多源不足时单源补位（被反转的旧走势不补位）
+    _fill(chosen, pool, n, take, lambda s: id(s) not in chosen_ids and not store.get(s).superseded)
     if len(chosen) >= n and not any(s.get("iso3") == "CHN" for s in chosen):  # ④ 前五没有国内事件：最强国内事件换下第五名
         victim = min((s for s in chosen if not s.get("pinned")), key=_importance_of, default=None)
         others = {s.get("thread") for s in chosen if s is not victim and s.get("thread")}
@@ -408,27 +407,25 @@ def pick_hot(stories: Sequence[dict], n: int = 5) -> list[int]:
             threads[thread] = threads.get(thread, 0) + 1
         return True
 
-    for story in pool:
-        if len(chosen) >= n:
-            break
-        if _is_multi_source(story):
-            take(story)
-    for story in pool:
-        if len(chosen) >= n:
-            break
-        if id(story) not in chosen_ids:
-            take(story)
+    _fill(chosen, pool, n, take, _is_multi_source)
+    _fill(chosen, pool, n, take, lambda s: id(s) not in chosen_ids)
     return [s["id"] for s in sorted(chosen, key=lambda s: -_heat_of(s))]
+
+
+def _resort(stories: list[dict]) -> dict[int, int]:
+    """按 scores.importance 降序就地重排并重发 id，返回旧 id → 新 id 的映射（尚无 id 的事件不参与映射）。"""
+    stories.sort(key=lambda s: (-_importance_of(s), -_heat_of(s)))
+    old_to_new = {s["id"]: i for i, s in enumerate(stories) if _is_num(s.get("id"))}
+    for new_id, story in enumerate(stories):
+        story["id"] = new_id
+    return old_to_new
 
 
 def _reindex_stories(
     stories: list[dict], links: list[dict], threads: list[dict], prev_map: dict[int, int]
 ) -> tuple[list[dict], list[dict], dict[int, int]]:
-    """最终版面：按 scores.importance 降序重排并重发 id，同步映射 links/threads/prev_map。"""
-    stories.sort(key=lambda s: (-_importance_of(s), -_heat_of(s)))
-    old_to_new = {s["id"]: i for i, s in enumerate(stories)}
-    for new_id, story in enumerate(stories):
-        story["id"] = new_id
+    """最终版面：重排重发 id，同步映射 links/threads/prev_map。"""
+    old_to_new = _resort(stories)
     new_links = [
         {**link, "a": old_to_new[link["a"]], "b": old_to_new[link["b"]]}
         for link in links

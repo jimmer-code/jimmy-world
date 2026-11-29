@@ -7,6 +7,7 @@ data_notes），是整个 validation 包的最底层：schema、rules、gate 都
 from __future__ import annotations
 
 import re
+from typing import Callable
 
 
 # 契约里的类型判断：bool 是 int 的子类，别让它混进数字字段
@@ -27,20 +28,17 @@ _URGENT_BY_CAT = {
         r"|空袭|轰炸|导弹|大规模袭击|大规模冲突|入侵|开战|宣战|遇袭|恐袭|爆炸|人质|屠杀|政变|戒严|宵禁"
         r"|\b(?:nuclear (?:weapons?|strikes?|threats?|tests?|attacks?)|airstrikes?|air strikes?|missiles?|bombing|"
         r"invasion|invaded?|declares? war|terror(?:ist)? attacks?|explosions?|hostages?|massacre|coup|martial law|curfew)\b",
-        re.I,
-    ),
+        re.I),
     "disaster": re.compile(
         r"红色预警|紧急状态|死亡|遇难|身亡|丧生|死伤|失联|地震|强震|海啸|台风|飓风|特大洪水|洪水|洪灾|火山喷发|火山|野火|山火|坠机|坠毁|沉船|坍塌"
         r"|\b(?:red alert|state of emergency|killed|death toll|dead|missing|tsunami|(?:major )?earthquake|typhoon|hurricane|"
         r"catastrophic flood(?:ing)?|volcanic eruption|wildfires?|plane crash|crashed|shipwreck|capsized|collapsed?)\b",
-        re.I,
-    ),
+        re.I),
     "economy": re.compile(
         r"熔断|崩盘|闪崩|主权违约|债务违约|金融危机|货币危机|银行挤兑|流动性危机"
         r"|\b(?:circuit breakers?|sovereign default|debt default|financial crisis|currency crisis|bank run|"
         r"liquidity crisis|market crash|meltdown)\b",
-        re.I,
-    ),
+        re.I),
 }
 # 经济类另认「单日幅度 ≥5% 的剧烈涨跌」，限市场语境，排除 CPI/GDP 之类宏观同比增速
 _URGENT_MOVE = re.compile(r"(暴跌|暴涨|重挫|大跌|大涨|飙升|跳水|崩跌|下挫|下跌|上涨|跌|涨)(?:幅)?\s*(?:超过|超|逾|达)?\s*(\d+(?:\.\d+)?)\s*[%％]")
@@ -53,26 +51,22 @@ def _extreme_move(text: str) -> bool:
     for clause in re.split(r"[，,。；;！？!?\n]", text):
         if _URGENT_MACRO_CTX.search(clause) or not _URGENT_MARKET_CTX.search(clause):
             continue
-        for match in _URGENT_MOVE.finditer(clause):
-            if float(match.group(2)) >= _URGENT_MOVE_MIN:
-                return True
+        if any(float(m.group(2)) >= _URGENT_MOVE_MIN for m in _URGENT_MOVE.finditer(clause)):
+            return True
     return False
 
 
 def urgent_eligible(story: dict) -> bool:
     """是否具备 urgent 资格：高危类别 + imp≥8 + 该类别自己的突发高危信号。"""
     cat = story.get("cat")
-    if cat not in _URGENT_BY_CAT:
-        return False
     try:
-        if int(story.get("imp") or 0) < 8:
-            return False
+        imp = int(story.get("imp") or 0)
     except (TypeError, ValueError):
         return False
+    if cat not in _URGENT_BY_CAT or imp < 8:
+        return False
     text = f"{story.get('title') or ''} {story.get('brief') or ''}"
-    if _URGENT_BY_CAT[cat].search(text):
-        return True
-    return cat == "economy" and _extreme_move(text)
+    return bool(_URGENT_BY_CAT[cat].search(text)) or (cat == "economy" and _extreme_move(text))
 
 
 def severity_of(story: dict) -> str:
@@ -89,10 +83,8 @@ def apply_severity(stories: list[dict]) -> None:
     """就地标注 severity；urgent 每版封顶 3 件（按重要性保留），其余降 major。"""
     for story in stories:
         story["severity"] = severity_of(story)
-    urgent = sorted(
-        (s for s in stories if s["severity"] == "urgent"),
-        key=lambda s: -float((s.get("scores") or {}).get("importance") or (s.get("imp") or 0) * 10),
-    )
+    urgent = sorted((s for s in stories if s["severity"] == "urgent"),
+                    key=lambda s: -float((s.get("scores") or {}).get("importance") or (s.get("imp") or 0) * 10))
     for story in urgent[3:]:
         story["severity"] = "major"
 
@@ -125,53 +117,54 @@ def _clause_of(sent: str, m: re.Match) -> str:
 
 def _pct_close(hit: dict, cp: float) -> bool:
     """文字里的幅度与事实一致（允许按文字的小数位四舍五入：写「跌2%」对 -2.02 也算一致）。"""
-    tol = 0.5 * 10 ** -hit["digits"] + 0.011
-    return abs(hit["pct"] * hit["sign"] - cp) <= tol
+    return abs(hit["pct"] * hit["sign"] - cp) <= 0.5 * 10 ** -hit["digits"] + 0.011
 
 
 def index_view(index_facts) -> dict:
     """index_facts → {id: {name, change_pct, basis}}；basis 是「北京时间11月25日05:00收盘」。"""
-    out = {}
-    for row in index_facts or []:
-        if isinstance(row, dict) and row.get("id"):
-            out[str(row["id"])] = {"name": row.get("name") or row["id"], "change_pct": row.get("change_pct"),
-                                   "basis": row.get("basis") or ""}
-    return out
+    return {str(row["id"]): {"name": row.get("name") or row["id"], "change_pct": row.get("change_pct"),
+                            "basis": row.get("basis") or ""}
+            for row in index_facts or [] if isinstance(row, dict) and row.get("id")}
 
 
 def _index_moves(sent: str):
     """句子里每处「指数 + 涨/跌（+幅度）」：id、带符号的幅度、是否已有时间口径、插入点。"""
     for m in _IDX_RE.finditer(sent):
-        ident = m.lastgroup
         move = _MOVE_RE.match(sent[m.end():])
         if not move:
             continue
         word = move.group("dir")
-        sign = -1 if "跌" in word or word == "重挫" else 1
-        pct = float(move.group("pct")) if move.group("pct") and move.group("unit") else None
-        clause_start = max(sent.rfind(c, 0, m.start()) for c in "，,。；;、") + 1
-        clause = sent[clause_start: m.end() + move.end()]
         # 调用方可能传整段文字：日期类限定只看本句
         s0 = max(sent.rfind(c, 0, m.start()) for c in "。！？；!?;\n") + 1
         ends = [i for i in (sent.find(c, m.end()) for c in "。！？；!?;\n") if i >= 0]
-        dated = bool(_BASIS_MARK.search(clause) or _DATE_MARK.search(sent[s0: min(ends) if ends else len(sent)]))
-        yield {"id": ident, "sign": sign, "pct": pct, "dated": dated, "digits": len((move.group("pct") or "").partition(".")[2]),
-               "at": m.end(), "text": sent[m.start(): m.end() + move.end()]}
+        yield {
+            "id": m.lastgroup,
+            "sign": -1 if "跌" in word or word == "重挫" else 1,
+            "pct": float(move.group("pct")) if move.group("pct") and move.group("unit") else None,
+            "dated": bool(_BASIS_MARK.search(sent[max(sent.rfind(c, 0, m.start()) for c in "，,。；;、") + 1: m.end() + move.end()])
+                          or _DATE_MARK.search(sent[s0: min(ends) if ends else len(sent)])),
+            "digits": len((move.group("pct") or "").partition(".")[2]),
+            "at": m.end(),
+            "text": sent[m.start(): m.end() + move.end()],
+        }
+
+
+_SENT_BREAK = re.compile(r"[。！？；!?;\n]")
 
 
 def annotate_index_basis(text: str, index_facts) -> tuple[str, int]:
     """确定性补口径：「纳指跌2.02%」且幅度与本版行情一致、没写时间 → 「纳指（北京时间11月25日01:06盘中）跌2.02%」。
-    对不上的数字不动（交给闸门检查 9）。返回 (新文字, 补了几处)。"""
+    对不上的数字不动（交给闸门规则 7）。返回 (新文字, 补了几处)。"""
     view = index_view(index_facts) if isinstance(index_facts, list) else (index_facts or {})
     if not text or not view:
         return text, 0
-    inserts, seen = [], set()   # 同一句里同一口径只标第一处（「道指（…）涨、纳指跌、标普跌」）
+    inserts, seen, sent_no, scanned = [], set(), 0, 0   # 同一句里同一口径只标第一处
     for hit in _index_moves(text):
+        sent_no += len(_SENT_BREAK.findall(text, scanned, hit["at"]))   # 单次线性推进，不重复扫前缀
+        scanned = hit["at"]
         fact = view.get(hit["id"])
-        if not fact or hit["dated"] or hit["pct"] is None or not fact.get("basis") or not _is_num(fact.get("change_pct")):
-            continue
-        sent_no = len(re.findall(r"[。！？；!?;\n]", text[:hit["at"]]))
-        if (sent_no, fact["basis"]) in seen:
+        if not fact or hit["dated"] or hit["pct"] is None or not fact.get("basis") \
+                or not _is_num(fact.get("change_pct")) or (sent_no, fact["basis"]) in seen:
             continue
         if _pct_close(hit, float(fact["change_pct"])):
             seen.add((sent_no, fact["basis"]))
@@ -191,22 +184,31 @@ _INDEX_PCT = re.compile(
     r"(\d{1,6}(?:,\d{3})*(?:\.\d+)?)\s*[%％]")
 
 
-def fix_index_percent(text: str) -> tuple[str, int]:
-    """返回 (清洗后的文字, 修掉几处)。"""
+def _sub_count(pattern: re.Pattern, repl: Callable[[re.Match], str | None], text: str) -> tuple[str, int]:
+    """按 repl 改写：返回 None 表示原样保留；返回 (新文字, 改了几处)。"""
     count = 0
 
-    def repl(m: re.Match) -> str:
+    def wrap(m: re.Match) -> str:
         nonlocal count
+        out = repl(m)
+        if out is None:
+            return m.group(0)
+        count += 1
+        return out
+
+    return pattern.sub(wrap, text), count
+
+
+def fix_index_percent(text: str) -> tuple[str, int]:
+    """返回 (清洗后的文字, 修掉几处)。"""
+    def repl(m: re.Match) -> str | None:
         try:
             value = float(m.group(2).replace(",", ""))
         except ValueError:
-            return m.group(0)
-        if value < 50:
-            return m.group(0)
-        count += 1
-        return m.group(1) + m.group(2)
+            return None
+        return m.group(1) + m.group(2) if value >= 50 else None
 
-    return _INDEX_PCT.sub(repl, text), count
+    return _sub_count(_INDEX_PCT, repl, text)
 
 
 # ---------------------------------------------------------------- 主线 note 的报道钟点
@@ -220,20 +222,9 @@ _STAMP_LEAD_HM = re.compile(r"(^|[；;。，,])(\s*)\d{1,2}:\d{2}\s+(?=[^\d\s])"
 
 def strip_report_clock(text: str) -> tuple[str, int]:
     """返回 (去掉报道钟点后的文字, 去掉几处)。"""
-    count = 0
-
-    def md(m: re.Match) -> str:
-        nonlocal count
-        count += 1
-        return f"{int(m.group(1))}月{int(m.group(2))}日"
-
-    def lead(m: re.Match) -> str:
-        nonlocal count
-        count += 1
-        return m.group(1)
-
-    out = _STAMP_LEAD_HM.sub(lead, _STAMP_MD_HM.sub(md, text))
-    return out, count
+    out, n_md = _sub_count(_STAMP_MD_HM, lambda m: f"{int(m.group(1))}月{int(m.group(2))}日", text)
+    out, n_lead = _sub_count(_STAMP_LEAD_HM, lambda m: m.group(1), out)
+    return out, n_md + n_lead
 
 
 # ---------------------------------------------------------------- 两市成交额数字对齐确定性事实
@@ -245,35 +236,32 @@ _TURN_DELTA = re.compile(r"(放量|缩量)\s*(\d[\d,]*(?:\.\d+)?)\s*亿")
 _TURN_PREV = ("前一", "上一交易日", "昨", "前日", "上日", "此前")
 
 
+def _prev_day(text: str, m: re.Match) -> bool:
+    return any(w in text[max(0, m.start() - 8):m.start()] for w in _TURN_PREV)
+
+
 def sync_turnover_figures(text: str, vol: dict | None) -> tuple[str, int]:
     """返回 (成交额数字对齐事实后的文字, 改了几处)；量能事实缺失或非收盘可比状态不动。"""
     if not isinstance(vol, dict) or vol.get("state") not in ("up", "down", "flat") or not _is_num(vol.get("turnover_bn")):
         return text, 0
-    total, delta, count = float(vol["turnover_bn"]), vol.get("delta_bn"), 0
+    total, delta = float(vol["turnover_bn"]), vol.get("delta_bn")
+    word = "放量" if vol["state"] == "up" else "缩量" if vol["state"] == "down" else None
 
-    def prev_day(m: re.Match) -> bool:
-        return any(w in text[max(0, m.start() - 8):m.start()] for w in _TURN_PREV)
-
-    def fix_total(m: re.Match) -> str:
-        nonlocal count
+    def fix_total(m: re.Match) -> str | None:
         value, unit = float(m.group(2).replace(",", "")), m.group(3)
         want = f"{total / 10000:.2f}" if unit == "万亿" else f"{total:.0f}"
-        if prev_day(m) or round(value, 2 if unit == "万亿" else 0) == float(want):
-            return m.group(0)
-        count += 1
+        if _prev_day(text, m) or round(value, 2 if unit == "万亿" else 0) == float(want):
+            return None
         return f"{m.group(1)}{want}{unit}"
 
-    def fix_delta(m: re.Match) -> str:
-        nonlocal count
-        word = "放量" if vol["state"] == "up" else "缩量" if vol["state"] == "down" else None
+    def fix_delta(m: re.Match) -> str | None:
         if word != m.group(1) or not _is_num(delta) or abs(float(m.group(2).replace(",", "")) - abs(delta)) < 1:
-            return m.group(0)   # 方向不符交给规则 1 处理；数字在四舍五入内不动
-        count += 1
+            return None   # 方向不符交给规则 1 处理；数字在四舍五入内不动
         return f"{word}{abs(delta):.0f}亿"
 
-    text = _TURN_TOTAL.sub(fix_total, text)
-    text = _TURN_DELTA.sub(fix_delta, text)
-    return text, count
+    text, n_total = _sub_count(_TURN_TOTAL, fix_total, text)
+    text, n_delta = _sub_count(_TURN_DELTA, fix_delta, text)
+    return text, n_total + n_delta
 
 
 # ---------------------------------------------------------------- 涨跌家数对齐数据层
@@ -290,23 +278,21 @@ def sync_breadth_figures(text: str, breadth: dict | None) -> tuple[str, int]:
     """返回 (涨跌家数对齐数据层后的文字, 改了几处)。"""
     if not isinstance(breadth, dict):
         return text, 0
-    up, down, count = breadth.get("up"), breadth.get("down"), 0
+    up, down = breadth.get("up"), breadth.get("down")
 
-    def repl(m: re.Match) -> str:
-        nonlocal count
+    def repl(m: re.Match) -> str | None:
         verb, q = m.group("v1") or m.group("v2"), m.group("q1") or m.group("q2")
         value = float((m.group("n1") or m.group("n2")).replace(",", ""))
         real = up if verb in _UP_WORDS else down
-        if not _is_num(real) or value < 1000 or any(w in text[max(0, m.start() - 8):m.start()] for w in _TURN_PREV):
-            return m.group(0)
+        if not _is_num(real) or value < 1000 or _prev_day(text, m):
+            return None
         if (q in ("超", "逾", "超过") and value <= real) or (q in ("近", "约", "接近") and abs(value - real) <= real * 0.03) \
                 or (not q and value == real):
-            return m.group(0)
-        count += 1
+            return None
         unit = m.group("u1") or m.group("u2")
         return f"{int(real)}{unit}个股{verb}" if m.group("v1") else f"{verb}个股{int(real)}{unit}"
 
-    return _BREADTH_PHRASE.sub(repl, text), count
+    return _sub_count(_BREADTH_PHRASE, repl, text)
 
 
 # 往期回顾与本期 note 对同一量（「N 万名工人」「N 艘船」）给出不同数字时，同页两个数打架（金属业 170 万 vs 370 万）：
@@ -320,10 +306,8 @@ def _quantities(text: str) -> dict[str, set[float]]:
     out: dict[str, set[float]] = {}
     text = re.sub(r"\d{1,2}[:：]\d{2}", " ", strip_report_clock(str(text or ""))[0])   # 钟点不是数量
     for m in _QTY.finditer(text):
-        noun = m.group(3)
-        if _QTY_SKIP.match(noun):
-            continue
-        out.setdefault(noun, set()).add(round(float(m.group(1)) * _QTY_SCALE.get(m.group(2) or "", 1), 2))
+        if not _QTY_SKIP.match(m.group(3)):
+            out.setdefault(m.group(3), set()).add(round(float(m.group(1)) * _QTY_SCALE.get(m.group(2) or "", 1), 2))
     return out
 
 
@@ -340,12 +324,11 @@ def drop_conflicting_clauses(note: str, current: str) -> str:
 # ---------------------------------------------------------------- 标题形状
 _TITLE_TIME_LEAD = re.compile(
     r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*"
-    r"|^\s*(?:昨日|今日|当天|上周[一二三四五六日末]?|此前|据报道)[，,：:\s]*"
-)
+    r"|^\s*(?:昨日|今日|当天|上周[一二三四五六日末]?|此前|据报道)[，,：:\s]*")
 _TITLE_TIME_ONLY = re.compile(
-    r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*$"
-)
+    r"^\s*(?:\(?北京时间\)?\s*)?\d{1,2}月\d{1,2}日(?:\d{1,2}:\d{2})?(?:盘中|收盘|开盘|早盘|尾盘)?[，,：:\s]*$")
 _TITLE_TRAIL = re.compile(r"[，,、；;：:。！？!?\s]+$")
+_TITLE_CUTS = " \t/·—-"
 
 
 def _strip_title_lead(text: str) -> str:
@@ -360,34 +343,16 @@ def _strip_title_lead(text: str) -> str:
 
 def _fallback_title(brief: str) -> str:
     """标题兜底：从 brief 里取第一个有实质事件语义的分句，绝不把北京时间口径截成标题。"""
-    text = str(brief or "").strip()
-    for raw in re.split(r"(?<=[。！？!?；;])|[\n\r]+", text):
-        clause = _strip_title_lead(raw).strip()
-        if not clause or _TITLE_TIME_ONLY.match(clause + "，"):
-            continue
-        # 纯时间 / 纯口径分句跳过；第一个带事件主体的分句才作标题胚子
-        filler = _TITLE_TIME_LEAD.sub("", clause).strip()
-        if not filler or _TITLE_TIME_ONLY.match(filler + "，"):
-            continue
-        # 先按逗号 / 顿号 / 冒号 / 分号切开，取第一个不是纯时间的短句
-        parts = [p.strip() for p in re.split(r"[，,、；;：:]", filler) if p.strip()]
-        picked = ""
-        for part in parts:
-            part = _strip_title_lead(part).strip()
-            if part and not _TITLE_TIME_ONLY.match(part + "，"):
-                picked = part
-                break
+    for raw in re.split(r"(?<=[。！？!?；;])|[\n\r]+", str(brief or "")):
+        # 先剥句首时间，再按逗号 / 顿号 / 冒号 / 分号切开，取第一个不是纯时间的短句
+        parts = [p for p in (_strip_title_lead(x) for x in re.split(r"[，,、；;：:]", _strip_title_lead(raw))) if p]
+        picked = next((p for p in parts if not _TITLE_TIME_ONLY.match(p + "，")), "")
         if not picked:
             continue
-        chars = list(picked)
-        if len(chars) > 20:
+        if len(picked) > 20:
             # 优先在 8–20 字之间的空格或轻标点处收尾；断不出完整短语才硬截 20 字
-            cut = 0
-            for i in range(min(20, len(chars)), 7, -1):
-                if chars[i - 1] in " \t/·—-":
-                    cut = i - 1
-                    break
-            picked = "".join(chars[:cut or 20])
+            cut = next((i for i in range(20, 7, -1) if picked[i - 1] in _TITLE_CUTS), 0)
+            picked = picked[:cut or 20]
         picked = _TITLE_TRAIL.sub("", picked).strip()
         if picked == "要闻" and str(brief or "").strip() == "今日要闻":
             return "今日要闻"

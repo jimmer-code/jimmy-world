@@ -1,25 +1,21 @@
 """语义事实闸门的确定性检查规则表。
 
-每条规则是纯函数 ``(句子, 事实视图) -> [(check_id, detail)]``，不读写外部状态、
-不调用 LLM。输出顺序由 ``RULES`` 的顺序决定，与拆分前的单体检查完全一致。
-
-``scope="same_day"`` 的规则只对「当日盘面」类断言成立：标题所属事件本身是旧闻时，
-调用方（gate）会把 ``SAME_DAY_CHECKS`` 作为 ``skip`` 传进来。
+每条规则是纯函数 ``(句子, 事实视图) -> [(check_id, detail)]``，不读写外部状态、不调用 LLM。
+输出顺序由 ``RULES`` 的顺序决定，与拆分前的单体检查完全一致：``scope="same_day"`` 的规则只对
+「当日盘面」类断言成立，标题所属事件本身是旧闻时，调用方（gate）会把 ``SAME_DAY_CHECKS``
+作为 ``skip`` 传进来。同一形状（命中模式 → 逐条豁免 → 生成 detail）的规则交给 ``_regex_rule``
+工厂生成；需要跨分句或跨事实维度判断的（汇率、油价、股指、天然气、数字溯源）自己写。
 """
 
 from __future__ import annotations
 
+import bisect
+import functools
 import re
 from dataclasses import dataclass
 from typing import Callable
 
-from .normalizers import (
-    _DATE_MARK,
-    _clause_of,
-    _index_moves,
-    _is_num,
-    _pct_close,
-)
+from .normalizers import _DATE_MARK, _clause_of, _index_moves, _is_num, _pct_close
 
 # ---------------------------------------------------------------- 闸门常量
 GATE_META_RE = re.compile(r"材料未提供|行情快照|暂无可用|不在当日[^。；，]{0,12}范围内|根据(?:提供的)?材料")
@@ -28,139 +24,148 @@ _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
 _VOL_CTX = re.compile(r"成交|两市|A股|沪深|沪指|上证|创业板|大盘|量能|盘面|成交额")
 _VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|量能萎缩")
 _TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
-_PAST_MARK = re.compile(r"上周|上个?月|昨[日天]|前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
+_PAST_MARK = re.compile(r"上周|上个?月|昨[日天]|前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言
 _INV_SCOPE = re.compile(r"美债|国债|债券|收益率|利率|曲线|近端|远端|长端|短端|期限|中美|利差")
-_FX_LABELS = {"欧元兑美元": "EUR/USD", "英镑兑美元": "GBP/USD"}
-_FX_BARE_PAIRS = {"欧元": "EUR/USD", "英镑": "GBP/USD"}
-# 「英镑0.7625」「欧元报 0.9121」「英镑汇率为0.76」：币名后（不接「兑」「区」）直接跟报价；
-# 后面接 %、元、人民币、美元以外的计价单位都不算（「1欧元合7.30元」「欧元涨0.5%」）
+_INVERTED = re.compile(r"倒挂")
+# 「英镑0.7625」「欧元报 0.9121」：币名后（不接「兑」「区」）直接跟报价；接 %、元、人民币等计价单位的不算
+_FX_LABELS, _FX_BARE_PAIRS = {"欧元兑美元": "EUR/USD", "英镑兑美元": "GBP/USD"}, {"欧元": "EUR/USD", "英镑": "GBP/USD"}
 _FX_BARE = re.compile(
     r"(欧元|英镑)(?!兑|区)(?:汇率)?\s*(?:报|为|在|至|到|跌至|升至|涨至|=|：|:)?\s*"
     r"(\d+\.\d+)(?![\d.]|\s*(?:[%％]|元|人民币|日元|港元|韩元|港币))")
 _DIR_DOWN_WORD = re.compile(r"跌|下跌|贬值|走弱|回落|重挫|走低")
 _DIR_UP_WORD = re.compile(r"涨|上涨|升值|走强|反弹|走高|升")
-_NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别)[^。；，]{0,8}$")
-# 8. 油价方向：在同一分句里断言涨 / 跌，与当期布伦特（缺则 WTI）方向相反即违规
+# 6. 油价方向：同一分句里断言涨 / 跌，与当期布伦特（缺则 WTI）方向相反即违规
 _OIL_WORD = re.compile(r"油价|原油|布油|布伦特|WTI|美油", re.I)
 _OIL_DOWN = re.compile(r"跌|回落|走低|下挫|跳水|下行|走弱")
 _OIL_UP = re.compile(r"涨|走高|反弹|攀升|飙升|上行|走强")
 _OIL_HYPO = re.compile(r"若|如果|一旦|或将|可能|恐将|料将|预计|有望|担忧|风险")
 _OIL_MIN_PCT = 0.3   # 小于这个幅度视为横盘，不判方向
-# 10. 市值单日增减 / 11. 连跌入熊：必须交代盘中还是收盘
+# 8. 市值单日增减 / 9. 连跌入熊：必须交代盘中还是收盘
 _CAP_DAY = re.compile(
     r"市值[^。；;，,]{0,12}?(?:(?:单日|一天|当日|一日|当天)[^。；;，,]{0,8}?)?"
-    r"(?:增加|增长|暴增|大增|飙升|蒸发|缩水|减少|跌去|增)[^。；;，,]{0,8}?(?:万亿|千亿|百亿|\d{3,}(?:\.\d+)?亿)"
-)
+    r"(?:增加|增长|暴增|大增|飙升|蒸发|缩水|减少|跌去|增)[^。；;，,]{0,8}?(?:万亿|千亿|百亿|\d{3,}(?:\.\d+)?亿)")
 _CAP_BASIS = re.compile(r"盘中|一度|峰值|最高|收盘|盘初|早盘|尾盘")
 _STREAK = re.compile(r"(?:[二三四五六七八九十两]|\d{1,2})连(?:跌|涨|阴|阳)|(?:进入|步入|陷入|跌入|入|转)熊(?:市)?|(?:进入|步入|入|转)牛(?:市)?")
 _STREAK_BASIS = re.compile(r"盘中|一度|收盘|盘初|早盘|尾盘|开盘|此前|曾|一度|\d{1,2}月\d{1,2}日|\d{1,2}日|势将|或将|恐将|逼近|濒临|终结|结束|止住")
-
-# 12. 读者禁词：只拦明确标题党 / AI 套话；「重磅炸弹」「历史性协议」等原词不放过
+# 12. 读者禁词：只拦明确标题党 / AI 套话；「重磅炸弹」这类原词与物理语境的「炸裂」放过
 _WORDING_RE = re.compile(
     r"重磅(?!\s*(?:炸弹|弹头|炮弹))|炸裂|引爆(?:市场|全球)|史诗级|震动全球|掀翻市场|"
-    r"引发(?:市场)?广泛关注|引发市场高度关注|值得高度关注|令人瞩目|堪称历史性"
-)
+    r"引发(?:市场)?广泛关注|引发市场高度关注|值得高度关注|令人瞩目|堪称历史性")
 _WORDING_LITERAL_RE = re.compile(r"(?:管道|锅炉|轮胎|水管|血管|玻璃|冰面|岩石|山体|电缆|气球)[^。；，]{0,4}炸裂")
-
-# 数字溯源：抽取高特异性数值时用；千分位逗号、% 与亿 / 万量级都按同一入口解析
+# 数字溯源：千分位逗号、% 与亿 / 万量级都按同一入口解析
 _GROUND_NUM_RE = re.compile(
     r"(?<![\d.])(?P<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![\d.])"
     r"(?P<mag>\s*(?:万亿|千亿|百亿|亿|万))?(?P<pct>\s*[%％])?"
-    r"(?P<curr>\s*(?:美元|人民币|欧元|英镑|日元|港元|港币|元))?"
-)
+    r"(?P<curr>\s*(?:美元|人民币|欧元|英镑|日元|港元|港币|元))?")
 _GROUND_MAG_SCALE = {"万": 1e4, "亿": 1e8, "百亿": 1e10, "千亿": 1e11, "万亿": 1e12}
-
 # 正文里允许残留的拉丁词：机构/指数/公司/币种/单位等专有名词与通行缩写
-_EN_ALLOW = {
-    "ai", "etf", "etfs", "gdp", "cpi", "ppi", "pmi", "ipo", "ceo", "cfo", "coo", "cto",
-    "fed", "fomc", "sec", "nato", "opec", "un", "eu", "uk", "us", "usa", "imf", "wto", "who",
-    "nasa", "noaa", "usgs", "faa", "fda", "opec+", "eu3", "dxy", "spx", "ndx", "dji", "vix",
-    "brent", "wti", "henry", "hub", "lng", "lpg", "qe", "qt", "usd", "eur", "jpy", "gbp",
-    "cny", "cnh", "krw", "hkd", "twd", "aud", "cad", "chf", "brl", "inr", "rub", "mxn",
-    "btc", "eth", "sol", "nft", "defi", "web3", "bitcoin", "ethereum", "stablecoin", "meme",
-    "app", "api", "gpu", "cpu", "ev", "suv", "nvidia", "amd", "intel", "tsmc", "asml", "arm",
-    "qualcomm", "tesla", "spacex", "starlink", "openai", "chatgpt", "deepseek", "anthropic",
-    "claude", "gemini", "copilot", "google", "alphabet", "meta", "facebook", "instagram",
-    "whatsapp", "microsoft", "apple", "amazon", "netflix", "iphone", "ipad", "macbook",
-    "android", "tiktok", "shein", "temu", "byd", "nio", "xpeng", "huawei", "xiaomi",
-    "tencent", "alibaba", "baidu", "boeing", "airbus", "pfizer", "moderna", "biontech",
-    "davos", "brexit", "covid", "mers", "sars", "rna", "dna", "mrna", "hiv", "aids", "h5n1",
-    "yoy", "mom", "qoq", "mmbtu", "henry hub", "polymarket", "kalshi", "sep", "bps", "effr",
-}
+_EN_ALLOW = frozenset("""
+ai etf etfs gdp cpi ppi pmi ipo ceo cfo coo cto fed fomc sec nato opec un eu uk us usa imf wto who
+nasa noaa usgs faa fda opec+ eu3 dxy spx ndx dji vix brent wti henry hub lng lpg qe qt usd eur jpy gbp
+cny cnh krw hkd twd aud cad chf brl inr rub mxn btc eth sol nft defi web3 bitcoin ethereum stablecoin
+meme app api gpu cpu ev suv nvidia amd intel tsmc asml arm qualcomm tesla spacex starlink openai
+chatgpt deepseek anthropic claude gemini copilot google alphabet meta facebook instagram whatsapp
+microsoft apple amazon netflix iphone ipad macbook android tiktok shein temu byd nio xpeng huawei xiaomi
+tencent alibaba baidu boeing airbus pfizer moderna biontech davos brexit covid mers sars rna dna mrna
+hiv aids h5n1 yoy mom qoq mmbtu polymarket kalshi sep bps effr
+""".split())
+
+# ---------------------------------------------------------------- 否定作用域
+_NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别)[^。；，]{0,8}$")
+_INV_NEG_TAIL = re.compile(r"(?:未|没|无|不|否认|并非|尚未|别|走出|结束|修复|终结)[^。；，]{0,6}$")
+_CLAUSE_BREAK = re.compile(r"[。；;，,！？!?：:\n]")
+_CAUSAL_NEG = re.compile(r"(?:不是|并非)(?:因为|由于)")
 
 
-def _negated(sentence: str, match: re.Match) -> bool:
-    return bool(_NEG_TAIL.search(sentence[: match.start()]))
+def _negated(sentence: str, match: re.Match, tail: re.Pattern = _NEG_TAIL) -> bool:
+    """分句 / 谓语作用域内的否定才算否定谓语：只在本分句内、且只看最后一个「的」之后的部分。
+
+    定语里的否定（「不是汇金的国家队进场」「不看好股市的国家队护盘」）修饰的是定语，
+    因果否定（「不是因为收益率倒挂才降息」）否定的是因果链，都不能豁免后面的谓语断言。
+    """
+    prefix = sentence[: match.start()]
+    clause = prefix[max((m.end() for m in _CLAUSE_BREAK.finditer(prefix)), default=0):]
+    scope = clause[clause.rfind("的") + 1:]
+    hit = tail.search(scope)
+    return bool(hit) and not _CAUSAL_NEG.match(scope, hit.start())
+
+
+# ---------------------------------------------------------------- 通用规则工厂
+def _regex_rule(
+    ident: str,
+    scope: str,
+    pattern: re.Pattern,
+    detail: Callable[[re.Match, dict], str],
+    *,
+    guard: Callable[[str, dict], bool] | None = None,
+    exempt: Callable[[str, re.Match, dict], bool] | None = None,
+) -> Callable[[str, dict], list[tuple[str, str]]]:
+    """「扫描模式 → 逐条豁免 → 第一条命中即报」形状的规则。
+
+    guard 决定整句是否参与检查；exempt 命中即跳过该处（否定、口径已写明、物理语境等）；
+    detail 用具体命中生成给人看的说明。一句只报一次，与拆分前一致。
+    """
+
+    def check(sent: str, facts: dict) -> list[tuple[str, str]]:
+        if guard is not None and not guard(sent, facts):
+            return []
+        for match in pattern.finditer(sent or ""):
+            if exempt is None or not exempt(sent, match, facts):
+                return [(ident, detail(match, facts))]
+        return []
+
+    check.__name__ = f"_check_{ident}"
+    return check
 
 
 # ---------------------------------------------------------------- 单条规则
-def _check_volume(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """1. 放量/缩量断言 vs 量能事实（unknown 一律禁止）。"""
-    out: list[tuple[str, str]] = []
-    if _VOL_CTX.search(sent) and facts.get("volume") is not None:
-        state = facts["volume"]
-        for match in _VOL_CLAIM.finditer(sent):
-            if _negated(sent, match):
-                continue
-            word = match.group(0)
-            wants_up = "放" in word
-            if state == "unknown" or (wants_up and state != "up") or (not wants_up and state != "down"):
-                out.append(("volume", f"「{word}」与两市量能事实不符（state={state}）"))
-                break
-    return out
+def _volume_fits(match: re.Match, facts: dict) -> bool:
+    """「放量」要求 state=up、「缩量」要求 state=down；unknown / flat 都不许下判断。"""
+    return facts["volume"] == ("up" if "放" in match.group(0) else "down")
 
 
-def _check_team(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """2. 国家队当日进场断言（off/unknown 禁止）。"""
-    out: list[tuple[str, str]] = []
-    if _TEAM_WORD.search(sent) and facts.get("team") in ("off", "unknown") and not _PAST_MARK.search(sent):
-        for match in _TEAM_ACT.finditer(sent):
-            if _negated(sent, match):
-                continue
-            out.append(("team", f"国家队当日「{match.group(0)}」断言与事实不符（state={facts['team']}）"))
-            break
-    return out
+_check_volume = _regex_rule(
+    "volume", "same_day", _VOL_CLAIM,
+    lambda m, f: f"「{m.group(0)}」与两市量能事实不符（state={f['volume']}）",
+    guard=lambda s, f: f.get("volume") is not None and bool(_VOL_CTX.search(s)),
+    exempt=lambda s, m, f: _negated(s, m) or _volume_fits(m, f))
 
+_check_team = _regex_rule(
+    "team", "same_day", _TEAM_ACT,
+    lambda m, f: f"国家队当日「{m.group(0)}」断言与事实不符（state={f['team']}）",
+    guard=lambda s, f: f.get("team") in ("off", "unknown")
+    and bool(_TEAM_WORD.search(s)) and not _PAST_MARK.search(s),
+    exempt=lambda s, m, f: _negated(s, m))
 
-def _check_inversion(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """3. 「（近端）倒挂」断言 vs us_yield_curve.near_inverted。"""
-    out: list[tuple[str, str]] = []
-    if "倒挂" in sent and _INV_SCOPE.search(sent) \
-            and not re.search(r"(?:未|无|没有|不|不再|走出|结束|修复)[^。；，]{0,6}倒挂", sent):
-        if facts.get("near_inverted") is not True:
-            out.append(("inversion", f"倒挂断言与美债曲线不符（near_inverted={facts.get('near_inverted')}）"))
-    return out
+_check_inversion = _regex_rule(
+    "inversion", "always", _INVERTED,
+    lambda m, f: f"倒挂断言与美债曲线不符（near_inverted={f.get('near_inverted')}）",
+    guard=lambda s, f: f.get("near_inverted") is not True and bool(_INV_SCOPE.search(s)),
+    exempt=lambda s, m, f: _negated(s, m, _INV_NEG_TAIL))
 
 
 def _check_fx(sent: str, facts: dict) -> list[tuple[str, str]]:
     """4. 欧元/英镑兑美元方向与报价；4b. 省略「兑美元」的倒数报价。"""
     out: list[tuple[str, str]] = []
+    fx = facts.get("fx") or {}
     for label, pair in _FX_LABELS.items():
-        pos = sent.find(label)
-        if pos < 0:
+        pos, fact = sent.find(label), fx.get(pair)
+        if pos < 0 or not fact:
             continue
-        fact = facts.get("fx", {}).get(pair)
-        if not fact:
-            continue
-        win = sent[pos: pos + 30]
-        rate, cp = fact.get("rate"), fact.get("change_pct")
+        win, rate, cp = sent[pos: pos + 30], fact.get("rate"), fact.get("change_pct")
         if _is_num(cp) and abs(cp) >= 0.05:
-            down = _DIR_DOWN_WORD.search(win)
-            up = _DIR_UP_WORD.search(win)
-            if down and not _negated(win, down) and cp > 0:
-                out.append(("fx", f"「{label}」方向与事实相反（change_pct={cp}）"))
-            elif up and not _negated(win, up) and cp < 0:
+            down, up = _DIR_DOWN_WORD.search(win), _DIR_UP_WORD.search(win)
+            if (down and not _negated(win, down) and cp > 0) or (up and not _negated(win, up) and cp < 0):
                 out.append(("fx", f"「{label}」方向与事实相反（change_pct={cp}）"))
         quote = re.search(r"(?:至|到|报|为|在|=|：|:)\s*(\d+\.\d+|\d+)", win)
         if quote and _is_num(rate) and rate:
             value = float(quote.group(1))
             if (rate > 1) != (value > 1) or abs(value - rate) / abs(rate) > 0.2:
                 out.append(("fx", f"「{label}」报价 {value} 与实际 {rate} 不符"))
-    # 4b. 省略「兑美元」的倒数报价（「英镑0.7625」「欧元报0.9121」= fx.usd 的 1 美元换多少）；人民币计价（…元）不算
+    # 4b. 「英镑0.7625」「欧元报0.9121」是 fx.usd 的倒数报价；人民币计价（…元）不算
     for match in _FX_BARE.finditer(sent):
-        fact = facts.get("fx", {}).get(_FX_BARE_PAIRS[match.group(1)])
-        rate = (fact or {}).get("rate")
+        rate = (fx.get(_FX_BARE_PAIRS[match.group(1)]) or {}).get("rate")
         if not _is_num(rate) or not rate:
             continue
         value = float(match.group(2))
@@ -171,42 +176,35 @@ def _check_fx(sent: str, facts: dict) -> list[tuple[str, str]]:
 
 def _check_natgas(sent: str, facts: dict) -> list[tuple[str, str]]:
     """5. 「欧洲天然气」不得配 Henry Hub 价格/涨跌/单位。"""
-    out: list[tuple[str, str]] = []
-    if "欧洲天然气" in sent:
-        hit = bool(re.search(r"百万英热|mmbtu", sent, re.I))
-        natgas = facts.get("natgas")
-        if natgas:
-            for match in _NUM_RE.finditer(sent):
-                value = float(match.group(0))
-                if _is_num(natgas.get("price")) and abs(value - natgas["price"]) <= max(0.02, abs(natgas["price"]) * 0.01):
-                    hit = True
-                if _is_num(natgas.get("change_pct")) and abs(value - natgas["change_pct"]) <= 0.05:
-                    hit = True
-        if hit:
-            out.append(("natgas", "「欧洲天然气」误用美国 Henry Hub 价格/涨跌/单位"))
-    return out
+    if "欧洲天然气" not in sent:
+        return []
+    hit = bool(re.search(r"百万英热|mmbtu", sent, re.I))
+    natgas = facts.get("natgas") or {}
+    price, cp = natgas.get("price"), natgas.get("change_pct")
+    for match in _NUM_RE.finditer(sent):
+        value = float(match.group(0))
+        hit = hit or (_is_num(price) and abs(value - price) <= max(0.02, abs(price) * 0.01)) \
+            or (_is_num(cp) and abs(value - cp) <= 0.05)
+    return [("natgas", "「欧洲天然气」误用美国 Henry Hub 价格/涨跌/单位")] if hit else []
 
 
 def _check_oil(sent: str, facts: dict) -> list[tuple[str, str]]:
     """6. 油价涨跌方向 vs 当期布伦特 / WTI（主线 note 沿用上一版旧方向时会撞上）。"""
-    out: list[tuple[str, str]] = []
     oil = facts.get("oil")
-    if oil and abs(oil["change_pct"]) >= _OIL_MIN_PCT and not _PAST_MARK.search(sent):
-        for clause in re.split(r"[，,、；;。：:]", sent):
-            hit = _OIL_WORD.search(clause)
-            if not hit or _OIL_HYPO.search(clause):
-                continue
-            tail = clause[hit.start():]
-            down, up = _OIL_DOWN.search(tail), _OIL_UP.search(tail)
-            if bool(down) == bool(up):
-                continue   # 没断言方向，或「涨跌互现」之类两头都有
-            word = down or up
-            if _negated(tail, word):
-                continue
-            if (down and oil["change_pct"] > 0) or (up and oil["change_pct"] < 0):
-                out.append(("oil", f"油价「{word.group(0)}」与当期{oil['name']} {oil['change_pct']:+.2f}% 方向相反"))
-                break
-    return out
+    if not oil or abs(oil["change_pct"]) < _OIL_MIN_PCT or _PAST_MARK.search(sent):
+        return []
+    for clause in re.split(r"[，,、；;。：:]", sent):
+        hit = _OIL_WORD.search(clause)
+        if not hit or _OIL_HYPO.search(clause):
+            continue
+        tail = clause[hit.start():]
+        down, up = _OIL_DOWN.search(tail), _OIL_UP.search(tail)
+        word = down or up
+        if bool(down) == bool(up) or _negated(tail, word):   # 没断言方向 / 涨跌互现 / 否定
+            continue
+        if (down and oil["change_pct"] > 0) or (up and oil["change_pct"] < 0):
+            return [("oil", f"油价「{word.group(0)}」与当期{oil['name']} {oil['change_pct']:+.2f}% 方向相反")]
+    return []
 
 
 def _check_index_basis(sent: str, facts: dict) -> list[tuple[str, str]]:
@@ -217,65 +215,55 @@ def _check_index_basis(sent: str, facts: dict) -> list[tuple[str, str]]:
         if not fact or hit["dated"] or not _is_num(fact.get("change_pct")):
             continue
         cp = float(fact["change_pct"])
+        basis = f"{fact['name']} {cp:+.2f}%，{fact.get('basis') or '口径未知'}"
         if hit["pct"] is not None and not _pct_close(hit, cp):
-            out.append(("index_basis", f"「{hit['text']}」与本版行情（{fact['name']} {cp:+.2f}%，{fact.get('basis') or '口径未知'}）不符，"
+            out.append(("index_basis", f"「{hit['text']}」与本版行情（{basis}）不符，"
                                        "沿用旧数字必须写明北京时间交易日与盘中/收盘，否则改成本版数字"))
         elif hit["pct"] is None and abs(cp) >= 1 and hit["sign"] * cp < 0:
-            out.append(("index_basis", f"「{hit['text']}」方向与本版行情（{fact['name']} {cp:+.2f}%）相反"))
+            out.append(("index_basis", f"「{hit['text']}」方向与本版行情（{basis}）相反"))
     return out
 
 
-def _check_cap_basis(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """8. 市值单日增减：必须分清盘中峰值与收盘（同日指数大跌时「单日增加近万亿」会误导）。"""
-    out: list[tuple[str, str]] = []
-    cap = _CAP_DAY.search(sent)
-    if cap and not (_CAP_BASIS.search(_clause_of(sent, cap)) or _DATE_MARK.search(sent)):
-        out.append(("cap_basis", f"「{cap.group(0)}」没交代是盘中峰值还是收盘：写成「盘中一度…」或「收盘…」，分不清就删掉这一说法"))
-    return out
+def _basis_written(basis: re.Pattern) -> Callable[[str, re.Match, dict], bool]:
+    """同一分句或整句写明时间口径（盘中/收盘/北京时间/具体日期）才算交代清楚。"""
+    return lambda s, m, f: bool(basis.search(_clause_of(s, m)) or _DATE_MARK.search(s))
 
 
-def _check_streak_basis(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """9. 连跌 / 入熊这类判断：须带时间限定（盘中一度 / 收盘 / 此前），同一天常有反转。"""
-    out: list[tuple[str, str]] = []
-    streak = _STREAK.search(sent)
-    if streak and not (_STREAK_BASIS.search(_clause_of(sent, streak)) or _DATE_MARK.search(sent)):
-        out.append(("streak_basis", f"「{streak.group(0)}」没有时间限定：补上「盘中一度」「收盘」「此前」等口径，分不清就删掉这一说法"))
-    return out
+_check_cap_basis = _regex_rule(
+    "cap_basis", "always", _CAP_DAY,
+    lambda m, f: f"「{m.group(0)}」没交代是盘中峰值还是收盘：写成「盘中一度…」或「收盘…」，分不清就删掉这一说法",
+    exempt=_basis_written(_CAP_BASIS))
+
+_check_streak_basis = _regex_rule(
+    "streak_basis", "always", _STREAK,
+    lambda m, f: f"「{m.group(0)}」没有时间限定：补上「盘中一度」「收盘」「此前」等口径，分不清就删掉这一说法",
+    exempt=_basis_written(_STREAK_BASIS))
+
+_check_meta = _regex_rule("meta", "always", GATE_META_RE, lambda m, f: f"穿帮词「{m.group(0)}」")
 
 
-def _check_meta(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """10. 穿帮词。"""
-    out: list[tuple[str, str]] = []
-    meta = GATE_META_RE.search(sent)
-    if meta:
-        out.append(("meta", f"穿帮词「{meta.group(0)}」"))
-    return out
+def _english_allowed(word: str) -> bool:
+    """契约只拦非专有名词：允许表、短全大写缩写、首字母大写的专有名词都放过。"""
+    return word.lower() in _EN_ALLOW or word[0].isupper() or (len(word) <= 6 and word.isupper())
 
 
-def _check_english(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """11. 非专有名词残留英文。"""
-    out: list[tuple[str, str]] = []
-    for match in _EN_TOKEN_RE.finditer(sent):
-        word = match.group(0)
-        if word.lower() in _EN_ALLOW or (len(word) <= 6 and word.isupper()) or word[0].isupper():
-            continue   # 契约只拦非专有名词：首字母大写的按专有名词放过（Workday、Anthropic、Netanyahu）
-        out.append(("english", f"残留英文「{word}」"))
-    return out
+_check_english = _regex_rule(
+    "english", "always", _EN_TOKEN_RE, lambda m, f: f"残留英文「{m.group(0)}」",
+    exempt=lambda s, m, f: _english_allowed(m.group(0)))
 
 
-
-def _check_wording(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """12. 标题党 / AI 腔禁词；物理语境的「炸裂」不按修辞禁词处理。"""
-    out: list[tuple[str, str]] = []
-    for match in _WORDING_RE.finditer(sent):
-        word = match.group(0)
-        if word == "炸裂" and _WORDING_LITERAL_RE.search(sent[max(0, match.start() - 8):match.end()]):
-            continue
-        out.append(("wording", f"标题党或 AI 套话「{word}」"))
-        break
-    return out
+def _literal_blast(sent: str, match: re.Match) -> bool:
+    """物理语境的「炸裂」不按修辞禁词处理（输水管道炸裂、血管炸裂）。"""
+    return match.group(0) == "炸裂" and bool(
+        _WORDING_LITERAL_RE.search(sent[max(0, match.start() - 8): match.end()]))
 
 
+_check_wording = _regex_rule(
+    "wording", "always", _WORDING_RE, lambda m, f: f"标题党或 AI 套话「{m.group(0)}」",
+    exempt=lambda s, m, f: _literal_blast(s, m))
+
+
+# ---------------------------------------------------------------- 数字溯源
 def _grounding_exempt(text: str, match: re.Match) -> bool:
     """年份、北京时间日期/时分、期限与「N连跌」不是需要溯源的财经数值。"""
     start, end = match.span("num")
@@ -310,43 +298,53 @@ def _grounding_mentions(text: str, selective: bool) -> list[tuple[str, float, in
         specific = bool(match.group("pct") or "." in num or mag or match.group("curr") or len(digits) >= 3)
         if selective and not specific:
             continue
-        decimals = len(num.partition(".")[2])
-        scale = _GROUND_MAG_SCALE.get(mag, 1.0) if mag else 1.0
-        raw = text[match.start():match.end()].strip()
-        out.append((raw, float(num.replace(",", "")), decimals, scale))
+        out.append((text[match.start():match.end()].strip(), float(num.replace(",", "")),
+                    len(num.partition(".")[2]), _GROUND_MAG_SCALE.get(mag, 1.0) if mag else 1.0))
     return out
 
 
-def _grounding_supported(mention: tuple[str, float, int, float], corpus: list[tuple[str, float, int, float]]) -> bool:
-    """统一按真实量级（原值 × 万/亿/万亿倍率）与目标小数位四舍五入容差比对，避免 2.5万亿 误匹配 2.5%。"""
-    _, value, decimals, scale = mention
-    target = value * scale
-    tol = 0.5 * (10 ** -decimals) * scale
-    eps = 1e-9 * max(1.0, abs(target))
-    corpus_values = {cvalue * cscale for _, cvalue, _, cscale in corpus}
-    return any(abs(target - cvalue) <= tol + eps for cvalue in corpus_values)
+def build_grounding_index(corpus: str) -> tuple[float, ...]:
+    """把语料一次解析成「真实量级」升序查找表（原值 × 万/亿/万亿），供反复溯源复用。"""
+    return tuple(sorted({v * scale for _, v, _, scale in _grounding_mentions(corpus, selective=False)}))
 
 
-def find_ungrounded_figures(text: str, corpus: str) -> list[tuple[str, str]]:
-    """找出 text 里 corpus 无法支撑的高特异性数字，返回闸门风格的 (check, detail)。"""
-    corpus_mentions = _grounding_mentions(corpus, selective=False)
+@functools.lru_cache(maxsize=16)
+def _corpus_index(corpus: str) -> tuple[float, ...]:
+    """同一份 grounding_corpus 在一次闸门里被反复核对：解析结果按语料字符串缓存（事实视图不动）。"""
+    return build_grounding_index(corpus)
+
+
+def _ungrounded(text: str, index: tuple[float, ...]) -> list[tuple[str, str]]:
+    """在升序量级表里按目标小数位四舍五入容差二分查找，避免 2.5万亿 误匹配 2.5%。"""
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for mention in _grounding_mentions(text, selective=True):
-        raw = mention[0]
-        if raw in seen or _grounding_supported(mention, corpus_mentions):
+    for raw, value, decimals, scale in _grounding_mentions(text, selective=True):
+        if raw in seen:
+            continue
+        target = value * scale
+        tol = 0.5 * 10 ** -decimals * scale + 1e-9 * max(1.0, abs(target))
+        pos = bisect.bisect_left(index, target - tol)
+        if pos < len(index) and index[pos] <= target + tol:
             continue
         seen.add(raw)
         out.append(("grounding", f"数字「{raw}」未在当期事件或已核实事实中出现"))
     return out
 
 
+def find_ungrounded_figures(text: str, corpus: str) -> list[tuple[str, str]]:
+    """找出 text 里 corpus 无法支撑的高特异性数字，返回闸门风格的 (check, detail)。"""
+    return _ungrounded(text or "", _corpus_index(corpus or ""))
+
+
 def _check_grounding(sent: str, facts: dict) -> list[tuple[str, str]]:
-    """仅当调用方注入 grounding_corpus 时启用；缺语料保持旧行为。"""
-    corpus = facts.get("grounding_corpus")
-    if not isinstance(corpus, str) or not corpus.strip():
-        return []
-    return find_ungrounded_figures(sent, corpus)
+    """仅当调用方注入 grounding_index / grounding_corpus 时启用；缺语料保持旧行为。"""
+    index = facts.get("grounding_index")
+    if index is None:
+        corpus = facts.get("grounding_corpus")
+        if not isinstance(corpus, str) or not corpus.strip():
+            return []
+        index = _corpus_index(corpus)
+    return _ungrounded(sent, index)
 
 
 # ---------------------------------------------------------------- 规则表
@@ -364,21 +362,15 @@ class Rule:
 
 
 # 顺序即输出顺序，与拆分前的单体 _check_sentence 完全一致
-RULES: tuple[Rule, ...] = (
-    Rule("volume", "same_day", _check_volume),
-    Rule("team", "same_day", _check_team),
-    Rule("inversion", "always", _check_inversion),
-    Rule("fx", "always", _check_fx),
-    Rule("natgas", "always", _check_natgas),
-    Rule("oil", "same_day", _check_oil),
-    Rule("index_basis", "always", _check_index_basis),
-    Rule("cap_basis", "always", _check_cap_basis),
-    Rule("streak_basis", "always", _check_streak_basis),
-    Rule("meta", "always", _check_meta),
-    Rule("english", "always", _check_english),
-    Rule("wording", "always", _check_wording),
-    Rule("grounding", "always", _check_grounding),
-)
+RULES: tuple[Rule, ...] = tuple(Rule(ident, scope, check) for ident, scope, check in (
+    ("volume", "same_day", _check_volume), ("team", "same_day", _check_team),
+    ("inversion", "always", _check_inversion), ("fx", "always", _check_fx),
+    ("natgas", "always", _check_natgas), ("oil", "same_day", _check_oil),
+    ("index_basis", "always", _check_index_basis), ("cap_basis", "always", _check_cap_basis),
+    ("streak_basis", "always", _check_streak_basis), ("meta", "always", _check_meta),
+    ("english", "always", _check_english), ("wording", "always", _check_wording),
+    ("grounding", "always", _check_grounding),
+))
 
 # 「当日盘面」类检查：标题所属事件本身是旧闻（正文写上周 / 此前，或发布早于当期交易日）时不对标题套用
 SAME_DAY_CHECKS = frozenset(rule.id for rule in RULES if rule.scope == "same_day")
@@ -407,6 +399,5 @@ def _split_sentences(text: str) -> list[str]:
 
 
 def _drop_violating_sentences(text: str, facts: dict, skip: frozenset = frozenset()) -> str:
-    kept = [s for s in re.split(r"(?<=[。！？；!?;])|\n+", text or "")
-            if s.strip() and not _check_sentence(s, facts, skip)]
-    return "".join(kept).strip()
+    return "".join(s for s in re.split(r"(?<=[。！？；!?;])|\n+", text or "")
+                   if s.strip() and not _check_sentence(s, facts, skip)).strip()
