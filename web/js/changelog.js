@@ -1,5 +1,6 @@
 // 更新日志：版本数据与原生 <dialog> 弹层控制（含 Safari closedby 回退与未读红点）。
 import { esc } from "./util.js";
+import { bindLightDismissFallback } from "./dialog.js";
 
 const SEEN_KEY = "jworld.changelog.seen";
 
@@ -133,17 +134,6 @@ function renderChangelog(listEl) {
       </ul>
     </article>
   `).join("");
-}
-
-export function bindLightDismissFallback(dialog) {
-  if ("closedBy" in HTMLDialogElement.prototype) return;
-  const outside = (e) => {
-    const r = dialog.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  };
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e); });
-  dialog.addEventListener("pointerup", (e) => { if (pressedOutside && outside(e)) dialog.close(); });
 }
 
 export function initChangelog({ getEl }) {

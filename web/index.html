@@ -31,8 +31,10 @@
 <link rel="stylesheet" href="css/xmas.css">
 <!-- dev-modulepreload:start -->
 <link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/router.js">
 <link rel="modulepreload" href="js/util.js">
 <link rel="modulepreload" href="js/data-cache.js">
+<link rel="modulepreload" href="js/dialog.js">
 <link rel="modulepreload" href="js/map.js">
 <link rel="modulepreload" href="js/map/projection.js">
 <link rel="modulepreload" href="js/map/camera.js">
@@ -145,7 +147,7 @@
   <section class="sec" id="sec-threads" hidden>
     <header class="sec-h"><h2>主线进展</h2></header>
     <div class="bento threads" id="threads"></div>
-    <dialog class="thmodal" id="threadModal" closedby="any" aria-labelledby="threadModalTitle"><div class="thm-in"></div></dialog>
+    <dialog class="modal thmodal" id="threadModal" closedby="any" aria-labelledby="threadModalTitle"><div class="thm-in"></div></dialog>
   </section>
 
   <section class="sec" id="sec-baro" hidden>
@@ -184,7 +186,7 @@
 <!-- 区块快跳药丸：滚过一屏后浮出 -->
 <div class="jump-pill" id="jumpPill" hidden></div>
 
-<dialog class="archive" id="archiveModal" aria-labelledby="archiveTitle">
+<dialog class="modal archive" id="archiveModal" aria-labelledby="archiveTitle">
   <div class="ar-in">
     <header class="ar-h">
       <div><h2 id="archiveTitle">往期</h2><p class="ar-note">每天早报（09:00）、晚报（21:00）两期，保留最近 30 天</p></div>
@@ -194,7 +196,7 @@
   </div>
 </dialog>
 
-<dialog class="changelog" id="changelogModal" closedby="any" aria-labelledby="changelogTitle">
+<dialog class="modal changelog" id="changelogModal" closedby="any" aria-labelledby="changelogTitle">
   <div class="cl-in">
     <header class="ar-h">
       <div><h2 id="changelogTitle">更新日志</h2><p class="ar-note">今日世界各版本主要更新内容，按时间倒序</p></div>
@@ -206,7 +208,7 @@
   </div>
 </dialog>
 
-<dialog class="sponsor" id="sponsorModal" closedby="any" aria-labelledby="sponsorTitle">
+<dialog class="modal sponsor" id="sponsorModal" closedby="any" aria-labelledby="sponsorTitle">
   <div class="sp-in">
     <header class="ar-h">
       <div><h2 id="sponsorTitle">请作者喝杯咖啡</h2><p class="ar-note">背后是一条每天自动开工的新闻与数据流水线，不接广告也不卖课，全靠热情和 Token 续命。</p></div>
@@ -222,7 +224,7 @@
   </div>
 </dialog>
 
-<dialog class="share" id="shareModal" closedby="any" aria-labelledby="shareTitle">
+<dialog class="modal share" id="shareModal" closedby="any" aria-labelledby="shareTitle">
   <div class="sh-in">
     <header class="ar-h sh-h">
       <h2 id="shareTitle">分享卡片</h2>

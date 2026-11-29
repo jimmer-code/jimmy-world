@@ -1,13 +1,12 @@
 // 地图悬停 / 固定浮卡：定位、模板与股市附加指数兼容逻辑。
 import {
   esc, clamp, CAT, catOf, ccls, cpName, cpPct, chg, quakePlace, disasterZh,
-  fmtNum, dateMD, fmtDay, oneSentence, clipText, icon,
+  fmtNum, dateMD, fmtDay, oneSentence, clipText, icon, prioByRank, sparkPath,
 } from "../util.js";
 import { storyTimeHTML } from "../timefmt.js";
 
 export function createTooltip(rc) {
   const { tipEl } = rc;
-  const prio = (s) => (rc.topRank.has(s.id) ? 100 - rc.topRank.get(s.id) : 0) + (Number(s.imp) || 0);
 
   /* ---------- 浮卡 ---------- */
   function showTip(html, anchor, { pinned = false, key = "" } = {}) {
@@ -53,7 +52,7 @@ export function createTooltip(rc) {
   }
   function countryTip(f) {
     const ids = rc.storyIso.get(f.properties.iso) || [];
-    const list = ids.map((id) => rc.byId.get(id)).filter(Boolean).sort((a, b) => prio(b) - prio(a));
+    const list = ids.map((id) => rc.byId.get(id)).filter(Boolean).sort((a, b) => prioByRank(b, rc.topRank) - prioByRank(a, rc.topRank));
     return `<div class="gt-t">${esc(f.properties.zh)}<span class="gt-n">${list.length} 件要闻</span></div>
       <ul class="gt-list">${list.slice(0, 3).map((s) => `<li class="${ccls(s.cat)}"><i class="gt-dot"></i>${esc(clipText(s.title, 20))}</li>`).join("")}</ul>`;
   }
@@ -112,11 +111,7 @@ export function createTooltip(rc) {
   return { showTip, hideTip, placeTip, storyTip, countryTip, cpTip, quakeTip, disasterTip, stockTip, stockExtras, stockByIso, sparkD, dayClock };
 }
 
-export function sparkD(vals) {
-  const lo = Math.min(...vals);
-  const hi = Math.max(...vals);
-  return vals.map((x, i) => `${i ? "L" : "M"}${((i / (vals.length - 1)) * 200).toFixed(1)},${(33 - ((x - lo) / (hi - lo || 1)) * 30).toFixed(1)}`).join("");
-}
+export const sparkD = (vals) => sparkPath(vals, 200, 36, 3, 0);
 export function dayClock(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";

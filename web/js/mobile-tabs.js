@@ -1,6 +1,6 @@
 // 手机端底部 4 格 Tab Bar 分页控制器（仅 <960px 生效；≥960px 桌面长页完全不变）。
 // 四格分页：地球（满屏 100dvh + 底部横向五件大事联动卡）/ 要闻（顶部分段：要闻 / 主线）/ 市场 / 数据。
-import { isDesktop, reducedMotion, esc, icon } from "./util.js";
+import { isDesktop, scrollBehavior, esc, icon } from "./util.js";
 import { createMobileCards } from "./mobile-cards.js";
 
 export const MOBILE_TABS = [
@@ -106,7 +106,7 @@ export function createMobileTabs({
   function setNewsSub(sub, { scrollTop = null } = {}) {
     const next = sub === "threads" && hasThreads() ? "threads" : "feed";
     if (next === newsSub) {
-      if (!isDesktop() && active === "news") wrapEl?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+      if (!isDesktop() && active === "news") wrapEl?.scrollTo({ top: 0, behavior: scrollBehavior() });
       return;
     }
     if (!isDesktop() && wrapEl && active === "news") scrollPos.set(scrollKey("news", newsSub), wrapEl.scrollTop);
@@ -124,7 +124,7 @@ export function createMobileTabs({
     if (same && !subChange) {
       if (!isDesktop()) {
         if (id === "globe") onResetGlobal?.();
-        else wrapEl?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+        else wrapEl?.scrollTo({ top: 0, behavior: scrollBehavior() });
       }
       return;
     }
@@ -159,7 +159,7 @@ export function createMobileTabs({
     if (!el) return;
     drawer.sheetClose({ silent: true });
     if (isDesktop()) {
-      el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+      el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
       return;
     }
     const dest = tabForTarget(targetId);
@@ -168,9 +168,9 @@ export function createMobileTabs({
     if (dest !== "globe") {
       requestAnimationFrame(() => {
         if (targetId === "rail" || targetId === "sec-briefing" || targetId === "sec-threads" || targetId === "sec-baro") {
-          wrapEl?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+          wrapEl?.scrollTo({ top: 0, behavior: scrollBehavior() });
         } else {
-          el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+          el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
         }
       });
     }
