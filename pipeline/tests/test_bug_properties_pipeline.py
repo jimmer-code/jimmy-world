@@ -1019,7 +1019,8 @@ def test_bug55_first_seen_reuses_previous_or_sets_generated(generated, prev_firs
     story = {"id": 0}
     edition.apply_first_seen([story], prev, {0: prev_id} if mapped else {}, generated)
     if mapped:
-        assert story["first_seen"] == prev_first
+        # Bug #55 + A14b：沿用上一版 first_seen，若时钟倒流晚于本版 generated 则钳制到 generated
+        assert story["first_seen"] == min(prev_first, generated)
     else:
         assert story["first_seen"] == generated
     assert story["event_key"]

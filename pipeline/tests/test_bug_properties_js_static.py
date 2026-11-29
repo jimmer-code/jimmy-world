@@ -1357,16 +1357,27 @@ def test_bug59_atomic_write_json_is_world_readable():
 
 
 def test_bug82_deploy_rsync_sets_permissions():
-    """#59/#82 (d2f4669)：远端数据落地权限由 rsync --chmod=D755,F644 兜底。"""
+    """#59/#82 (d2f4669)：远端数据落地权限由 rsync --chmod=D755,F644 兜底（含 lib.sh 共享 sync_edition）。"""
+    lib_sh = ROOT / "deploy" / "lib.sh"
+    lib_text = lib_sh.read_text(encoding="utf-8") if lib_sh.exists() else ""
     for script in (RUN_REMOTE_SH, RUN_BETA_SH):
-        lines = script.read_text(encoding="utf-8").splitlines()
-        uploads = [
-            ln for ln in lines
-            if "rsync" in ln and ln.split()[-1].strip('"').startswith("$TENCENT_HOST:$REMOTE")
-        ]
-        assert len(uploads) >= 2, f"{script.name} 没找到两条远端数据上传"
-        for ln in uploads:
-            assert "--chmod=D755,F644" in ln, f"{script.name} 的数据上传缺少 --chmod：{ln.strip()}"
+        text = script.read_text(encoding="utf-8")
+        if "sync_edition" in text and lib_text:
+            assert "lib.sh" in text, f"{script.name} 调用 sync_edition 但未 source lib.sh"
+            block = lib_text.split("sync_edition()", 1)[1].split("\n}", 1)[0]
+            cmds = [c.strip() for c in block.replace("\\\n", " ").splitlines() if "rsync" in c]
+            assert len(cmds) >= 2, f"lib.sh:sync_edition 没找到两条远端数据上传"
+            for ln in cmds:
+                assert "--chmod=D755,F644" in ln, f"lib.sh:sync_edition 缺少 --chmod：{ln}"
+        else:
+            lines = text.splitlines()
+            uploads = [
+                ln for ln in lines
+                if "rsync" in ln and ln.split()[-1].strip('"').startswith("$TENCENT_HOST:$REMOTE")
+            ]
+            assert len(uploads) >= 2, f"{script.name} 没找到两条远端数据上传"
+            for ln in uploads:
+                assert "--chmod=D755,F644" in ln, f"{script.name} 的数据上传缺少 --chmod：{ln.strip()}"
 
 
 def _lines(path: Path) -> list[str]:
