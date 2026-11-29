@@ -1,13 +1,12 @@
 // 往期版次：早晚两期列表、归档弹层、相邻版次翻页与按需载入。
 import {
   editionLabel, editionSortKey, publicEditions, publicRole, publicLabel,
-  dateMD, esc, editionKind, fmtClock, writeHash,
+  dateMD, esc, editionKind, fmtClock, writeHash, bjDateStr,
 } from "./util.js";
 import { fetchImmutableJSON, fetchLiveJSON } from "./data-cache.js";
 
 /* ---------- 版次翻页与往期 ---------- */
 const WEEK = "日一二三四五六";
-const bjToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
 
 export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
   const archiveModal = getEl("archiveModal");
@@ -31,7 +30,7 @@ export function createArchive({ state, getEl, onResetUi, onRender, onFail }) {
       if (!days.has(day)) days.set(day, []);
       days.get(day).push(x);
     }
-    const today = bjToday();
+    const today = bjDateStr(new Date());
     getEl("archiveList").innerHTML = days.size ? [...days].map(([day, rows]) => {
       const [y, m, d] = day.split("-").map(Number);
       const wd = Number.isFinite(y) ? `周${WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}` : "";

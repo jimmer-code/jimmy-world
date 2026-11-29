@@ -1,17 +1,23 @@
 // 小工具：类别、地区、中文字典、格式化、派生字段（兼容新旧版次）、URL 状态、图标。
 
-export const CAT = {
-  conflict: "冲突",
+export const CAT = { conflict: "冲突",
   politics: "政治",
   economy: "经济",
   tech: "科技",
   disaster: "灾害",
   society: "社会",
   science: "科学",
-};
-export const CAT_KEYS = Object.keys(CAT);
+}; export const CAT_KEYS = Object.keys(CAT);
 export const catOf = (c) => (CAT[c] ? c : "politics");
 export const ccls = (cat) => `cc-${cat === null ? "neutral" : catOf(cat)}`; // 模板用：class="cc-…" 带出整组类别色变量
+export const mapIso = (iso) => (iso === "TWN" || iso === "HKG" || iso === "MAC" ? "CHN" : iso); // 地图因素材把台港澳并入中国
+
+// 按「五件大事」名次优先、其次重要度排序；右栏榜单与全部要闻共用（scoreOf 供不同口径覆写）
+export function sortIdsByRank(ids, byId, topRank, scoreOf = (s) => Number(s?.imp) || 0) { const rank = (id) => (topRank?.has(id) ? topRank.get(id) : 99);
+  return [...ids].sort((a, b) => rank(a) - rank(b) || scoreOf(byId?.get(b)) - scoreOf(byId?.get(a)));
+}
+// 地图事件排序权重：五件大事名次越高越靠前，其余按编辑重要度
+export const prioByRank = (s, topRank) => (topRank?.has(s.id) ? 100 - topRank.get(s.id) : 0) + (Number(s.imp) || 0);
 
 export const REGIONS = [
   { id: "global", zh: "全球" },
@@ -21,11 +27,9 @@ export const REGIONS = [
   { id: "africa", zh: "非洲" },
   { id: "americas", zh: "美洲" },
   { id: "oceania", zh: "大洋洲" },
-];
-export const REGION_ZH = Object.fromEntries(REGIONS.map((r) => [r.id, r.zh]));
+]; export const REGION_ZH = Object.fromEntries(REGIONS.map((r) => [r.id, r.zh]));
 // 地区视野：[西经度, 南纬度, 东经度, 北纬度]
-export const REGION_BOX = {
-  asia: [60, -10, 150, 55],
+export const REGION_BOX = { asia: [60, -10, 150, 55],
   mideast: [25, 10, 65, 42],
   europe: [-12, 35, 45, 66],
   africa: [-20, -36, 52, 37],
@@ -35,8 +39,7 @@ export const REGION_BOX = {
 
 export const STATUS = { new: "新", developing: "进展", ongoing: "持续" };
 
-export const CUR_ZH = {
-  USD: "美元", CNY: "人民币", JPY: "日元", EUR: "欧元", GBP: "英镑", KRW: "韩元", INR: "印度卢比",
+export const CUR_ZH = { USD: "美元", CNY: "人民币", JPY: "日元", EUR: "欧元", GBP: "英镑", KRW: "韩元", INR: "印度卢比",
   AUD: "澳元", CAD: "加元", CHF: "瑞士法郎", BRL: "巴西雷亚尔", MXN: "墨西哥比索",
   ZAR: "南非兰特", TRY: "土耳其里拉", IDR: "印尼盾", THB: "泰铢", MYR: "林吉特",
   PHP: "菲律宾比索", SGD: "新加坡元", NZD: "新西兰元", NOK: "挪威克朗", SEK: "瑞典克朗",
@@ -44,8 +47,7 @@ export const CUR_ZH = {
   RON: "罗马尼亚列伊", BGN: "保加利亚列弗", ISK: "冰岛克朗", ILS: "以色列谢克尔", HKD: "港币",
 };
 
-export const CP_ZH = {
-  "Suez Canal": "苏伊士运河", "Panama Canal": "巴拿马运河", "Bosporus Strait": "博斯普鲁斯海峡",
+export const CP_ZH = { "Suez Canal": "苏伊士运河", "Panama Canal": "巴拿马运河", "Bosporus Strait": "博斯普鲁斯海峡",
   "Bab el-Mandeb Strait": "曼德海峡", "Malacca Strait": "马六甲海峡", "Strait of Hormuz": "霍尔木兹海峡",
   "Cape of Good Hope": "好望角", "Gibraltar Strait": "直布罗陀海峡", "Dover Strait": "多佛尔海峡",
   "Oresund Strait": "厄勒海峡", "Taiwan Strait": "台湾海峡", "Korea Strait": "朝鲜海峡",
@@ -60,22 +62,16 @@ export const CP_ZH = {
 export const CP_CORE = new Set([
   "Strait of Hormuz", "Suez Canal", "Bab el-Mandeb Strait", "Malacca Strait", "Panama Canal",
   "Taiwan Strait", "Bosporus Strait", "Cape of Good Hope", "Gibraltar Strait",
-]);
-export const cpName = (c) => c.name_zh || CP_ZH[c.name] || "某海峡";
-export const cpShort = (c) => {
-  const name = cpName(c);
-  const short = name.replace(/(海峡|运河|水道)$/, "");
-  return [...short].length >= 3 ? short : name; // 「曼德海峡」这类两字专名保留通名，避免只剩「曼德」
-};
-export const cpPct = (c) => (c.base > 0 && c.week != null ? ((c.week - c.base) / c.base) * 100 : null);
+]); export const cpName = (c) => c.name_zh || CP_ZH[c.name] || "某海峡";
+export const cpShort = (c) => { const name = cpName(c);
+  const short = name.replace(/(海峡|运河|水道)$/, ""); return [...short].length >= 3 ? short : name; // 「曼德海峡」这类两字专名保留通名，避免只剩「曼德」
+}; export const cpPct = (c) => (c.base > 0 && c.week != null ? ((c.week - c.base) / c.base) * 100 : null);
 
-export const DISASTER_ZH = { TC: "热带气旋", FL: "洪水", WF: "山火", VO: "火山", DR: "干旱", EQ: "地震", TS: "海啸" };
-export const LEVEL_ZH = { Red: "红色预警", Orange: "橙色预警", Green: "绿色预警" };
+export const DISASTER_ZH = { TC: "热带气旋", FL: "洪水", WF: "山火", VO: "火山", DR: "干旱", EQ: "地震", TS: "海啸" }; export const LEVEL_ZH = { Red: "红色预警", Orange: "橙色预警", Green: "绿色预警" };
 export const levelRank = (lv) => ({ Red: 3, Orange: 2, Green: 1 }[lv] || 0);
 
 // 常见英文国名 / 海区 → 中文（灾害、地震地点没有中文时兜底）
-const EN_ZH = {
-  "China": "中国", "Japan": "日本", "Indonesia": "印度尼西亚", "Philippines": "菲律宾", "Thailand": "泰国",
+const EN_ZH = { "China": "中国", "Japan": "日本", "Indonesia": "印度尼西亚", "Philippines": "菲律宾", "Thailand": "泰国",
   "Vietnam": "越南", "Viet Nam": "越南", "Malaysia": "马来西亚", "Myanmar": "缅甸", "India": "印度",
   "Pakistan": "巴基斯坦", "Bangladesh": "孟加拉国", "Nepal": "尼泊尔", "Afghanistan": "阿富汗", "Iran": "伊朗",
   "Iraq": "伊拉克", "Turkey": "土耳其", "Türkiye": "土耳其", "Greece": "希腊", "Italy": "意大利",
@@ -96,120 +92,87 @@ const EN_ZH = {
   "Aleutian Islands": "阿留申群岛", "Mariana Islands": "马里亚纳群岛", "Banda Sea": "班达海",
   "Molucca Sea": "马鲁古海", "Caribbean Sea": "加勒比海", "East Pacific Rise": "东太平洋海隆",
 };
-export function enToZh(name) {
-  const t = String(name ?? "").trim();
-  if (!t) return "";
-  if (EN_ZH[t]) return EN_ZH[t];
-  const m = /^(?:the\s+)?(?:(north|south|east|west|central|southern|northern|eastern|western)[a-z]*\s+(?:of\s+)?)?(?:the\s+)?(.+?)(?:\s+region)?$/i.exec(t);
-  if (m && EN_ZH[m[2]]) return EN_ZH[m[2]];
+export function enToZh(name) { const t = String(name ?? "").trim();
+  if (!t) return ""; if (EN_ZH[t]) return EN_ZH[t];
+  const m = /^(?:the\s+)?(?:(north|south|east|west|central|southern|northern|eastern|western)[a-z]*\s+(?:of\s+)?)?(?:the\s+)?(.+?)(?:\s+region)?$/i.exec(t); if (m && EN_ZH[m[2]]) return EN_ZH[m[2]];
   return "";
 }
 
-const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }; export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 // 重要度（0-100）：新版次 scores.importance 优先，旧版次按 imp×10 推算；都没有为 null
-export function impScore(s) {
-  const v = num(s?.scores?.importance);
-  if (v != null) return clamp(v, 0, 100);
-  const imp = num(s?.imp);
+export function impScore(s) { const v = num(s?.scores?.importance);
+  if (v != null) return clamp(v, 0, 100); const imp = num(s?.imp);
   return imp != null ? imp * 10 : null;
 }
 // 热度排序值：新版次 scores.heat（0-100）优先，旧版次退回报道篇数 n；只用于排序，不直接展示
-export function heatScore(s) {
-  const v = num(s?.scores?.heat);
+export function heatScore(s) { const v = num(s?.scores?.heat);
   return v != null ? clamp(v, 0, 100) : (num(s?.n) ?? 0);
 }
 // 紧急 / 重点徽章：新版次 severity 字段直接给语义（urgent 红「紧急」、major 中性「重点」、normal 不显示）；
 // 旧版次没有 severity 时一律按 imp ≥ 7 → 重点，绝不推断紧急（数据约定）
-export function sev(s) {
-  const v = s?.severity;
-  if (v === "urgent") return { zh: "紧急", cls: "crit" };
-  if (v === "major") return { zh: "重点", cls: "high" };
-  if (v === "normal") return null;
-  const imp = num(s?.imp) ?? (num(s?.scores?.importance) != null ? num(s.scores.importance) / 10 : null);
+export function sev(s) { const v = s?.severity;
+  if (v === "urgent") return { zh: "紧急", cls: "crit" }; if (v === "major") return { zh: "重点", cls: "high" };
+  if (v === "normal") return null; const imp = num(s?.imp) ?? (num(s?.scores?.importance) != null ? num(s.scores.importance) / 10 : null);
   return imp != null && imp >= 7 ? { zh: "重点", cls: "high" } : null;
 }
 // 「最热关注」前 5 件：新版次 ed.hot 优先；旧版次按热度推算（无 scores 时即报道篇数），优先多人报道（n ≥ 2）的
-export function hotIds(ed) {
-  const stories = (ed?.stories || []).filter((s) => s && s.id != null);
-  const have = new Set(stories.map((s) => s.id));
-  const given = (Array.isArray(ed?.hot) ? ed.hot : []).filter((id) => have.has(id)).slice(0, 5);
-  if (given.length) return given;
-  const byHeat = (a, b) => heatScore(b) - heatScore(a) || (impScore(b) ?? 0) - (impScore(a) ?? 0);
-  const multi = stories.filter((s) => (num(s.n) ?? 0) >= 2);
-  return (multi.length >= 5 ? multi : stories).slice().sort(byHeat).slice(0, 5).map((s) => s.id);
+export function hotIds(ed) { const stories = (ed?.stories || []).filter((s) => s && s.id != null);
+  const have = new Set(stories.map((s) => s.id)); const given = (Array.isArray(ed?.hot) ? ed.hot : []).filter((id) => have.has(id)).slice(0, 5);
+  if (given.length) return given; const byHeat = (a, b) => heatScore(b) - heatScore(a) || (impScore(b) ?? 0) - (impScore(a) ?? 0);
+  const multi = stories.filter((s) => (num(s.n) ?? 0) >= 2); return (multi.length >= 5 ? multi : stories).slice().sort(byHeat).slice(0, 5).map((s) => s.id);
 }
 
-export function oneSentence(text, max = 60) {
-  const t = String(text ?? "").trim();
-  if (!t) return "";
-  const m = t.match(/^[\s\S]*?[。！？!?]/);
-  let s = m ? m[0] : t;
-  if (s.length > max) s = s.slice(0, max - 1).trimEnd() + "…";
+export function oneSentence(text, max = 60) { const t = String(text ?? "").trim();
+  if (!t) return ""; const m = t.match(/^[\s\S]*?[。！？!?]/);
+  let s = m ? m[0] : t; if (s.length > max) s = s.slice(0, max - 1).trimEnd() + "…";
   return s;
 }
 
 // why 为空或是一句空话就不显示
 const BOILER = /^(暂无|无|没有直接关系|与我们(关系|无关)|对世界(有|的)影响|值得关注|有待观察|影响有限)[。.]?$/;
-export const usefulWhy = (w) => {
-  const t = String(w ?? "").trim();
+export const usefulWhy = (w) => { const t = String(w ?? "").trim();
   return t.length >= 10 && !BOILER.test(t) ? t : "";
 };
 
 // 演进态：新字段 status 优先；旧版次按 first_seen 推算（整版都是「新」时不标，免得满屏一样）
-export function statusMap(ed) {
-  const stories = ed.stories || [];
-  const gen = Date.parse(ed.generated);
-  const out = new Map();
+export function statusMap(ed) { const stories = ed.stories || [];
+  const gen = Date.parse(ed.generated); const out = new Map();
   let anyExplicit = false;
-  for (const s of stories) {
-    if (STATUS[s.status]) { out.set(s.id, s.status); anyExplicit = true; continue; }
-    const fs = Date.parse(s.first_seen);
-    if (Number.isFinite(fs) && Number.isFinite(gen)) out.set(s.id, gen - fs > 6 * 3600e3 ? "ongoing" : "new");
+  for (const s of stories) { if (STATUS[s.status]) { out.set(s.id, s.status); anyExplicit = true; continue; }
+    const fs = Date.parse(s.first_seen); if (Number.isFinite(fs) && Number.isFinite(gen)) out.set(s.id, gen - fs > 6 * 3600e3 ? "ongoing" : "new");
   }
-  if (!anyExplicit && stories.length && [...out.values()].every((v) => v === "new")) out.clear();
-  return out;
+  if (!anyExplicit && stories.length && [...out.values()].every((v) => v === "new")) out.clear(); return out;
 }
 
-const BJ = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+const BJ = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
-export function bjParts(iso) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  const p = Object.fromEntries(BJ.formatToParts(d).map((x) => [x.type, x.value]));
-  return { month: Number(p.month), day: Number(p.day), hh: p.hour, mm: p.minute };
+export function bjParts(iso) { const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null; const p = Object.fromEntries(BJ.formatToParts(d).map((x) => [x.type, x.value]));
+  return { year: Number(p.year), month: Number(p.month), day: Number(p.day), hh: p.hour, mm: p.minute };
 }
 export const fmtClock = (iso) => { const p = bjParts(iso); return p ? `${p.hh}:${p.mm}` : ""; };
 export const fmtDay = (iso) => { const p = bjParts(iso); return p ? `${p.month}月${p.day}日` : ""; };
 // 北京时间日历日（YYYY-MM-DD）：判断行情 trade_date 是不是「当日」用
-export function bjDateStr(v) {
-  const d = v instanceof Date ? v : new Date(v);
+export function bjDateStr(v) { const d = v instanceof Date ? v : new Date(v);
   return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(d);
 }
 // 只有日期的字符串（"2026-11-15"）按字面取，不做时区换算
-export function dateMD(s, sep = "/") {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? ""));
+export function dateMD(s, sep = "/") { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? ""));
   if (!m) return "";
   return sep === "zh" ? `${Number(m[2])}月${Number(m[3])}日` : `${Number(m[2])}${sep}${Number(m[3])}`;
 }
 
 // 版次时段：北京时间 7 档整点（00/06/09/12/15/18/21）+ 旧 am/pm；其他合法两位小时兜底「HH时」
-const SLOT_ZH = { "00": "深夜", "06": "晨报", "09": "早报", "12": "午报", "15": "收盘", "18": "晚报", "21": "夜报", am: "早报", pm: "晚报" };
-const LEGACY_SLOT_HOUR = { am: 7, pm: 17 }; // 旧版次没有时刻，按大致出刊时间排序
+const SLOT_ZH = { "00": "深夜", "06": "晨报", "09": "早报", "12": "午报", "15": "收盘", "18": "晚报", "21": "夜报", am: "早报", pm: "晚报" }; const LEGACY_SLOT_HOUR = { am: 7, pm: 17 }; // 旧版次没有时刻，按大致出刊时间排序
 
 // 时段信息 { code, zh, clock, kind, sortHour }：kind 取 edition_type 优先，否则 HH ≥ 12 为 pm
-export function editionSlot(idOrEd) {
-  const ed = idOrEd && typeof idOrEd === "object" ? idOrEd : null;
-  const id = String(ed ? ed.id : idOrEd ?? "");
-  const code = /^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$/.exec(id)?.[1];
+export function editionSlot(idOrEd) { const ed = idOrEd && typeof idOrEd === "object" ? idOrEd : null;
+  const id = String(ed ? ed.id : idOrEd ?? ""); const code = /^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$/.exec(id)?.[1];
   const sortHour = code === "am" || code === "pm" ? LEGACY_SLOT_HOUR[code]
-    : /^\d{2}$/.test(code || "") && Number(code) < 24 ? Number(code) : null;
-  if (sortHour == null) return null;
-  return {
-    code,
+    : /^\d{2}$/.test(code || "") && Number(code) < 24 ? Number(code) : null; if (sortHour == null) return null;
+  return { code,
     zh: SLOT_ZH[code] || `${code}时`,
     clock: code === "am" || code === "pm" ? "" : `${code}:00`,
     kind: ed?.edition_type === "am" || ed?.edition_type === "pm" ? ed.edition_type : sortHour >= 12 ? "pm" : "am",
@@ -220,14 +183,11 @@ export function editionSlot(idOrEd) {
 // 版次类型：新字段 edition_type 优先，否则按 id 后缀推算（-pm 或 HH ≥ 12 为 pm）
 export const editionKind = (ed) => (ed?.edition_type === "am" || ed?.edition_type === "pm"
   ? ed.edition_type
-  : editionSlot(ed?.id)?.kind ?? (/-pm$/.test(String(ed?.id ?? "")) ? "pm" : "am"));
-export const KIND_ZH = { am: "早报", pm: "晚报" };
+  : editionSlot(ed?.id)?.kind ?? (/-pm$/.test(String(ed?.id ?? "")) ? "pm" : "am")); export const KIND_ZH = { am: "早报", pm: "晚报" };
 
 // 版次标题：常规「11月24日 15:00 收盘」、紧凑「11/24 收盘」、clock「11/24 15:00」；旧版「11月24日 早报 / 晚报」
-export function editionLabel(id, { compact = false, clock = false } = {}) {
-  const s = editionSlot(id);
-  if (!s) return String(id ?? "");
-  const day = String(id).slice(0, 10);
+export function editionLabel(id, { compact = false, clock = false } = {}) { const s = editionSlot(id);
+  if (!s) return String(id ?? ""); const day = String(id).slice(0, 10);
   if (clock) return `${dateMD(day)} ${s.clock || s.zh}`; // 「11/24 09:00」：同一天多档版次一眼分清
   if (compact) return `${dateMD(day)} ${s.zh}`;
   return `${dateMD(day, "zh")}${s.clock ? ` ${s.clock}` : ""}${SLOT_ZH[s.code] ? ` ${s.zh}` : ""}`;
@@ -236,70 +196,51 @@ export function editionLabel(id, { compact = false, clock = false } = {}) {
 // 给观众看的版次：每天只留早报（09:00，旧版次 -am）和晚报（21:00，旧版次 -pm），再加上最新一版。
 // 流水线仍每天出 7 档，其余档只在最新时露面；旧链接 #e=<id> 照样能打开。index 须按新到旧排好。
 const PUBLIC_ROLE = { "09": "am", am: "am", "21": "pm", pm: "pm" };
-export function publicEditions(index) {
-  const list = Array.isArray(index) ? index.filter((x) => x?.id) : [];
+export function publicEditions(index) { const list = Array.isArray(index) ? index.filter((x) => x?.id) : [];
   const pick = new Map();
-  for (const x of list) {
-    const code = editionSlot(x.id)?.code;
-    const role = PUBLIC_ROLE[code];
-    if (!role) continue;
-    const key = `${String(x.id).slice(0, 10)}-${role}`;
-    const had = pick.get(key);
+  for (const x of list) { const code = editionSlot(x.id)?.code;
+    const role = PUBLIC_ROLE[code]; if (!role) continue;
+    const key = `${String(x.id).slice(0, 10)}-${role}`; const had = pick.get(key);
     // 同一天同一角色既有新整点（09/21）又有旧 am/pm 时，取整点那版
     if (!had || (/^\d{2}$/.test(code) && !/^\d{2}$/.test(editionSlot(had.id)?.code))) pick.set(key, x);
   }
-  const out = [...pick.values()];
-  if (list[0] && !out.some((x) => x.id === list[0].id)) out.push(list[0]);
+  const out = [...pick.values()]; if (list[0] && !out.some((x) => x.id === list[0].id)) out.push(list[0]);
   return out.sort((a, b) => editionSortKey(b.id) - editionSortKey(a.id));
 }
 // 观众视角的版次名：早报 / 晚报；不是早晚两期的（只会是最新那版，或旧链接打开的）写「最新」或原时段名
-export function publicRole(id, latestId) {
-  const role = PUBLIC_ROLE[editionSlot(id)?.code];
-  if (role) return { kind: role, zh: KIND_ZH[role] };
-  const s = editionSlot(id);
+export function publicRole(id, latestId) { const role = PUBLIC_ROLE[editionSlot(id)?.code];
+  if (role) return { kind: role, zh: KIND_ZH[role] }; const s = editionSlot(id);
   return id === latestId ? { kind: s?.kind || "am", zh: "最新" } : { kind: s?.kind || "am", zh: s?.zh || "" };
 }
-export function publicLabel(id, latestId, { compact = false } = {}) {
-  const day = String(id ?? "").slice(0, 10);
+export function publicLabel(id, latestId, { compact = false } = {}) { const day = String(id ?? "").slice(0, 10);
   const r = publicRole(id, latestId);
   return compact ? `${dateMD(day)} ${r.zh}` : `${dateMD(day, "zh")} ${r.zh}`;
 }
 
 // 版次排序键：按北京日期 + 时段真实先后比大小，新 -HH 与旧 -am/-pm 混排不错乱；大 = 新
 export function editionSortKey(id) {
-  const t = Date.parse(`${String(id ?? "").slice(0, 10)}T00:00:00+08:00`);
-  return (Number.isFinite(t) ? t : 0) + (editionSlot(id)?.sortHour ?? 0) * 3600e3;
+  const t = Date.parse(`${String(id ?? "").slice(0, 10)}T00:00:00+08:00`); return (Number.isFinite(t) ? t : 0) + (editionSlot(id)?.sortHour ?? 0) * 3600e3;
 }
 
-export function lagDays(cp, generated) {
-  if (Number.isInteger(cp?.lag_days)) return cp.lag_days;
-  const a = Date.parse(String(cp?.asof ?? "").slice(0, 10) + "T00:00:00Z");
-  const g = Date.parse(generated) + 8 * 3600e3; // 按北京日期算
-  if (!Number.isFinite(a) || !Number.isFinite(g)) return null;
-  return Math.max(0, Math.floor((g - a) / 86400e3));
+export function lagDays(cp, generated) { if (Number.isInteger(cp?.lag_days)) return cp.lag_days;
+  const a = Date.parse(String(cp?.asof ?? "").slice(0, 10) + "T00:00:00Z"); const g = Date.parse(generated) + 8 * 3600e3; // 按北京日期算
+  if (!Number.isFinite(a) || !Number.isFinite(g)) return null; return Math.max(0, Math.floor((g - a) / 86400e3));
 }
 
 // 人民币参考价：新字段 cny_rates 优先；否则用「每美元多少外币」的 rate 推算
 export const CNY_CURS = ["USD", "EUR", "JPY100", "HKD", "GBP"];
-export function cnyRates(fx) {
-  if (!fx) return null;
-  const given = fx.cny_rates && typeof fx.cny_rates === "object" ? fx.cny_rates : null;
-  const r = fx.rate || {};
-  const ch = fx.change || {};
-  const out = [];
-  for (const k of CNY_CURS) {
-    const cur = k === "JPY100" ? "JPY" : k;
+export function cnyRates(fx) { if (!fx) return null;
+  const given = fx.cny_rates && typeof fx.cny_rates === "object" ? fx.cny_rates : null; const r = fx.rate || {};
+  const ch = fx.change || {}; const out = [];
+  for (const k of CNY_CURS) { const cur = k === "JPY100" ? "JPY" : k;
     let v = given && Number.isFinite(given[k]) ? given[k] : null;
-    if (v == null && Number.isFinite(r.CNY)) {
-      const per = cur === "USD" ? 1 : r[cur];
+    if (v == null && Number.isFinite(r.CNY)) { const per = cur === "USD" ? 1 : r[cur];
       if (Number.isFinite(per) && per > 0) v = (r.CNY / per) * (k === "JPY100" ? 100 : 1);
     }
     if (v == null) continue;
     // 一周变化：外币兑人民币 ≈ (1+外币兑美元)/(1+人民币兑美元) − 1
-    let chg = null;
-    const cc = ch.CNY;
-    const cx = cur === "USD" ? 0 : ch[cur];
-    if (Number.isFinite(cc) && Number.isFinite(cx)) chg = ((1 + cx / 100) / (1 + cc / 100) - 1) * 100;
+    let chg = null; const cc = ch.CNY;
+    const cx = cur === "USD" ? 0 : ch[cur]; if (Number.isFinite(cc) && Number.isFinite(cx)) chg = ((1 + cx / 100) / (1 + cc / 100) - 1) * 100;
     out.push({ k, cur, name: k === "JPY100" ? "100日元" : CUR_ZH[cur], v, chg });
   }
   return out.length ? out : null;
@@ -308,20 +249,14 @@ export function cnyRates(fx) {
 // 以美元为基准的主流汇率：1 美元 = rate 个该货币；chg 为美元相对该货币的涨跌（正 = 美元走强）。
 // 新字段 fx.usd（新浪当日实时）优先；旧版次用 frankfurter 的 rate / change 推算（近一周变化）。
 const USD_MAIN = [["CNY", "人民币", "元"], ["JPY", "日元", "日元"], ["EUR", "欧元", "欧元"], ["GBP", "英镑", "英镑"], ["HKD", "港币", "港元"], ["KRW", "韩元", "韩元"]];
-export function usdRates(fx) {
-  if (!fx) return null;
-  if (Array.isArray(fx.usd) && fx.usd.length) {
-    const out = fx.usd.filter((x) => x && Number.isFinite(x.rate))
-      .map((x) => ({ code: x.code, name: x.name || CUR_ZH[x.code] || x.code, unit: x.unit || "", rate: x.rate, chg: num(x.change_pct), date: x.date || null, daily: true }));
-    if (out.length) return out;
+export function usdRates(fx) { if (!fx) return null;
+  if (Array.isArray(fx.usd) && fx.usd.length) { const out = fx.usd.filter((x) => x && Number.isFinite(x.rate))
+      .map((x) => ({ code: x.code, name: x.name || CUR_ZH[x.code] || x.code, unit: x.unit || "", rate: x.rate, chg: num(x.change_pct), date: x.date || null, daily: true })); if (out.length) return out;
   }
-  const r = fx.rate || {};
-  const ch = fx.change || {};
+  const r = fx.rate || {}; const ch = fx.change || {};
   const out = [];
-  for (const [code, name, unit] of USD_MAIN) {
-    if (!Number.isFinite(r[code])) continue;
-    const c = ch[code];
-    out.push({ code, name, unit, rate: r[code], chg: Number.isFinite(c) ? (1 / (1 + c / 100) - 1) * 100 : null, daily: false });
+  for (const [code, name, unit] of USD_MAIN) { if (!Number.isFinite(r[code])) continue;
+    const c = ch[code]; out.push({ code, name, unit, rate: r[code], chg: Number.isFinite(c) ? (1 / (1 + c / 100) - 1) * 100 : null, daily: false });
   }
   return out.length ? out : null;
 }
@@ -329,31 +264,22 @@ export function usdRates(fx) {
 // 汇率卡两种视角统一成行 {label, rate, unit, chg}：
 // - cnyRows：人民币视角（默认）。fx.cny 是当日数据；旧版次退回 cnyRates / rate 推算（近一周）。
 // - pairRows：美元基准。fx.pairs 是当日国际惯例报价；旧版次退回 usdRates（1 美元换多少外币）。
-export function cnyRows(fx) {
-  if (!fx) return null;
-  if (Array.isArray(fx.cny) && fx.cny.length) {
-    const out = fx.cny.filter((x) => x && Number.isFinite(x.rate))
+export function cnyRows(fx) { if (!fx) return null;
+  if (Array.isArray(fx.cny) && fx.cny.length) { const out = fx.cny.filter((x) => x && Number.isFinite(x.rate))
       .map((x) => ({
         label: `${x.per && x.per !== 1 ? `${fmtNum(x.per, 0)} ` : "1 "}${x.name || CUR_ZH[x.code] || x.code}`,
         rate: x.rate, unit: "元", chg: num(x.change_pct),
-      }));
-    if (out.length) return { daily: true, rows: out };
+      })); if (out.length) return { daily: true, rows: out };
   }
-  const old = cnyRates(fx);
-  if (!old) return null;
+  const old = cnyRates(fx); if (!old) return null;
   return { daily: false, rows: old.map((x) => ({ label: x.name, rate: x.v, unit: "元", chg: x.chg })) };
 }
-export function pairRows(fx) {
-  if (!fx) return null;
-  if (Array.isArray(fx.pairs) && fx.pairs.length) {
-    const out = fx.pairs.filter((x) => x && Number.isFinite(x.rate))
-      .map((x) => ({ label: x.name || x.pair, rate: x.rate, unit: "", chg: num(x.change_pct) }));
-    if (out.length) return { daily: true, pairs: true, rows: out };
+export function pairRows(fx) { if (!fx) return null;
+  if (Array.isArray(fx.pairs) && fx.pairs.length) { const out = fx.pairs.filter((x) => x && Number.isFinite(x.rate))
+      .map((x) => ({ label: x.name || x.pair, rate: x.rate, unit: "", chg: num(x.change_pct) })); if (out.length) return { daily: true, pairs: true, rows: out };
   }
-  const usd = usdRates(fx);
-  if (!usd) return null;
-  return {
-    daily: usd[0]?.daily === true, pairs: false,
+  const usd = usdRates(fx); if (!usd) return null;
+  return { daily: usd[0]?.daily === true, pairs: false,
     rows: usd.map((x) => ({ label: x.name, rate: x.rate, unit: x.unit || "", chg: x.chg })),
   };
 }
@@ -362,79 +288,84 @@ export function pairRows(fx) {
 // null / "" / undefined 不当 0：拿不到的数字一律不显示
 export const num = (v) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 // 亿元金额：≥1 万亿换算成万亿元
-export function fmtYi(v, { short = false } = {}) {
-  const n = num(v);
-  if (n == null) return "";
-  const a = Math.abs(n);
+export function fmtYi(v, { short = false } = {}) { const n = num(v);
+  if (n == null) return ""; const a = Math.abs(n);
   return a >= 10000 ? `${(n / 10000).toFixed(2)}${short ? "万亿" : " 万亿元"}` : `${fmtNum(n, 0)}${short ? "亿" : " 亿元"}`;
 }
-export function fmtNum(v, d) {
-  if (!Number.isFinite(v)) return "—";
-  const dd = d ?? (Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2);
-  return v.toLocaleString("zh-CN", { minimumFractionDigits: dd, maximumFractionDigits: dd });
+export function fmtNum(v, d) { if (!Number.isFinite(v)) return "—";
+  const dd = d ?? (Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2); return v.toLocaleString("zh-CN", { minimumFractionDigits: dd, maximumFractionDigits: dd });
 }
 // 涨跌：红涨绿跌（国内习惯），配 ▲▼
 export function chg(v, d = 2, unit = "%") {
-  if (!Number.isFinite(v)) return `<span class="chg flat">—</span>`;
-  const cls = v > 0.005 ? "up" : v < -0.005 ? "down" : "flat";
+  if (!Number.isFinite(v)) return `<span class="chg flat">—</span>`; const cls = v > 0.005 ? "up" : v < -0.005 ? "down" : "flat";
   const ar = cls === "up" ? "▲" : cls === "down" ? "▼" : "";
   return `<span class="chg ${cls}">${ar ? `<i>${ar}</i>` : ""}${Math.abs(v).toFixed(d)}${unit}</span>`;
 }
-export const chgCls = (v) => (v > 0.005 ? "up" : v < -0.005 ? "down" : "flat");
 
-export function sparkPath(vals, w, h, pad = 2) {
-  const vs = (vals || []).filter(Number.isFinite);
-  if (vs.length < 2) return "";
-  const lo = Math.min(...vs);
-  const hi = Math.max(...vs);
-  const X = (i) => pad + (i / (vs.length - 1)) * (w - pad * 2);
+export function sparkPath(vals, w, h, pad = 2, padX = pad) { const vs = (vals || []).filter(Number.isFinite);
+  if (vs.length < 2) return ""; const lo = Math.min(...vs);
+  const hi = Math.max(...vs); const X = (i) => padX + (i / (vs.length - 1)) * (w - padX * 2);
   const Y = (v) => h - pad - ((v - lo) / (hi - lo || 1)) * (h - pad * 2);
   return vs.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
 }
 
 // 国家查询：坐标 → 中文国名（灾害 / 地震的地点兜底）；质心延迟到首次查询才算，不阻塞首屏挂载
-export function makeGeo(countries) {
-  const feats = (countries?.features || []).filter((f) => f.properties?.zh);
-  let cents = null;
-  const getCents = () => (cents ??= feats.map((f) => ({ zh: f.properties.zh, c: d3.geoCentroid(f), f })));
-  const byIso = new Map(feats.map((f) => [f.properties.iso, f.properties]));
-  return {
-    byIso,
-    at(lng, lat) {
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-      const hit = feats.find((f) => d3.geoContains(f, [lng, lat]));
-      if (hit) return { zh: hit.properties.zh, sea: false };
-      let best = null;
-      let bd = Infinity;
-      for (const x of getCents()) {
-        const dd = d3.geoDistance(x.c, [lng, lat]);
-        if (dd < bd) { bd = dd; best = x; }
+// 构造时为每个国家预计算经纬包围盒（跨 ±180 的俄罗斯 / 斐济 / 美国等标 antimeridian，永不按盒排除），
+// 查询先命中坐标记忆，再用包围盒筛掉绝大多数国家，最后才调 d3.geoContains——海洋点保留原有质心兜底。
+const GEO_PAD = 0.75; // 球面大圆边缘可能微微鼓出顶点包围盒，留一点余量确保零漏判
+function geoBBox(f) { const g = f?.geometry;
+  if (!g) return null; let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const walk = (node) => { if (!Array.isArray(node)) return;
+    if (typeof node[0] === "number" && typeof node[1] === "number") { const x = node[0], y = node[1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return; if (x < minX) minX = x;
+      if (x > maxX) maxX = x; if (y < minY) minY = y;
+      if (y > maxY) maxY = y; return;
+    }
+    for (const c of node) walk(c);
+  }; if (g.type === "GeometryCollection") (g.geometries || []).forEach((x) => walk(x.coordinates));
+  else walk(g.coordinates); if (minX === Infinity) return null;
+  const anti = maxX - minX > 180; // 多边形横跨 ±180：包围盒不可信，查询时整块回退
+  return { x0: minX - GEO_PAD, y0: minY - GEO_PAD, x1: maxX + GEO_PAD, y1: maxY + GEO_PAD, anti };
+}
+export function makeGeo(countries) { const feats = (countries?.features || []).filter((f) => f.properties?.zh);
+  let cents = null; const getCents = () => (cents ??= feats.map((f) => ({ zh: f.properties.zh, c: d3.geoCentroid(f), f })));
+  const byIso = new Map(feats.map((f) => [f.properties.iso, f.properties])); const boxes = feats.map(geoBBox);
+  const memo = new Map(); // `${lng.toFixed(2)},${lat.toFixed(2)}` → 结果；命中即免去整轮几何判定
+  const contains = (f, box, lng, lat) => { if (box && !box.anti && (lng < box.x0 || lng > box.x1 || lat < box.y0 || lat > box.y1)) return false;
+    return d3.geoContains(f, [lng, lat]);
+  };
+  return { byIso,
+    at(lng, lat) { if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+      const key = `${lng.toFixed(2)},${lat.toFixed(2)}`; const memoHit = memo.get(key);
+      if (memoHit !== undefined) return memoHit; let hit = null;
+      for (let i = 0; i < feats.length; i++) if (contains(feats[i], boxes[i], lng, lat)) { hit = feats[i]; break; }
+      let out; if (hit) out = { zh: hit.properties.zh, sea: false };
+      else { let best = null;
+        let bd = Infinity;
+        for (const x of getCents()) { const dd = d3.geoDistance(x.c, [lng, lat]);
+          if (dd < bd) { bd = dd; best = x; }
+        }
+        out = best && bd * 6371 < 1600 ? { zh: best.zh, sea: true } : null;
       }
-      return best && bd * 6371 < 1600 ? { zh: best.zh, sea: true } : null;
+      if (memo.size > 800) memo.clear(); memo.set(key, out);
+      return out;
     },
   };
 }
-export function coordZh(lng, lat) {
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return "某地";
+export function coordZh(lng, lat) { if (!Number.isFinite(lng) || !Number.isFinite(lat)) return "某地";
   return `${lat >= 0 ? "北纬" : "南纬"}${Math.abs(lat).toFixed(0)}° ${lng >= 0 ? "东经" : "西经"}${Math.abs(lng).toFixed(0)}°`;
 }
-export function quakePlace(q, geo) {
-  if (q.place_zh) return q.place_zh;
-  const tail = String(q.place || "").split(",").pop().trim();
-  const hit = geo?.at(q.lng, q.lat);
-  if (hit && !hit.sea) return hit.zh;
-  const zh = enToZh(tail);
+export function quakePlace(q, geo) { if (q.place_zh) return q.place_zh;
+  const tail = String(q.place || "").split(",").pop().trim(); const hit = geo?.at(q.lng, q.lat);
+  if (hit && !hit.sea) return hit.zh; const zh = enToZh(tail);
   if (zh) return /海|洋|脊|隆/.test(zh) ? zh : `${zh}附近${hit?.sea || /of|region/i.test(q.place) ? "海域" : ""}`;
-  if (hit) return `${hit.zh}附近海域`;
-  return coordZh(q.lng, q.lat);
+  if (hit) return `${hit.zh}附近海域`; return coordZh(q.lng, q.lat);
 }
 // GDACS 给没命名的气旋 / 事件只发机器编号（如 Tropical Cyclone 03-20262027-27），这种名字不是地名
 const MACHINE_ID = /\d{2}-\d{4,}/;
 
-export function disasterZh(d, geo) {
-  const country = d.country_zh || enToZh(d.country) || geo?.at(d.lng, d.lat)?.zh || "";
-  const type = DISASTER_ZH[d.type] || "灾害";
-  const machine = MACHINE_ID.test(String(d.name_zh || d.name || ""));
+export function disasterZh(d, geo) { const country = d.country_zh || enToZh(d.country) || geo?.at(d.lng, d.lat)?.zh || "";
+  const type = DISASTER_ZH[d.type] || "灾害"; const machine = MACHINE_ID.test(String(d.name_zh || d.name || ""));
   return {
     name: machine ? `${country}${type}` : d.name_zh || `${country}${type}`,
     country,
@@ -445,46 +376,25 @@ export function disasterZh(d, geo) {
   };
 }
 
-export function parseHash() {
-  const p = new URLSearchParams(location.hash.replace(/^#/, ""));
-  const out = {};
-  if (p.get("s") != null && p.get("s") !== "") out.s = Number(p.get("s"));
-  if (p.get("e")) out.e = p.get("e");
-  return out;
+export function parseHash() { const p = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const out = {}; if (p.get("s") != null && p.get("s") !== "") out.s = Number(p.get("s"));
+  if (p.get("e")) out.e = p.get("e"); return out;
 }
 let hashTimer = 0;
-export function writeHash(params) {
-  const p = new URLSearchParams();
-  if (params.e) p.set("e", params.e);
-  if (params.s != null && Number.isFinite(Number(params.s))) p.set("s", String(params.s));
-  const next = p.toString() ? `#${p}` : location.pathname + location.search;
-  clearTimeout(hashTimer);
+export function writeHash(params) { const p = new URLSearchParams();
+  if (params.e) p.set("e", params.e); if (params.s != null && Number.isFinite(Number(params.s))) p.set("s", String(params.s));
+  const next = p.toString() ? `#${p}` : location.pathname + location.search; clearTimeout(hashTimer);
   hashTimer = setTimeout(() => history.replaceState(null, "", next), 60);
 }
 
-export const debounce = (fn, ms = 120) => {
-  let t = 0;
-  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
-};
-export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-export const isDesktop = () => matchMedia("(min-width: 960px)").matches;
-
-export async function getJSON(url, { revalidate = true, priority } = {}) {
-  const init = {};
-  if (revalidate) init.cache = "no-cache";
-  if (priority) init.priority = priority;
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${res.status} ${url}`);
-  return res.json();
-}
+export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)); export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const scrollBehavior = () => (reducedMotion() ? "auto" : "smooth"); export const isDesktop = () => matchMedia("(min-width: 960px)").matches;
 
 // 文字截断（按字符，不切坏汉字）
 export const clipText = (t, n) => ([...String(t ?? "")].length > n ? [...String(t)].slice(0, n - 1).join("") + "…" : String(t ?? ""));
 
 // 图标：24×24 线性图标，1.75 线宽，圆头圆角，一套风格；颜色跟随 currentColor
-const ICONS = {
-  chevL: '<path d="M14.5 6 8.5 12l6 6"/>',
+const ICONS = { chevL: '<path d="M14.5 6 8.5 12l6 6"/>',
   chevR: '<path d="m9.5 6 6 6-6 6"/>',
   chevD: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>',

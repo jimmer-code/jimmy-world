@@ -1,5 +1,5 @@
 // 手机地球首屏底部横向联动五件大事卡：原生 CSS Scroll Snap 滑轨 + 滑卡实时飞转地球 + 点卡直达全屏详情。
-import { CAT, REGION_ZH, ccls, catOf, esc, icon, isDesktop, oneSentence, reducedMotion } from "./util.js";
+import { CAT, REGION_ZH, ccls, catOf, esc, icon, isDesktop, oneSentence, scrollBehavior } from "./util.js";
 import { storyTimeHTML } from "./timefmt.js";
 
 // 纯函数：按当前主线 / 地区 / 全局状态产出卡片列表，供组件与 Node 回归测试共用。
@@ -117,7 +117,7 @@ export function createMobileCards({ el, state, map, drawer, onOpenAll, onOpenThr
     programmatic = silent;
     clearTimeout(progTimer);
     if (silent) progTimer = setTimeout(() => { programmatic = false; }, 420);
-    track.scrollTo({ left, behavior: silent || reducedMotion() ? "auto" : "smooth" });
+    track.scrollTo({ left, behavior: silent ? "auto" : scrollBehavior() });
     settledIdx = idx;
     if (!silent) announce(idx);
     if (fly) focusGlobeForSlide(idx);

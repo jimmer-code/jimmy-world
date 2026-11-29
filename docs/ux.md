@@ -236,7 +236,7 @@ Apple 设计语言（HIG + 地图 / 天气 / 股市 App）。方向由需求方�
 
 ## 代码结构（`web/js/`）
 
-纯静态 HTML / CSS / ES modules，零构建；只依赖本地 `web/vendor/d3.min.js`（d3 v7.9.0）和 `web/fonts/` 里的字体。
+纯静态 HTML / CSS / ES modules，零构建；只依赖本地 `web/vendor/d3-geo.min.js`（精简版 d3-geo，覆盖 `d3.*` 实际用到的符号）和 `web/fonts/` 里的字体。
 
 | 文件 | 职责 |
 |---|---|

@@ -6,13 +6,10 @@ export const STOCK_PT = { USA: [-98, 39], CHN: [104, 35], HKG: [114.2, 22.3], TW
 export const STOCK_CORE = new Map(["USA", "CHN", "JPN", "DEU", "GBR", "FRA", "IND", "HKG", "TWN", "KOR", "BRA", "AUS", "CAN", "ITA"].map((iso, i) => [iso, i]));
 
 export function createStocksTheme(rc) {
-  function countryGroups(_rc, add) {
-    const stocks = rc.tt.stockByIso();
-    for (const f of rc.feats) {
-      const iso = f.properties.iso;
+  function countryGroups(_rc, add) { const stocks = rc.tt.stockByIso();
+    for (const f of rc.feats) { const iso = f.properties.iso;
       const val = stocks.get(iso)?.change_pct;
-      if (Number.isFinite(val)) {
-        const a = Math.abs(val);
+      if (Number.isFinite(val)) { const a = Math.abs(val);
         // 涨跌幅按 |涨跌| 分四档：≥3%、≥1.5%、≥0.5%、其余；色阶方向按涨跌分开
         const step = a >= 3 ? 4 : a >= 1.5 ? 3 : a >= 0.5 ? 2 : 1;
         add(`${val > 0 ? "u" : "d"}${step}`, rc.pal.fx[val > 0 ? "up" : "down"][step - 1], null, f);
@@ -21,22 +18,15 @@ export function createStocksTheme(rc) {
   }
 
   // 股市短标签：「美 +4.7%」直接标在图上，做碰撞避让，放不下的按 |涨跌| 小的先舍
-  function stockItems(items) {
-    const featBy = new Map(rc.feats.map((f) => [f.properties.iso, f]));
-    for (const x of rc.ed?.data?.markets?.world || []) {
-      const iso = x?.iso;
-      const val = Number(x?.change_pct);
-      if (!iso || !Number.isFinite(val)) continue;
-      const lab = x.label || ISO_SHORT[iso];
-      if (!lab) continue;
+  function stockItems(items) { const featBy = new Map(rc.feats.map((f) => [f.properties.iso, f]));
+    for (const x of rc.ed?.data?.markets?.world || []) { const iso = x?.iso;
+      const val = Number(x?.change_pct); if (!iso || !Number.isFinite(val)) continue;
+      const lab = x.label || ISO_SHORT[iso]; if (!lab) continue;
       let ll = STOCK_PT[iso];
-      if (!ll) {
-        const f = featBy.get(iso);
-        if (!f) continue;
-        ll = d3.geoCentroid(f);
+      if (!ll) { const f = featBy.get(iso);
+        if (!f) continue; ll = d3.geoCentroid(f);
       }
-      const p = rc.projection.P(ll[0], ll[1]);
-      if (!p) continue;
+      const p = rc.projection.P(ll[0], ll[1]); if (!p) continue;
       const up = val > 0.049, dn = val < -0.049;
       items.push({
         key: `f-${iso}`, x: p.x, y: p.y, r: 4, a: p.a, fs: 12, wt: 600,
@@ -47,10 +37,8 @@ export function createStocksTheme(rc) {
     }
   }
 
-  return {
-    countryGroups,
-    drawOverlay(_rc, _now, _obstacles, modeItems) {
-      if (rc.morph === 0 || rc.morph === 1) stockItems(modeItems);
+  return { countryGroups,
+    drawOverlay(_rc, _now, _obstacles, modeItems) { if (rc.morph === 0 || rc.morph === 1) stockItems(modeItems);
     },
     hitTooltip: (hit) => rc.tt.stockTip(hit.f || rc.feats.find((x) => x.properties.iso === hit.iso)),
     countryTooltip: (feat) => rc.tt.stockTip(feat),
