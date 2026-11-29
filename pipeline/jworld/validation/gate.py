@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 from .normalizers import (
@@ -22,12 +23,13 @@ from .normalizers import (
     sync_breadth_figures,
     sync_turnover_figures,
 )
-from .rules import SAME_DAY_CHECKS, _PAST_MARK, _drop_violating_sentences, find_violations
+from .rules import GATE_META_RE, SAME_DAY_CHECKS, _PAST_MARK, _WORDING_RE, _drop_violating_sentences, find_violations
 from .schema import _BJ, _parse_dt
 
 
 def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
+
 
 _GATE_SYS = """你是中文事实校对。下面这段给普通读者看的文字里，有被确定性数据证伪或违反写作规范的地方。
 按给出的「已核实事实」改写：只允许与事实一致的表述，删不掉的就整句删除。
@@ -41,31 +43,32 @@ _GATE_SYS = """你是中文事实校对。下面这段给普通读者看的文�
 _FIELD_MAX = {"title": 24}
 
 
+def _first(*values, default=None):
+    """多级回退取值：跳过 None 与空串/空容器（0 与 False 仍算有值）。"""
+    for value in values:
+        if value is not None and value != "" and value != [] and value != {}:
+            return value
+    return default
+
+
 def fact_view(data: dict | None) -> dict:
     """闸门/提示词共用的事实视图：derived_facts 优先，缺失时从原始数据层推导。"""
     data = data or {}
     facts = data.get("derived_facts") if isinstance(data.get("derived_facts"), dict) else {}
+    ash = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
     view: dict = {"volume": None, "team": None, "near_inverted": None, "fx": {}, "natgas": None, "lines": []}
 
-    def add_line(value) -> None:
+    for key in ("ashare_volume_trend", "ashare_national_team", "us_yield_curve", "fed_rates"):
+        value = facts.get(key)
         if isinstance(value, dict) and isinstance(value.get("text"), str) and value["text"]:
             view["lines"].append(value["text"])
-
-    for key in ("ashare_volume_trend", "ashare_national_team", "us_yield_curve"):
-        add_line(facts.get(key))
-    add_line(facts.get("fed_rates"))
-    for row in facts.get("fx_facts") or []:
-        add_line(row)
-    for row in facts.get("commodity_facts") or []:
-        add_line(row)
-    for row in facts.get("macro_releases") or []:
-        add_line(row)
-    for row in facts.get("index_facts") or []:
-        add_line(row)
+    for key in ("fx_facts", "commodity_facts", "macro_releases", "index_facts"):
+        for row in facts.get(key) or []:
+            if isinstance(row, dict) and isinstance(row.get("text"), str) and row["text"]:
+                view["lines"].append(row["text"])
     view["indices"] = index_view(facts.get("index_facts"))
 
     # 量能：derived → ashare.turnover_delta_bn 推导 → ashare 缺层时 None（跳过检查）
-    ash = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
     view["breadth"] = ash.get("breadth") if ash.get("session") == "closed" else None   # 盘中家数随时在变，只对收盘
     vol = facts.get("ashare_volume_trend")
     if isinstance(vol, dict):
@@ -73,9 +76,7 @@ def fact_view(data: dict | None) -> dict:
         view["volume_fact"] = vol
     elif data.get("ashare") is not None:
         view["volume"] = "unknown"
-        ashare = data.get("ashare") or {}
-        delta = ashare.get("turnover_delta_bn")
-        prev = ashare.get("prev_turnover_bn")
+        delta, prev = ash.get("turnover_delta_bn"), ash.get("prev_turnover_bn")
         if _is_num(delta):
             if _is_num(prev) and prev and abs(delta) < abs(prev) * 0.01:
                 view["volume"] = "flat"
@@ -87,7 +88,7 @@ def fact_view(data: dict | None) -> dict:
     if isinstance(team, dict):
         view["team"] = team.get("state") or "unknown"
     elif data.get("ashare") is not None:
-        raw = (data.get("ashare") or {}).get("national_team")
+        raw = ash.get("national_team")
         view["team"] = (raw.get("level") if isinstance(raw, dict) else None) or "unknown"
 
     # 美债曲线近端倒挂：derived → yields.US.curve 推导；都没有为 None（跳过检查）
@@ -95,44 +96,33 @@ def fact_view(data: dict | None) -> dict:
     if isinstance(curve_fact, dict) and curve_fact.get("near_inverted") is not None:
         view["near_inverted"] = bool(curve_fact.get("near_inverted"))
     else:
-        us = (data.get("yields") or {}).get("US") or {}
-        curve = us.get("curve") or []
+        curve = ((data.get("yields") or {}).get("US") or {}).get("curve") or []
         if curve:
             levels = {str(label): value for label, _, value in curve if _is_num(value)}
-            short = None
-            for label, tenor, value in curve:
-                if _is_num(tenor) and tenor <= 1 and _is_num(value):
-                    if short is None or tenor < short[0]:
-                        short = (tenor, value)
+            shorts = [(tenor, value) for _, tenor, value in curve if _is_num(tenor) and tenor <= 1 and _is_num(value)]
             view["near_inverted"] = bool(
-                (short and _is_num(levels.get("2Y")) and short[1] > levels["2Y"])
-                or (_is_num(levels.get("2Y")) and _is_num(levels.get("10Y")) and levels["2Y"] > levels["10Y"])
-            )
+                (shorts and _is_num(levels.get("2Y")) and min(shorts)[1] > levels["2Y"])
+                or (_is_num(levels.get("2Y")) and _is_num(levels.get("10Y")) and levels["2Y"] > levels["10Y"]))
 
     # 汇率对：derived fx_facts → fx.pairs → fx.usd 反推（EUR/USD = 1/usd_EUR）
-    for row in facts.get("fx_facts") or []:
-        if isinstance(row, dict) and row.get("pair"):
-            view["fx"][str(row["pair"])] = {"rate": row.get("rate"), "change_pct": row.get("change_pct")}
+    fx_rows = _first(facts.get("fx_facts"), (data.get("fx") or {}).get("pairs"), default=[])
+    view["fx"] = {str(row["pair"]): {"rate": row.get("rate"), "change_pct": row.get("change_pct")}
+                  for row in fx_rows if isinstance(row, dict) and row.get("pair")}
     if not view["fx"]:
-        for row in ((data.get("fx") or {}).get("pairs") or []):
-            if isinstance(row, dict) and row.get("pair"):
-                view["fx"][str(row["pair"])] = {"rate": row.get("rate"), "change_pct": row.get("change_pct")}
-    if not view["fx"]:
-        for row in ((data.get("fx") or {}).get("usd") or []):
+        for row in (data.get("fx") or {}).get("usd") or []:
             if isinstance(row, dict) and row.get("code") in ("EUR", "GBP") and _is_num(row.get("rate")) and row["rate"]:
                 cp = row.get("change_pct")
-                inv = ((1 / (1 + cp / 100)) - 1) * 100 if _is_num(cp) else None
-                view["fx"][f"{row['code']}/USD"] = {"rate": 1.0 / float(row["rate"]), "change_pct": inv}
+                view["fx"][f"{row['code']}/USD"] = {
+                    "rate": 1.0 / float(row["rate"]),
+                    "change_pct": ((1 / (1 + cp / 100)) - 1) * 100 if _is_num(cp) else None,
+                }
 
-    # 美国 Henry Hub 天然气：derived commodity_facts → markets.commodities
-    rows = facts.get("commodity_facts") if isinstance(facts.get("commodity_facts"), list) else []
-    if not rows:
-        rows = (data.get("markets") or {}).get("commodities") or []
+    # 商品：derived commodity_facts → markets.commodities；天然气取 Henry Hub，油价布伦特优先、缺则 WTI
+    rows = _first(facts.get("commodity_facts"), (data.get("markets") or {}).get("commodities"), default=[])
     for row in rows:
         if isinstance(row, dict) and row.get("id") == "natgas":
             view["natgas"] = {"price": row.get("price"), "change_pct": row.get("change_pct")}
             break
-    # 原油方向：布伦特优先，没有用 WTI；都没有为 None（跳过检查）
     view["oil"] = None
     by_id = {row.get("id"): row for row in rows if isinstance(row, dict)}
     for oid in ("brent", "wti"):
@@ -232,6 +222,45 @@ def _story_is_past(story: dict, doc: dict) -> bool:
     return bool(generated and (generated - pub).total_seconds() > 24 * 3600)
 
 
+def _strip_cliches(text: str) -> str:
+    """剥掉标题党 / 穿帮词这类纯修饰成分（「重磅」「炸裂」「材料未提供」），留给兜底标题用。"""
+    out = re.sub(r"^[\s，,、；;：:。！？!?]+", "", _WORDING_RE.sub("", GATE_META_RE.sub("", text))).strip()
+    return re.sub(r"[\s，,、；;：:]+$", "", out)
+
+
+def _fallback_value(field: str, obj: dict, facts: dict, skip: frozenset) -> str:
+    """被删空的字段取值：兜底值同样要过一遍确定性检查，保证残留违规收敛到 0。
+
+    brief 退回标题（标题自己也违规就写「见标题」）；title 从 brief 取事件句，先剥标题党修饰，
+    仍不合格就退回通用标题「今日要闻」；其它字段直接置空串（reason 空串由调用方删掉该条关联）。
+    """
+    if field == "brief":
+        title = str(obj.get("title") or "").strip()
+        return title if title and not find_violations(title, facts, skip) else "见标题"
+    if field == "title":
+        brief = str(obj.get("brief") or "")
+        for candidate in filter(None, (_fallback_title(brief), _strip_cliches(_fallback_title(brief)))):
+            if candidate != "见标题" and not find_violations(candidate, facts, skip):
+                return candidate
+        return "今日要闻"
+    return ""
+
+
+def _normalize_text(text: str, field: str, facts: dict, *, in_threads: bool) -> tuple[str, int]:
+    """确定性前处理链：修点位 % / 去报道钟点 / 对齐成交额与家数 / 补股指口径。"""
+    text, count = fix_index_percent(text)
+    if in_threads:
+        text, extra = strip_report_clock(text)
+        count += extra
+    for sync, arg in ((sync_turnover_figures, facts.get("volume_fact")), (sync_breadth_figures, facts.get("breadth"))):
+        text, extra = sync(text, arg)
+        count += extra
+    if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
+        text, extra = annotate_index_basis(text, facts.get("indices"))
+        count += extra
+    return text, count
+
+
 def apply_fact_gate(doc: dict, client=None) -> dict:
     """对 doc 就地执行语义事实闸门，返回报告并写 stats.gate_violations/gate_fixed。"""
     report = {"found": 0, "fixed": 0, "rewrites": 0, "drops": 0, "residual": 0}
@@ -268,24 +297,14 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if is_title and _title_needs_repair(text):
             repaired = _repair_title_text(text, context)
             if repaired != text:
-                text = repaired
-                obj[field] = repaired
+                text = obj[field] = repaired
                 report["found"] += 1
                 report["fixed"] += 1
-        text, n_pct = fix_index_percent(text)
-        if field == "note" and id(obj) in thread_ids:
-            text, n_clock = strip_report_clock(text)
-            n_pct += n_clock
-        text, n_turn = sync_turnover_figures(text, facts.get("volume_fact"))
-        text, n_breadth = sync_breadth_figures(text, facts.get("breadth"))
-        n_pct += n_turn + n_breadth
-        if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
-            text, n_basis = annotate_index_basis(text, facts.get("indices"))
-            n_pct += n_basis
-        if n_pct:
+        text, nudged = _normalize_text(text, field, facts, in_threads=field == "note" and id(obj) in thread_ids)
+        if nudged:
             obj[field] = text
-            report["found"] += n_pct
-            report["fixed"] += n_pct
+            report["found"] += nudged
+            report["fixed"] += nudged
         problems = find_violations(text, field_facts, skip)
         if not problems:
             continue
@@ -298,7 +317,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             fixed_text = None   # 超长的改写不算修好（曾把标题改成 49 字的行情罗列）
         if fixed_text is not None and is_title:
             fixed_text = _repair_title_text(fixed_text, context)
-        if fixed_text is not None and fixed_text.strip() and not (is_title and _title_needs_repair(fixed_text)) and not find_violations(fixed_text, field_facts, skip):   # 空串不算修好
+        if fixed_text is not None and fixed_text.strip() and not (is_title and _title_needs_repair(fixed_text)) \
+                and not find_violations(fixed_text, field_facts, skip):   # 空串不算修好
             obj[field] = fixed_text
             report["fixed"] += len(problems)
             report["rewrites"] += 1
@@ -306,21 +326,11 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         cleaned = _drop_violating_sentences(text, field_facts, skip)
         report["drops"] += 1
         report["fixed"] += len(problems)
-        if cleaned:
-            obj[field] = cleaned
-        elif field in ("market_reaction", "watch_next", "why"):
-            obj[field] = ""
-        elif field == "brief":
-            obj[field] = str(obj.get("title") or "").strip() or "见标题"
-        elif field == "title":
-            obj[field] = _fallback_title(str(obj.get("brief") or ""))
-        elif field == "reason":
-            obj[field] = ""
+        kept = cleaned or _fallback_value(field, obj, field_facts, skip)
+        obj[field] = kept
+        if field == "reason" and not kept:
             bad_links.add(id(obj))
-        else:
-            obj[field] = ""
-        if find_violations(obj.get(field) or "", field_facts, skip):
-            report["residual"] += len(find_violations(obj[field], field_facts, skip))
+        report["residual"] += len(find_violations(kept, field_facts, skip))
 
     if bad_links:
         doc["links"] = [link for link in doc.get("links") or [] if id(link) not in bad_links]

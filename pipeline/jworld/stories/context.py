@@ -62,29 +62,29 @@ def _parse_iso(value) -> datetime | None:
         return None
 
 
-def _valid_published_time(value, generated=None) -> datetime | None:
+_STAMP_FMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _utc(value) -> datetime | None:
+    """解析成 UTC 时刻：无时区的按 UTC 解释，解析不了返回 None。"""
     when = _parse_iso(value)
     if when is None:
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    else:
-        when = when.astimezone(timezone.utc)
-    run_at = _parse_iso(generated)
-    if run_at is not None:
-        if run_at.tzinfo is None:
-            run_at = run_at.replace(tzinfo=timezone.utc)
-        else:
-            run_at = run_at.astimezone(timezone.utc)
-        if when > run_at + _FUTURE_GRACE:
-            return None
-    return when
+    return when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
+
+
+def _valid_published_time(value, generated=None) -> datetime | None:
+    when = _utc(value)
+    if when is None:
+        return None
+    run_at = _utc(generated)
+    return None if run_at is not None and when > run_at + _FUTURE_GRACE else when
 
 
 def published_at(value, generated=None) -> str | None:
     """规范化报道时间，超过本轮生成时刻 10 分钟的脏时间视为缺失。"""
     when = _valid_published_time(value, generated)
-    return when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
+    return when.strftime(_STAMP_FMT) if when else None
 
 
 def publication_bounds(
@@ -99,24 +99,15 @@ def publication_bounds(
     stamps = [when for when in stamps if when is not None]
     if not stamps:
         return None, None
-    return (
-        min(stamps).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        max(stamps).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    )
+    return min(stamps).strftime(_STAMP_FMT), max(stamps).strftime(_STAMP_FMT)
 
 
 def merge_time_values(values: Iterable[object], newest: bool) -> str | None:
     """在去重合并时按时间取最早或最新值，并统一输出格式。"""
-    stamps = [_parse_iso(value) for value in values]
-    stamps = [when for when in stamps if when is not None]
+    stamps = [when for when in (_utc(value) for value in values) if when is not None]
     if not stamps:
         return None
-    stamps = [
-        when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
-        for when in stamps
-    ]
-    selected = max(stamps) if newest else min(stamps)
-    return selected.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (max(stamps) if newest else min(stamps)).strftime(_STAMP_FMT)
 
 
 def is_opinion_title(title: str | None) -> bool:
@@ -235,11 +226,14 @@ class StageMeta:
 
     `decay_applied` 是已经打过的折扣系数（1.0 表示没打过），不是布尔标记：
     幂等要求记录当前折扣力度，才能算出「还差多少」而不是重复打折。
+    `base_importance` 是**衰减前**的重要性：多次衰减（25h 打 0.8、37h 再收紧到 0.6）都按
+    `base_importance × target` 一次算到位，避免在中间结果上乘除、把四舍五入误差越滚越大。
     """
 
     min_hours_ago: float | None = None
     superseded: bool = False
     decay_applied: float = 1.0
+    base_importance: float | None = None
     uncapped_importance: float | None = None
     all_opinion: bool = False
 
