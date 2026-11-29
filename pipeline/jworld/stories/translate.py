@@ -58,25 +58,20 @@ _CALENDAR_TERMS = {
     "remarks": "讲话",
 }
 
-
 # 日程汉化提示词版本：改提示词或要翻的字段时 +1，缓存键随之变化，不会命中旧版只译标题的英文缓存
 _CALENDAR_ZH_VERSION = 2
+# 每行要翻的字段；以前只取 title_en/title/topic 中第一个非空值，讲话人和议题因此一直是英文
+_CALENDAR_FIELDS = {"economic": ("title",), "fed_speakers": ("speaker", "topic", "title")}
 
 
 def _has_cjk(value: str) -> bool:
     return any("\u4e00" <= char <= "\u9fff" for char in value)
 
 
-def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
-    """日程展示字段转中文：经济数据的 title，美联储讲话的 speaker / topic / title；英文原文留在 *_en。"""
-    if not isinstance(calendar, dict):
-        return calendar
-    out = json.loads(json.dumps(calendar, ensure_ascii=False))
-    # 每行要翻的字段；以前只取 title_en/title/topic 中第一个非空值，讲话人和议题因此一直是英文
-    fields = {"economic": ("title",), "fed_speakers": ("speaker", "topic", "title")}
-    english: set[str] = set()
-    for section, keys in fields.items():
-        for row in out.get(section) or []:
+def _translate_fields(calendar: dict):
+    """逐行产出 (row, 字段名, 英文原文)；展示字段已是中文的跳过。"""
+    for section, keys in _CALENDAR_FIELDS.items():
+        for row in calendar.get(section) or []:
             if not isinstance(row, dict):
                 continue
             for key in keys:
@@ -84,7 +79,15 @@ def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
                     continue
                 value = str(row.get(f"{key}_en") or row.get(key) or "").strip()
                 if value and not _has_cjk(value):
-                    english.add(value)
+                    yield row, key, value
+
+
+def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
+    """日程展示字段转中文：经济数据的 title，美联储讲话的 speaker / topic / title；英文原文留在 *_en。"""
+    if not isinstance(calendar, dict):
+        return calendar
+    out = json.loads(json.dumps(calendar, ensure_ascii=False))
+    english = {value for _, _, value in _translate_fields(out)}
     mapping: dict = {}
     if english and client is not None:
         try:
@@ -109,18 +112,9 @@ def translate_calendar(client: LLMClient, calendar: dict | None) -> dict | None:
                 return replacement
         return value
 
-    for section, keys in fields.items():
-        for row in out.get(section) or []:
-            if not isinstance(row, dict):
-                continue
-            for key in keys:
-                if _has_cjk(str(row.get(key) or "")):
-                    continue  # 展示字段已是中文
-                original = str(row.get(f"{key}_en") or row.get(key) or "").strip()
-                if not original or _has_cjk(original):
-                    continue
-                row[f"{key}_en"] = original
-                zh = str(mapping.get(original) or "").strip()
-                # 讲话人译不出来就保留英文人名，不用「讲话」之类的泛词顶替
-                row[key] = zh or (original if key == "speaker" else fallback(original))
+    for row, key, original in _translate_fields(out):
+        row[f"{key}_en"] = original
+        zh = str(mapping.get(original) or "").strip()
+        # 讲话人译不出来就保留英文人名，不用「讲话」之类的泛词顶替
+        row[key] = zh or (original if key == "speaker" else fallback(original))
     return out
