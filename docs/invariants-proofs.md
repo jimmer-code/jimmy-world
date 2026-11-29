@@ -6,7 +6,7 @@
 
 - 适用代码：`pipeline/jworld/` 与 `web/js/`（当前 HEAD）。
 - 验证入口：`cd pipeline && PYTHONPATH=. .venv/bin/pytest tests/test_invariants_formal.py -v`
-- 当前结果：34 项 = **23 passed + 11 xfailed**，0 failed / 0 unexpected pass，约 1 s。
+- 当前结果：34 项 = **34 passed, 0 xfailed, 0 failed**，约 0.9 s（A1–A10 与 A14 全部 11 项代码反例已修复并从 `xfail` 提升为常绿正式断言；A11–A13 固化真实契约）。
 - 全部断言零网络、零 LLM、零文件写入；Node 部分只拉起一次 `node --input-type=module`。
 
 记号约定：`𝔹 = {⊤, ⊥}`，`ℝ` 为实数，`ℕ` 为非负整数；`⌊·⌋` 为向下取整，

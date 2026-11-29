@@ -556,9 +556,11 @@ def test_b9_bigram_jaccard_symmetry_range_and_monotonicity():
     assert edition.bigram_jaccard("同一件事", "同一件事") == 1.0
     assert edition.bigram_jaccard("同一 件事", "同一件事") == 1.0   # 空白归一
 
+    from jworld import kit
+
     # 定义式：非空时 J(A,B)·|A∪B| == |A∩B|
     for left, right in itertools.product(texts, repeat=2):
-        set_left, set_right = edition._bigrams(left), edition._bigrams(right)
+        set_left, set_right = kit.bigrams(left), kit.bigrams(right)
         if set_left and set_right:
             union = len(set_left | set_right)
             assert math.isclose(
@@ -568,7 +570,7 @@ def test_b9_bigram_jaccard_symmetry_range_and_monotonicity():
 
     # A ⊆ B ⊆ C 时 J(A,C) ≤ J(B,C)（同属 C 的子集，比值随基数单调）
     for a, b, c in itertools.product(texts, repeat=3):
-        set_a, set_b, set_c = edition._bigrams(a), edition._bigrams(b), edition._bigrams(c)
+        set_a, set_b, set_c = kit.bigrams(a), kit.bigrams(b), kit.bigrams(c)
         if set_c and set_a <= set_b <= set_c:
             assert edition.bigram_jaccard(a, c) <= edition.bigram_jaccard(b, c) + 1e-12
 
@@ -821,7 +823,7 @@ def test_b15_js_merge_calendar_past_edition_isolation():
 
 
 # ======================================================================
-# A1–A14 · 形式化反例回归（A1–A10 已修复翻绿；A14 待 A1a 合入后翻绿）
+# A1–A14 · 形式化反例回归（A1–A10、A14 已全部修复翻绿；A11–A13 固化真实契约）
 # ======================================================================
 def test_counterexample_a1_gate_fallback_convergence():
     doc = {
@@ -971,7 +973,6 @@ def test_counterexample_a13_imp_from_importance_pigeonhole_non_strict_monotonici
     assert any(left == right for left, right in zip(mapping, mapping[1:]))
 
 
-@pytest.mark.xfail(strict=True, reason="COUNTEREXAMPLE A14: 脏未来收盘时间未钳制；first_seen 可晚于 generated")
 def test_counterexample_a14_dirty_future_close_and_first_seen_monotonic():
     at = datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc)
     rows = basis.index_rows_at({"indices": [{
