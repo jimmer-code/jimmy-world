@@ -1,11 +1,7 @@
 """PortWatch 海上咽喉要道数据层。"""
-
 from __future__ import annotations
-
 from datetime import datetime, timedelta, timezone
-
 from .base import _pkg_attr, arcgis
-
 # 顺序与 PortWatch 的 source 表一致
 CHOKEPOINT_NAMES = [
     ("Suez Canal", "苏伊士运河"),
@@ -38,14 +34,9 @@ CHOKEPOINT_NAMES = [
     ("Kerch Strait", "刻赤海峡"),
 ]
 CHOKEPOINT_ZH = dict(CHOKEPOINT_NAMES)
-
-
 def _asof(value) -> str:
-    if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(value / 1000, timezone.utc).date().isoformat()
+    if isinstance(value, (int, float)): return datetime.fromtimestamp(value / 1000, timezone.utc).date().isoformat()
     return str(value)[:10]
-
-
 def chokepoints(now: datetime | None = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     fetch_arcgis = _pkg_attr("arcgis", arcgis)
@@ -66,13 +57,10 @@ def chokepoints(now: datetime | None = None) -> list[dict]:
     out = []
     for port in ref:
         rows = sorted(by_port.get(port["portid"], []), key=lambda r: r["date"])
-        if len(rows) < 14:
-            continue
+        if len(rows) < 14: continue
         last7, prev = rows[-7:], rows[-35:-7]
-
         def avg(rows_: list[dict], key: str) -> float:
             return sum((row.get(key) or 0) for row in rows_) / max(len(rows_), 1)
-
         name = port["portname"]
         asof = _asof(rows[-1]["date"])
         try:

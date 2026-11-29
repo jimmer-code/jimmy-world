@@ -1,12 +1,8 @@
 """地震与自然灾害数据层。"""
-
 from __future__ import annotations
-
 import json
 from datetime import datetime, timedelta, timezone
-
 from .base import _pkg_attr, get
-
 def quakes(now: datetime | None = None) -> list[dict]:
     doc = json.loads(_pkg_attr("get", get)("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson"))
     out = []
@@ -27,8 +23,6 @@ def quakes(now: datetime | None = None) -> list[dict]:
             }
         )
     return sorted(out, key=lambda q: -(q["mag"] or 0))
-
-
 def disasters(now: datetime | None = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     doc = json.loads(_pkg_attr("get", get)("https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP"))
@@ -44,8 +38,7 @@ def disasters(now: datetime | None = None) -> list[dict]:
         end = props.get("todate") or props.get("fromdate")
         try:
             ended = datetime.fromisoformat(end).replace(tzinfo=timezone.utc)
-            if ended < now - timedelta(days=7):
-                continue
+            if ended < now - timedelta(days=7): continue
         except (TypeError, ValueError):
             pass
         lng, lat = (feature.get("geometry") or {}).get("coordinates", [None, None])[:2]
