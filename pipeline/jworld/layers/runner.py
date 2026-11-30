@@ -16,6 +16,7 @@ from .cache import (
 from .calendar import calendar
 from .chokepoints import chokepoints
 from .facts import compute_derived_facts
+from .fed_hawk_dove import fed_hawk_dove
 from .fed_rates import fed_rates
 from .fx import fx
 from .hazards import disasters, quakes
@@ -36,6 +37,7 @@ LAYERS = [
     LayerSpec("ashare", ashare, "dict"),
     LayerSpec("calendar", calendar, "dict"),
     LayerSpec("fed_rates", fed_rates, "dict"),
+    LayerSpec("fed_hawk_dove", fed_hawk_dove, "dict"),
     LayerSpec("us_macro", us_macro, "dict"),
 ]
 def _sync_sse_single_source(out: dict) -> None:

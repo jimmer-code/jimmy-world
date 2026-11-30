@@ -62,6 +62,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
     "calendar":    { "asof": "ISO", "window_label": "...", "economic": [], "fed_speakers": [], "earnings": [] },
     "fed_rates":   { "asof": "ISO", "source": "polymarket|kalshi", "current": { "low": 3.75, "high": 4.0, "effr": 3.88 }, "next_meeting": { "id": "2026-12", "date": "2026-12-09", "release_at": "ISO", "time_bj": "YYYY-MM-DD HH:MM", "has_sep": true, "outcomes": [], "consensus": {}, "scenarios": {} }, "meetings": [], "last_decision": {}, "dot_plot": {} },
     "us_macro":    { "asof": "ISO", "source": "fred", "items": [{ "id": "cpi", "series": "CPIAUCSL", "name": "CPI 同比", "value": 3.7, "prev": 3.4, "change": 0.3, "unit": "%", "freq": "M|Q|W", "period": "YYYY-MM-DD", "spark": [], "url": "..." }] },
+    "fed_hawk_dove": { "asof": "ISO", "date": "YYYY-MM-DD", "index": 3.19, "stance": "hawkish|dovish|neutral", "flow": 2.69, "dispersion": 1.65, "last_meeting": { "date": "2026-10-28", "decision": "hold", "index": 2.61 }, "change_since_meeting": 0.58, "next_meeting": "2026-12-09", "history": [["YYYY-MM-DD", 3.19]], "decisions": [{ "date": "2026-09-16", "decision": "hike|cut|hold", "bp": 25 }], "source": "macromargin", "source_label": "宏观边际 MacroMargin", "url": "..." },
     "derived_facts": { "macro_releases": [], "ashare_volume_trend": {}, "ashare_national_team": {}, "us_yield_curve": {}, "fx_facts": [], "commodity_facts": [], "index_facts": [], "fed_rates": {} }
   },
   "data_notes": { "ashare": "", "calendar": "", "markets": "", "chokepoints": "", "yields": "", "fx": "", "quakes": "" }
@@ -78,6 +79,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
   - `ashare.turnover_delta_bn == round(turnover_bn - prev_turnover_bn, 2)`；`prev <= 0` 或 `intraday` 时 `ashare_volume_trend.state = "unknown"`。
   - `us_yield_curve.spread_3m10y_bp` 仅在曲线含 `3M (0.25)` 期限时输出，否则 `null`；`fx` 换算严防零/非有限分母。
   - `laggards[].lead_stock` 非空时必有 `lead_pct <= 0`。
+  - `fed_hawk_dove` 来自宏观边际 MacroMargin 公开 JSON（`ocmacro.com/data/fed-hawk-dove.json`，免注册、注明出处可免费引用）：`index` ∈ [−10, +10]，正鹰负鸽、与加息降息基点无关；`stance` 按 `index` 正负确定性给出；`change_since_meeting == round(index - last_meeting.index, 2)`；`history` 为近 365 天读数升序，`decisions` 为同期议息结果（`hold` 的 `bp=0`）。
 - **时间线、衰减与热度**：
   - `world-feed.json` 硬截断 `NEWS_HOURS + WORLD_FEED_GRACE_HOURS`；跨转折点反转簇对中较旧簇标 `superseded`，不进 `top`。
   - 重要性按最新报道年龄衰减（>24h ×0.8，>36h ×0.6，基于不可变 `base_importance` 防跨版二次舍入漂移）。

@@ -8,6 +8,7 @@ from .basis import _bj_basis, _exchange_session, basis_tag, index_rows_at
 from .cache import LAYER_CACHE_TTL_S
 from .calendar import _calendar_fetch, _is_relevant_fed_event, _translate_earnings_names, calendar
 from .chokepoints import CHOKEPOINT_NAMES, chokepoints
+from .fed_hawk_dove import fed_hawk_dove, parse_hawk_dove
 from .facts import _fact_indices, _fact_move_text, compute_derived_facts
 from .fx import _fx_cny, _fx_pairs, fx
 from .markets import _east_index_rows, _sina_market_fields, markets

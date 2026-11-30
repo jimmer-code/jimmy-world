@@ -271,7 +271,7 @@ def _check_data(data: dict, err) -> None:
           (("name", "name_zh"), bool, "缺少 name/name_zh", True),
           (("lag_days",), lambda v: v is None or (_is_int(v) and v >= 0), "必须是非负整数"))
     _check_obj(data, "data", err,
-               (("yields", "fx", "markets", "ashare", "calendar", "us_macro"),
+               (("yields", "fx", "markets", "ashare", "calendar", "us_macro", "fed_hawk_dove"),
                 lambda v: v is None or isinstance(v, dict), "必须是对象或 null"),
                (("derived_facts",), lambda v: v is None or isinstance(v, dict), "必须是对象或 null"))
     if isinstance(data.get("ashare"), dict):
@@ -290,6 +290,9 @@ def _check_data(data: dict, err) -> None:
             not isinstance(r, dict) or not isinstance(r.get("id"), str) or not _is_num(r.get("value"))
             for r in us_macro["items"])):
         err("data.us_macro.items 必须是数组，且每项含 id 与数值 value")
+    hawk_dove = data.get("fed_hawk_dove")
+    if isinstance(hawk_dove, dict) and (not _is_num(hawk_dove.get("index")) or not isinstance(hawk_dove.get("history"), list)):
+        err("data.fed_hawk_dove 必须含数值 index 与 history 数组")
     if data.get("fed_rates") is not None:
         _check_fed_rates(data["fed_rates"], err)
     markets = data.get("markets")

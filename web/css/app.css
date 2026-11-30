@@ -785,8 +785,46 @@ input { caret-color: var(--accent); }
 .fl-txt b { font-weight: 600; color: var(--ink); }
 .fl-badge { flex: none; font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); }
 .fl-badge.hawkish, .fl-badge.dovish { color: var(--warn); }
-/* 右栏：官方 SEP 点阵图 */
+/* 右栏：官方 SEP 点阵图 + 官员鹰鸽指数 */
+.fed-right { display: grid; gap: 22px; min-width: 0; }
 .fed-dots { display: grid; gap: 10px; min-width: 0; }
+/* 官员鹰鸽指数：橙 = 偏鹰、蓝 = 偏鸽（不套红涨绿跌，鹰鸽没有好坏；蓝色固定不跟 --accent，节日主题改强调色时也分得清） */
+.fed-hd { --hawk: var(--warn); --dove: #2f6fc0; display: grid; gap: 10px; min-width: 0; }
+[data-theme="dark"] .fed-hd { --dove: #5ea4ff; }
+.hd-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+.hd-val { display: flex; align-items: baseline; gap: 8px; }
+.hd-val strong { font-size: clamp(24px, 2.6vw, 30px); font-weight: 600; letter-spacing: -0.03em; line-height: 1; color: var(--ink); }
+.hd-val strong.is-hawkish { color: var(--hawk); }
+.hd-val strong.is-dovish { color: var(--dove); }
+.hd-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); }
+.hd-tag.is-hawkish { color: var(--hawk); background: color-mix(in srgb, var(--hawk) 12%, transparent); }
+.hd-tag.is-dovish { color: var(--dove); background: color-mix(in srgb, var(--dove) 12%, transparent); }
+.hd-stats { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--ink-2); }
+.hd-stats b { font-weight: 600; color: var(--ink); }
+.hd-stats i { font-style: normal; color: var(--ink-3); }
+.hd-scale { display: grid; gap: 4px; }
+.hd-track { position: relative; display: block; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--dove) 55%, transparent), var(--fill-2) 50%, color-mix(in srgb, var(--hawk) 55%, transparent)); }
+.hd-track i { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--surface); border: 2px solid var(--ink); box-shadow: 0 0 0 2px var(--surface); }
+.hd-ends { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--ink-3); }
+.hd-ends em { font-style: normal; }
+.hd-wrap { padding: 10px 12px 6px; border-radius: var(--r-md); background: var(--sunk); }
+.hd-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hd-g { stroke: var(--line-2); stroke-width: 0.8; stroke-dasharray: 2 3; }
+.hd-g.is-zero { stroke: var(--ink-3); stroke-dasharray: none; opacity: 0.7; }
+.hd-yl { font-size: 10.5px; fill: var(--ink-3); text-anchor: end; }
+.hd-xl { font-size: 10.5px; fill: var(--ink-3); text-anchor: middle; }
+.hd-st-hawk { stop-color: var(--hawk); }
+.hd-st-dove { stop-color: var(--dove); }
+.hd-area { fill-opacity: 0.14; stroke: none; }
+.hd-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.hd-pt { stroke: var(--surface); stroke-width: 1.5; fill: var(--ink); }
+.hd-pt.is-hawkish, .hd-mk.is-hike { fill: var(--hawk); }
+.hd-pt.is-dovish, .hd-mk.is-cut { fill: var(--dove); }
+.hd-pl { font-size: 11.5px; font-weight: 700; fill: var(--ink); }
+.hd-pl.is-hawkish { fill: var(--hawk); }
+.hd-pl.is-dovish { fill: var(--dove); }
+.hd-mk.is-hold { fill: var(--ink-3); }
+.hd-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ink-3); }
 .fd-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .fd-head h4 { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ink); }
 .fd-meta { font-size: var(--fs-xs); color: var(--ink-3); }
