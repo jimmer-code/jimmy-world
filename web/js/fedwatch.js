@@ -1,5 +1,6 @@
 // 美联储利率预期与 FOMC：版次数据的纯函数渲染，不碰 DOM，Node 可直接导入测试。
 import { esc, fmtNum, num, dateMD, icon } from "./util.js";
+import { hawkDoveHtml } from "./hawkdove.js";
 
 const SURPRISE_ZH = { hawkish: "高于预期（偏鹰）", dovish: "低于预期（偏鸽）", inline: "符合预期" };
 const fixed = (v, d = 2) => Number.isFinite(num(v)) ? num(v).toFixed(d) : "";
@@ -229,12 +230,15 @@ export function fedCard(ed, live = {}) {
   const volume = volumeText(meeting.volume_usd);
   const kalshi = meeting.kalshi_consensus;
   const dotPlot = dotPlotHtml(fed.dot_plot, cur);
+  const hd = ed?.data?.fed_hawk_dove;
+  const hawkDove = hawkDoveHtml(hd);
+  const right = dotPlot || hawkDove ? `<div class="fed-right">${dotPlot}${hawkDove}</div>` : "";
   const polyUrl = fed.dashboard_url || "https://polymarket.com/zh/dashboards/fed-rates";
   const sepUrl = fed.dot_plot?.url || "";
   const sepTag = meeting.has_sep ? " · 含点阵图" : "";
   const target = targetPhrase(cons);
 
-  return `<article class="tile brief t-fed" id="baro-fed"> <header class="tile-h"><h3>美联储利率预期与 FOMC</h3>${curRange ? `<span class="pill num">现行 ${esc(curRange)}</span>` : ""} <span class="sub">下次决议 ${when ? `<span class="num">${esc(when)}</span>` : "—"}${until ? `<em>${esc(until)}</em>` : ""}${sepTag}</span></header> ${liveBanner(overlay)} <div class="fed-body${dotPlot ? " has-dots" : ""}"> <section class="fed-left"> <div class="fed-hero"> <div class="fed-hv"><b>${esc(cons.label)}</b><strong class="num">${pct(cons.prob)}</strong></div> <div class="fed-hs">${target ? `<span>${esc(target)}</span>` : ""}${delta ? `<span class="fed-dl num">${esc(delta)}</span>` : ""}</div> </div> ${barsHtml(meeting.outcomes, cons.key)} <div class="fed-scens">${scenarioCell("若高于预期（偏鹰）", scenarios.hawkish)}${scenarioCell("若低于预期（偏鸽）", scenarios.dovish)}</div> ${followPathHtml(fed.meetings, meeting.id)} ${lastRowHtml(fed.last_decision)} </section> ${dotPlot} </div> <footer class="fed-foot"> <span>市场预期：${esc(fed.source_label || "Polymarket")}${volume ? `（成交 ${esc(volume)}）` : ""}</span> ${kalshi?.label ? `<span>Kalshi：${esc(kalshi.label)} <span class="num">${pct(kalshi.prob)}</span></span>` : ""} <span class="fed-links"> <a href="${esc(polyUrl)}" target="_blank" rel="noopener noreferrer">Polymarket 利率看板${icon("external", 13)}</a> ${sepUrl ? `<a href="${esc(sepUrl)}" target="_blank" rel="noopener noreferrer">美联储 SEP 原文${icon("external", 13)}</a>` : ""} </span> </footer> </article>`;
+  return `<article class="tile brief t-fed" id="baro-fed"> <header class="tile-h"><h3>美联储利率预期与 FOMC</h3>${curRange ? `<span class="pill num">现行 ${esc(curRange)}</span>` : ""} <span class="sub">下次决议 ${when ? `<span class="num">${esc(when)}</span>` : "—"}${until ? `<em>${esc(until)}</em>` : ""}${sepTag}</span></header> ${liveBanner(overlay)} <div class="fed-body${right ? " has-dots" : ""}"> <section class="fed-left"> <div class="fed-hero"> <div class="fed-hv"><b>${esc(cons.label)}</b><strong class="num">${pct(cons.prob)}</strong></div> <div class="fed-hs">${target ? `<span>${esc(target)}</span>` : ""}${delta ? `<span class="fed-dl num">${esc(delta)}</span>` : ""}</div> </div> ${barsHtml(meeting.outcomes, cons.key)} <div class="fed-scens">${scenarioCell("若高于预期（偏鹰）", scenarios.hawkish)}${scenarioCell("若低于预期（偏鸽）", scenarios.dovish)}</div> ${followPathHtml(fed.meetings, meeting.id)} ${lastRowHtml(fed.last_decision)} </section> ${right} </div> <footer class="fed-foot"> <span>市场预期：${esc(fed.source_label || "Polymarket")}${volume ? `（成交 ${esc(volume)}）` : ""}</span> ${kalshi?.label ? `<span>Kalshi：${esc(kalshi.label)} <span class="num">${pct(kalshi.prob)}</span></span>` : ""} <span class="fed-links"> <a href="${esc(polyUrl)}" target="_blank" rel="noopener noreferrer">Polymarket 利率看板${icon("external", 13)}</a> ${sepUrl ? `<a href="${esc(sepUrl)}" target="_blank" rel="noopener noreferrer">美联储 SEP 原文${icon("external", 13)}</a>` : ""} ${hawkDove && hd.url ? `<a href="${esc(hd.url)}" target="_blank" rel="noopener noreferrer">鹰鸽指数来源：${esc(hd.source_label || "宏观边际 MacroMargin")}${icon("external", 13)}</a>` : ""} </span> </footer> </article>`;
 }
 
 export function fedRailBlock(ed, live = {}) {
