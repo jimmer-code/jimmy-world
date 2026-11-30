@@ -195,6 +195,7 @@ console.log(JSON.stringify({
         commodities: [
           { id: "brent", name: "布伦特原油", price: 86.5, change_pct: -0.2, trade_date: "2026-11-25" },
           { id: "gold", name: "黄金", price: 4100, change_pct: 0.4 },
+          { id: "gold_cny", name: "上海黄金", price: 784.93, change_pct: 0.12, unit: "元/克", trade_date: "2026-11-25" },
         ] },
       fx: { asof: "2026-11-25T01:19:00Z", usd: [{ code: "CNY", name: "人民币", rate: 6.66, change_pct: 0.1, date: "2026-11-25" }] },
       yields: { US: { date: "2026-11-24", curve: [["10Y", 10, 4.92]] } },
@@ -226,8 +227,10 @@ def test_frontend_session_and_history_labels():
     pulse = out["pulse"]
     assert "11/24 收盘" in pulse                 # 上证（prev_close）带明确交易日
     assert "11/25 05:00 收盘" in pulse           # 美股指数按北京时间口径
-    assert "11/25" in pulse                      # 原油 trade_date
-    assert "11/25 09:19" in pulse                # 黄金 / 美元人民币退回 asof 北京时间
+    assert "11/25" in pulse                      # 原油 / 上海黄金 trade_date
+    assert "784.9 元/克" in pulse                # 脉搏条优先展示国内黄金价格
+    assert "4,100 美元/盎司" not in pulse         # 有上海黄金时不再用美元金价代替
+    assert "11/25 09:19" in pulse                # 美元人民币退回 asof 北京时间
     assert "11/24" in pulse                      # 美债 10 年期日期
     assert out["hist_09"] == "11/24 09:00" and out["hist_21"] == "11/24 21:00"
     assert out["hist_legacy"] == "11/20 早报"

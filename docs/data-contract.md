@@ -51,7 +51,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
     "chokepoints": [{ "name": "...", "name_zh": "...", "lat": 0, "lng": 0, "week": 2.3, "base": 3.8, "tanker": 1.1, "container": 0.2, "asof": "YYYY-MM-DD", "lag_days": 9, "spark": [] }],
     "yields":      { "US": { "date": "YYYY-MM-DD", "curve": [["2Y", 2, 4.63], ["10Y", 10, 4.92]] } }, // US/DE/JP/CN
     "fx":          { "asof": "ISO", "usd": [], "cny": [{ "code": "USD", "name": "美元", "per": 1, "rate": 6.6621, "change_pct": -0.07 }], "pairs": [{ "pair": "EUR/USD", "name": "欧元兑美元", "rate": 1.0959, "change_pct": 0.53 }] },
-    "markets":     { "asof": "ISO", "commodities": [{ "id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.6, "change_pct": 2.27, "unit": "美元/百万英热", "trade_date": "YYYY-MM-DD" }],
+    "markets":     { "asof": "ISO", "commodities": [{ "id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.6, "change_pct": 2.27, "unit": "美元/百万英热", "trade_date": "YYYY-MM-DD" }, { "id": "gold_cny", "name": "上海黄金", "price": 784.93, "change_pct": 0.12, "unit": "元/克", "trade_date": "YYYY-MM-DD" }], // gold_cny 为上金所 Au99.99（新浪 gds_AU9999），与国际 gold 并存
                      "indices": [{ "id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "region": "americas", "iso": "USA", "trade_date": "YYYY-MM-DD", "session": "intraday|close", "bj_time": "YYYY-MM-DD HH:MM" }],
                      "crypto": [], "dxy": { "name": "美元指数", "price": 104.24, "change_pct": -0.08 },
                      "world": [{ "iso": "KOR", "label": "韩", "name": "韩国KOSPI", "price": 5006.03, "change_pct": 6.32, "trade_date": "YYYY-MM-DD", "session": "close", "extra": [] }] },

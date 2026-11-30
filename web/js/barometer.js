@@ -49,7 +49,7 @@ function findMk(list, ids, re) { return (list || []).find((x) => ids.includes(St
 const MK = { spx: [["spx", "sp500", "gspc"], /标普/], ndx: [["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/],
   dji: [["dji", "djia", "dow"], /道琼斯|道指/], hsi: [["hsi"], /恒生/],
   sse: [["sse", "shcomp", "000001", "ssec"], /上证/], n225: [["n225"], /日经/],
-  brent: [["brent"], /布伦特/], gold: [["gold", "xau"], /黄金/],
+  brent: [["brent"], /布伦特/], gold_cny: [["gold_cny"], /上海黄金|沪金99/], gold: [["gold", "xau"], /黄金/],
 }; const mk = (list, key) => findMk(list, MK[key][0], MK[key][1]);
 
 /* ---------- A 股 ---------- */
@@ -334,10 +334,13 @@ export function renderPulse(ed, geo) { const d = ed?.data || {};
 
   const us = [];
   if (m) { const tsub = (x) => mkSub(x, today);
-    const csub = (x) => tsub(x) || asofSub(m.asof); const rows = [["indices", "spx", "标普500", 0], ["indices", "ndx", "纳指", 0], ["indices", "hsi", "恒生指数", 0], ["commodities", "brent", "原油", 2], ["commodities", "gold", "黄金", 0]];
+    const csub = (x) => tsub(x) || asofSub(m.asof); const rows = [["indices", "spx", "标普500", 0], ["indices", "ndx", "纳指", 0], ["indices", "hsi", "恒生指数", 0], ["commodities", "brent", "原油", 2]];
     for (const [src, key, label, d] of rows) { const x = mk(m[src], key);
       if (x) us.push([key === "spx" ? x.name || label : label, fmtNum(num(x.price), d), x.change_pct, "baro-markets", src === "indices" ? tsub(x) : csub(x)]);
     }
+    const goldCny = mk(m.commodities, "gold_cny"), gold = mk(m.commodities, "gold");
+    if (goldCny) us.push(["黄金", `${fmtNum(num(goldCny.price))} 元/克`, goldCny.change_pct, "baro-markets", csub(goldCny)]);
+    else if (gold) us.push(["黄金", `${fmtNum(num(gold.price), 0)} 美元/盎司`, gold.change_pct, "baro-markets", csub(gold)]);
   }
 
   const tail = []; if (usd) tail.push(["美元/人民币", fmtNum(usd.rate, 4), usd.chg, "baro-fx", asofSub(d.fx?.asof) || dateMD(usd.date || d.fx?.to || "")]);

@@ -24,6 +24,7 @@ def test_markets_sina_fallback_and_rounding(monkeypatch):
     sina_body = (
         'var hq_str_hf_OIL="86.53,,86.53,86.55,87.13,86.45,09:20:47,86.68,86.88,0,2,2,2026-11-24,布伦特原油,0";\n'
         'var hq_str_hf_GC="3694.68,,3693.9,3694.4,3699.5,3648.6,09:20:49,3681.70,3666.7,0,1,1,2026-11-24,纽约黄金,0";\n'
+        'var hq_str_gds_AU9999="784.93,0,784.01,784.90,800.00,775.00,15:29:56,784.00,785.00,544326,2.00,272.00,2026-11-24,沪金99";\n'
         'var hq_str_gb_inx="标普500指数,7237.17,4.73,2026-11-24 05:42:44";\n'
         'var hq_str_sh000001="上证指数,0,3500.00,3535.00";\n'
         'var hq_str_b_DAX="德国DAX指数,25361.79,559.01,2.25";\n'
@@ -44,6 +45,8 @@ def test_markets_sina_fallback_and_rounding(monkeypatch):
     assert {x["id"]: (x["price"], x["change_pct"]) for x in m["indices"]}["spx"] == (7237.17, 4.73)
     assert {x["id"]: (x["price"], x["change_pct"]) for x in m["indices"]}["sse"] == (3535.0, 1.0)
     assert {x["id"]: x["price"] for x in m["commodities"]}["gold"] == 3694.68
+    gold_cny = next(x for x in m["commodities"] if x["id"] == "gold_cny")
+    assert (gold_cny["price"], gold_cny["change_pct"], gold_cny["unit"], gold_cny["trade_date"]) == (784.93, 0.12, "元/克", "2026-11-24")
     assert m["crypto"][0]["change_pct"] == 0.76
     assert m["dxy"]["price"] == 104.24
 
