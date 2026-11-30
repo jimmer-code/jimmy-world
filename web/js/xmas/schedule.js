@@ -3,12 +3,12 @@
 //   - ?xmas=0 / off / false 强制关闭；?xmas=1 / on / true 强制开启（便于任意时间预览验收）
 //   - world-beta.* 灰度站默认常开
 //   - 正式站按北京时间 12 月 1 日 00:00 自动开启，12 月 26 日 23:59 结束（12 月 27 日 00:00 自动恢复日常主题）；
-//     仅当 XMAS_AUTO 为 true 时生效，目前关闭（在 beta 确认前正式站不自动换圣诞皮肤）
+//     受 XMAS_AUTO 总开关控制（已开启）
 
 const BJ_OFFSET_MS = 8 * 3600 * 1000; const DAY_MS = 86400 * 1000;
 
 export const XMAS_START_MONTH = 12; export const XMAS_START_DAY = 1;
-export const XMAS_END_DAY = 26; export const XMAS_AUTO = false;  // 正式站按日期自动开启的总开关；要上线圣诞皮肤时改成 true
+export const XMAS_END_DAY = 26; export const XMAS_AUTO = true;  // 正式站按日期自动开启的总开关
 
 export function bjYMD(now = new Date()) { const d = new Date((now instanceof Date ? now.getTime() : Number(now)) + BJ_OFFSET_MS);
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
