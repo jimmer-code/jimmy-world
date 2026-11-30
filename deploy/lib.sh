@@ -29,10 +29,10 @@ precompress_edition() {
   done
 }
 
-# 同步构建好的静态站产物（保留线上 data/ 目录），权限 755/644
+# 同步构建好的静态站产物（保留线上 data/ 目录）；在 macOS openrsync 上运行不传 GNU 专属 --chmod=D755,F644
 sync_static() {
   local dist="$1" host="$2" remote="$3"
-  rsync -az --delete --exclude data/ --chmod=D755,F644 "$dist/" "$host:$remote/"
+  rsync -az --delete --exclude data/ "$dist/" "$host:$remote/"
 }
 
 # 同步一版数据到静态站：顺序固定为先历史版次、后 latest/index（网页不会读到指向不存在文件的 index）
