@@ -222,7 +222,7 @@ export function mountHeroScene(host) { if (!host || host.dataset.xmMounted) retu
 export function mountFooterScene() { const foot = document.querySelector(".foot");
   if (!foot || document.querySelector(".xm-scene")) return; const box = document.createElement("div");
   box.className = "xm-scene"; box.setAttribute("aria-hidden", "true");
-  box.innerHTML = `<canvas></canvas><p class="xm-greet"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 2.5l2.6 6.1 6.6.5-5 4.3 1.6 6.4L12 16.3 6.2 19.8l1.6-6.4-5-4.3 6.6-.5z" fill="var(--xm-gold)"/></svg>圣诞快乐，愿世界平安</p>`; foot.before(box);
+  box.innerHTML = `<canvas></canvas>`; foot.before(box);
 
   const cv = box.querySelector("canvas"), ctx = cv.getContext("2d"); let bg = null, key = "", vis = false, w = 1, h = 1, dpr = 1, raf = 0;
   const flakes = [];
@@ -237,7 +237,7 @@ export function mountFooterScene() { const foot = document.querySelector(".foot"
     c.fillStyle = shade; c.beginPath(); c.moveTo(0, h); for (let x = 0; x <= w; x += 6) c.lineTo(x, far(x)); c.lineTo(w, h); c.fill();
     for (let x = 2; x < w; x += 6 + rand() * 12) drawSpruce(c, x, far(x) + 4, (12 + rand() * 16) * k, C.far, C.snowFar, rand, { shade: false, snowP: 0.5 }); const fy = far(w / 2); const fog = c.createLinearGradient(0, fy - 20, 0, fy + 10);
     fog.addColorStop(0, C.fog + "0)"); fog.addColorStop(1, C.fog + "0.8)"); c.fillStyle = fog; c.fillRect(0, fy - 20, w, 40); c.fillStyle = shade; c.beginPath(); c.moveTo(0, h); for (let x = 0; x <= w; x += 6) c.lineTo(x, mid(x) + 4); c.lineTo(w, h); c.fill();
-    for (let x = 0; x < w; x += 14 + rand() * 30) { if (Math.abs(x - w / 2) < 175) continue; drawSpruce(c, x, mid(x) + 4, (22 + rand() * 24) * k, C.mid, C.snow, rand, { snowP: 0.55 }); }
+    for (let x = 0; x < w; x += 14 + rand() * 30) drawSpruce(c, x, mid(x) + 4, (22 + rand() * 24) * k, C.mid, C.snow, rand, { snowP: 0.55 });
     c.fillStyle = field; c.beginPath(); c.moveTo(0, h); for (let x = 0; x <= w; x += 6) c.lineTo(x, near(x)); c.lineTo(w, h); c.fill();
     const mound = (x, y, rw) => { c.save(); c.translate(x + rw * 0.28, y + 1); c.scale(1, 0.14);
       const sg = c.createRadialGradient(0, 0, 0, 0, 0, rw); sg.addColorStop(0, C.sh); sg.addColorStop(1, C.sh.replace(/[\d.]+\)$/, "0)")); c.fillStyle = sg; c.beginPath(); c.arc(0, 0, rw, 0, TAU); c.fill(); c.restore();

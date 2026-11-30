@@ -126,12 +126,6 @@ html[data-season="xmas"][data-theme="dark"] .xm-lh { fill: rgba(var(--xm-bulb), 
 /* 页脚雪夜小镇：桌面无缝接入页脚；手机端随 .foot 一并隐藏 */
 [data-season="xmas"] .xm-scene { position: relative; height: 164px; margin-top: 48px; }
 [data-season="xmas"] .xm-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-[data-season="xmas"] .xm-greet {
-  position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); margin: 0;
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: var(--fs-md); font-weight: 600; letter-spacing: 0.12em; color: var(--ink-2); white-space: nowrap;
-}
-[data-season="xmas"] .xm-greet svg { animation: xm-twinkle 3.2s ease-in-out infinite alternate; }
 [data-season="xmas"] .xm-scene + .foot {
   margin-top: 0; border-top: 0; background: var(--xm-snowfield); max-width: none;
   padding-left: max(var(--gutter), calc((100% - 1680px) / 2 + var(--gutter)));
@@ -145,6 +139,5 @@ html[data-season="xmas"][data-theme="dark"] .xm-lh { fill: rgba(var(--xm-bulb), 
 @media (prefers-reduced-motion: reduce) {
   [data-season="xmas"] .sec:hover .xm-hico,
   [data-season="xmas"] .xm-snowy:hover .xm-cap i,
-  [data-season="xmas"] .xm-lbulb,
-  [data-season="xmas"] .xm-greet svg { animation: none; }
+  [data-season="xmas"] .xm-lbulb { animation: none; }
 }

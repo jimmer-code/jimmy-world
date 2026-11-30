@@ -49,4 +49,4 @@
 | `map/themes/{index,news,shipping,stocks}.js` / `lanes.js` | 三专题两阶段绘制（`news.js` 含布局帧缓存）与 9 条主航道定义 |
 | `panels.js` / `barometer.js` / `usmacro.js` / `fedwatch.js` | 右栏/主线/全部要闻、脉搏条与全球数据卡、美国经济速览、美联储利率预期与 SEP 点阵图 |
 | `livecal.js` / `marketlive.js` | 双快轨纯函数合并、轮询计划、分时走势与收盘形态概要 |
-| `util.js` / `timefmt.js` / `theme.js` / `xmas/*` | 字典/图标/`makeGeo` BBox 索引/`publicEditions`、北京时间格式化、主题切换、圣诞皮肤（`XMAS_AUTO` 当前关） |
+| `util.js` / `timefmt.js` / `theme.js` / `xmas/*` | 字典/图标/`makeGeo` BBox 索引/`publicEditions`、北京时间格式化、主题切换、圣诞皮肤（`XMAS_AUTO` 已开启） |

@@ -270,7 +270,7 @@ def test_china_feature_includes_taiwan_geometry():
 
 
 def test_xmas_schedule_beijing_boundaries_and_overrides():
-    """圣诞季按北京时间 12/1 00:00 开始、12/27 00:00 结束；正式站自动开启受 XMAS_AUTO 总开关控制（当前关）；world-beta 常开，?xmas= 可强制开关。"""
+    """圣诞季按北京时间 12/1 00:00 开始、12/27 00:00 结束；正式站自动开启总开关 XMAS_AUTO 已开启；world-beta 常开，?xmas= 可强制开关。"""
     mod = WEB_JS / "xmas" / "schedule.js"
     out = json.loads(run_node(
         """
@@ -282,7 +282,9 @@ def test_xmas_schedule_beijing_boundaries_and_overrides():
           atStart: m.isChristmasSeason(d("2026-11-30T16:00:00Z")),
           atEnd: m.isChristmasSeason(d("2026-12-26T15:59:59Z")),
           afterEnd: m.isChristmasSeason(d("2026-12-26T16:00:00Z")),
+          prodBeforeStart: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-11-30T15:59:59Z") }),
           prodInSeason: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-10T03:00:00Z") }),
+          prodAfterEnd: m.shouldEnableXmas({ hostname: "world.acity.me", now: d("2026-12-26T16:00:00Z") }),
           betaBeforeStart: m.shouldEnableXmas({ hostname: "world-beta.acity.me", now: d("2026-11-27T03:00:00Z") }),
           betaForceOff: m.shouldEnableXmas({ hostname: "world-beta.acity.me", search: "?xmas=0", now: d("2026-12-10T03:00:00Z") }),
           prodForceOn: m.shouldEnableXmas({ hostname: "world.acity.me", search: "?xmas=1", now: d("2026-06-01T03:00:00Z") }),
@@ -295,12 +297,14 @@ def test_xmas_schedule_beijing_boundaries_and_overrides():
         mod.as_uri(),
     ))
     assert out == {
-        "auto": False,
+        "auto": True,
         "beforeStart": False,
         "atStart": True,
         "atEnd": True,
         "afterEnd": False,
-        "prodInSeason": False,  # 总开关关闭：正式站季内也不自动开启
+        "prodBeforeStart": False,
+        "prodInSeason": True,
+        "prodAfterEnd": False,
         "betaBeforeStart": True,
         "betaForceOff": False,
         "prodForceOn": True,
