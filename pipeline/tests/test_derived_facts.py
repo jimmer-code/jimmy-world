@@ -157,6 +157,7 @@ def test_commodity_facts_natgas_is_us_not_eu():
     markets = {"commodities": [
         {"id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.603, "change_pct": 2.27, "unit": "美元/百万英热"},
         {"id": "brent", "name": "布伦特原油", "price": 86.53, "change_pct": -0.17, "unit": "美元/桶"},
+        {"id": "gold_cny", "name": "上海黄金", "price": 784.93, "change_pct": 0.12, "unit": "元/克"},
     ]}
     facts = layers.compute_derived_facts({"markets": markets})["commodity_facts"]
     ng = next(f for f in facts if f["id"] == "natgas")
@@ -164,6 +165,8 @@ def test_commodity_facts_natgas_is_us_not_eu():
     assert "欧洲" not in ng["text"]
     brent = next(f for f in facts if f["id"] == "brent")
     assert brent["text"] == "布伦特原油下跌 0.17% 至 86.53 美元/桶"
+    gold_cny = next(f for f in facts if f["id"] == "gold_cny")
+    assert gold_cny["text"] == "上海黄金上涨 0.12% 至 784.93 元/克"
 
 
 # ---------------------------------------------------------- fetch_layers 集成

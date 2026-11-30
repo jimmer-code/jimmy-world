@@ -63,11 +63,13 @@ _SPEC_BY_ID = {spec[0]: spec for spec in INDEX_SPECS}
 _TZ_BY_ID = {spec[0]: spec[7] for spec in INDEX_SPECS}
 # markets.indices 的输出顺序（world 顺序与 INDEX_SPECS 表一致）
 INDEX_IDS = ("spx", "ndx", "dji", "sse", "hsi", "n225", "dax")
-# 大宗商品：新浪 hf_* 版式 [0]=现价 [7]=昨结/昨收，日期字段在中后段
+# 大宗商品：新浪 hf_* / gds_* 版式 [0]=现价 [7]=昨结/昨收，日期字段在中后段
+# gold_cny 是上海黄金交易所 Au99.99 人民币现货价，给国内读者直观看「多少钱一克」。
 COMMODITY_SPECS = (
     ("brent", "hf_OIL", "布伦特原油", "美元/桶"),
     ("wti", "hf_CL", "WTI原油", "美元/桶"),
     ("gold", "hf_GC", "黄金", "美元/盎司"),
+    ("gold_cny", "gds_AU9999", "上海黄金", "元/克"),
     ("silver", "hf_SI", "白银", "美元/盎司"),
     ("natgas", "hf_NG", "美国天然气 (Henry Hub)", "美元/百万英热"),
     ("copper", "hf_CAD", "伦铜", "美元/吨"),

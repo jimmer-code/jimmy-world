@@ -49,7 +49,7 @@ def _markets_note(data: dict, facts: dict) -> str:
     markets = data.get("markets")
     if not isinstance(markets, dict): return ""
     parts = _lines(facts.get("index_facts"), lambda row: row.get("text"))[:6]
-    parts += _lines(facts.get("commodity_facts"), lambda row: row.get("text"))[:5]
+    parts += _lines(facts.get("commodity_facts"), lambda row: row.get("text"))[:6]
     for row in markets.get("crypto") or []:
         if isinstance(row, dict) and _num(row.get("price")) is not None:
             parts.append(_fact_move_text(row.get("name") or row.get("id") or "", row.get("change_pct"),
