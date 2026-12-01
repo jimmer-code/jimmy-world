@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from datetime import date
 
 from .normalizers import (
     _fallback_title,
@@ -23,7 +24,16 @@ from .normalizers import (
     sync_breadth_figures,
     sync_turnover_figures,
 )
-from .rules import GATE_META_RE, SAME_DAY_CHECKS, _PAST_MARK, _WORDING_RE, _drop_violating_sentences, find_violations
+from .rules import (
+    GATE_META_RE,
+    SAME_DAY_CHECKS,
+    _CN_DATE_RE,
+    _HISTORICAL_BASIS_MARK,
+    _PAST_MARK,
+    _WORDING_RE,
+    _drop_violating_sentences,
+    find_violations,
+)
 from .schema import _BJ, _parse_dt
 
 
@@ -206,17 +216,75 @@ def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dic
         return None
 
 
+def _edition_reference_date(doc: dict) -> date | None:
+    """闸门比较用的北京日期：A 股交易日优先，缺层时退回版次生成日。"""
+    data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
+    ashare = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
+    raw = str(ashare.get("trade_date") or "")[:10]
+    try:
+        if raw:
+            return date.fromisoformat(raw)
+    except ValueError:
+        pass
+    generated = _parse_dt(doc.get("generated"))
+    return generated.astimezone(_BJ).date() if generated else None
+
+
+def _prior_month(month: int, year: int | None, ref: date) -> bool:
+    if not 1 <= month <= 12:
+        return False
+    if year is not None:
+        return (year, month) < (ref.year, ref.month)
+    delta = (month - ref.month) % 12
+    return bool(delta) and 12 - delta <= delta   # 无年份月份按最近的一次理解，跨年近未来不算旧闻
+
+
+def _prior_day(month: int, day: int, year: int | None, ref: date) -> bool:
+    try:
+        exact = date(year if year is not None else ref.year, month, day)
+    except ValueError:
+        return False
+    if year is not None:
+        return exact < ref
+    if exact == ref:
+        return False
+    try:
+        if exact < ref:
+            past, future = exact, exact.replace(year=exact.year + 1)
+        else:
+            past, future = exact.replace(year=exact.year - 1), exact
+    except ValueError:
+        return False
+    return (ref - past).days <= (future - ref).days
+
+
+def _text_has_prior_date(text: str, ref: date) -> bool:
+    for part in re.split(r"[。！？；!?;\n]+", text):
+        month_basis = bool(_HISTORICAL_BASIS_MARK.search(part))
+        for match in _CN_DATE_RE.finditer(part):
+            year = int(match.group("year")) if match.group("year") else None
+            month = int(match.group("month"))
+            day = int(match.group("day")) if match.group("day") else None
+            if day is not None:
+                if _prior_day(month, day, year, ref):
+                    return True
+            elif month_basis and _prior_month(month, year, ref):
+                return True
+    return False
+
+
 def _story_is_past(story: dict, doc: dict) -> bool:
-    """事件本身是旧闻：正文带明确过去时间标记，或最新报道早于当期交易日（北京时间）/ 距本版超 24 小时。"""
-    if _PAST_MARK.search(str(story.get("brief") or "")):
+    """事件本身是旧闻：标题/正文带过去时间或早于本版北京日期，或最新报道距本版超 24 小时。"""
+    text = f"{story.get('title') or ''}\n{story.get('brief') or ''}"
+    if _PAST_MARK.search(text):
+        return True
+    ref = _edition_reference_date(doc)
+    if ref and _text_has_prior_date(text, ref):
         return True
     pub = _parse_dt(story.get("published_at"))
     if pub is None:
         return False
-    data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
-    ashare = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
-    trade_date = str(ashare.get("trade_date") or "")[:10]
-    if trade_date and pub.astimezone(_BJ).date().isoformat() < trade_date:
+    if ref and pub.astimezone(_BJ).date() < ref:
         return True
     generated = _parse_dt(doc.get("generated"))
     return bool(generated and (generated - pub).total_seconds() > 24 * 3600)
@@ -289,7 +357,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if not isinstance(text, str) or not text.strip():
             continue
         is_title = field == "title" and id(obj) in story_ids
-        skip = SAME_DAY_CHECKS if is_title and _story_is_past(obj, doc) else frozenset()
+        is_story_text = field in ("title", "brief") and id(obj) in story_ids
+        skip = SAME_DAY_CHECKS if is_story_text and _story_is_past(obj, doc) else frozenset()
         context = str(obj.get("brief") or "") if is_title else ""
         field_facts = facts
         if grounding_on and ((obj is doc and field == "headline") or (field == "note" and id(obj) in thread_ids)):
