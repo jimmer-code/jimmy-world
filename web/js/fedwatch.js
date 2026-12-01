@@ -1,5 +1,5 @@
 // 美联储利率预期与 FOMC：版次数据的纯函数渲染，不碰 DOM，Node 可直接导入测试。
-import { esc, fmtNum, num, dateMD, icon } from "./util.js";
+import { esc, fmtNum, num, dateMD, fmtClock, icon } from "./util.js";
 import { hawkDoveHtml } from "./hawkdove.js";
 
 const SURPRISE_ZH = { hawkish: "高于预期（偏鹰）", dovish: "低于预期（偏鸽）", inline: "符合预期" };
@@ -10,6 +10,7 @@ const hmOf = (s) => /^\d{4}-\d{2}-\d{2}\s+(\d{2}:\d{2})/.exec(String(s || ""))?.
 const mdTime = (s) => [dateMD(s, "zh"), hmOf(s)].filter(Boolean).join(" ");
 const mdOnly = (s) => dateMD(s, "zh");
 const shortDate = (s) => dateMD(s) || "";
+const sourceLabel = (fed) => fed?.source_label || "Polymarket";
 
 function untilText(releaseAt, nowMs) {
   const t = Date.parse(releaseAt || "");
@@ -88,14 +89,15 @@ function tailRow(tail) {
 
 function barsHtml(outcomes, consensusKey) {
   const all = (Array.isArray(outcomes) ? outcomes : []).filter(Boolean);
-  const keep = (row) => (num(row.prob) ?? 0) >= 0.5 || row.key === consensusKey;
-  const tail = tailRow(all.filter((row) => !keep(row)));
-  const rows = all.filter(keep).concat(tail ? [tail] : [])
+  const alts = all.filter((row) => row.key !== consensusKey);
+  const keep = (row) => (num(row.prob) ?? 0) >= 0.5;
+  const tail = tailRow(alts.filter((row) => !keep(row)));
+  const rows = alts.filter(keep).concat(tail ? [tail] : [])
     .sort((a, b) => (num(b.prob) ?? 0) - (num(a.prob) ?? 0));
   if (!rows.length) return "";
-  return `<ul class="fed-bars">${rows.map((row) => { const prob = Math.max(0, num(row.prob) ?? 0); const width = Math.min(100, prob > 0 ? Math.max(prob, 2) : 0); const main = row.key === consensusKey; return `<li${main ? ` class="is-main"` : ""}><span class="fb-l">${esc(row.label || row.key)}</span>
+  return `<div class="fed-alts"><div class="fed-alt-h">其余情景分布（与主流预期合计 100%）</div><ul class="fed-bars">${rows.map((row) => { const prob = Math.max(0, num(row.prob) ?? 0); const width = Math.min(100, prob > 0 ? Math.max(prob, 2) : 0); return `<li><span class="fb-l">${esc(row.label || row.key)}</span>
       <span class="fb-track"><i style="width:${width.toFixed(1)}%"></i></span>
-      <span class="fb-p num">${pct(prob)}</span></li>`; }).join("")}</ul>`;
+      <span class="fb-p num">${pct(prob)}</span></li>`; }).join("")}</ul></div>`;
 }
 
 // 后续会议：跳过已在主区展示的下次会议，每场一行精简展示，不堆砌次级数字
@@ -237,8 +239,11 @@ export function fedCard(ed, live = {}) {
   const sepUrl = fed.dot_plot?.url || "";
   const sepTag = meeting.has_sep ? " · 含点阵图" : "";
   const target = targetPhrase(cons);
+  const source = sourceLabel(fed);
+  const asofClock = fmtClock(fed.asof);
+  const sourceStamp = asofClock ? `${source} · 北京时间 ${asofClock}` : source;
 
-  return `<article class="tile brief t-fed" id="baro-fed"> <header class="tile-h"><h3>美联储利率预期与 FOMC</h3>${curRange ? `<span class="pill num">现行 ${esc(curRange)}</span>` : ""} <span class="sub">下次决议 ${when ? `<span class="num">${esc(when)}</span>` : "—"}${until ? `<em>${esc(until)}</em>` : ""}${sepTag}</span></header> ${liveBanner(overlay)} <div class="fed-body${right ? " has-dots" : ""}"> <section class="fed-left"> <div class="fed-hero"> <div class="fed-hv"><b>${esc(cons.label)}</b><strong class="num">${pct(cons.prob)}</strong></div> <div class="fed-hs">${target ? `<span>${esc(target)}</span>` : ""}${delta ? `<span class="fed-dl num">${esc(delta)}</span>` : ""}</div> </div> ${barsHtml(meeting.outcomes, cons.key)} <div class="fed-scens">${scenarioCell("若高于预期（偏鹰）", scenarios.hawkish)}${scenarioCell("若低于预期（偏鸽）", scenarios.dovish)}</div> ${followPathHtml(fed.meetings, meeting.id)} ${lastRowHtml(fed.last_decision)} </section> ${right} </div> <footer class="fed-foot"> <span>市场预期：${esc(fed.source_label || "Polymarket")}${volume ? `（成交 ${esc(volume)}）` : ""}</span> ${kalshi?.label ? `<span>Kalshi：${esc(kalshi.label)} <span class="num">${pct(kalshi.prob)}</span></span>` : ""} <span class="fed-links"> <a href="${esc(polyUrl)}" target="_blank" rel="noopener noreferrer">Polymarket 利率看板${icon("external", 13)}</a> ${sepUrl ? `<a href="${esc(sepUrl)}" target="_blank" rel="noopener noreferrer">美联储 SEP 原文${icon("external", 13)}</a>` : ""} ${hawkDove && hd.url ? `<a href="${esc(hd.url)}" target="_blank" rel="noopener noreferrer">鹰鸽指数来源：${esc(hd.source_label || "宏观边际 MacroMargin")}${icon("external", 13)}</a>` : ""} </span> </footer> </article>`;
+  return `<article class="tile brief t-fed" id="baro-fed"> <header class="tile-h"><h3>美联储利率预期与 FOMC</h3>${curRange ? `<span class="pill num">现行 ${esc(curRange)}</span>` : ""} <span class="sub">下次决议 ${when ? `<span class="num">${esc(when)}</span>` : "—"}${until ? `<em>${esc(until)}</em>` : ""}${sepTag}</span></header> ${liveBanner(overlay)} <div class="fed-body${right ? " has-dots" : ""}"> <section class="fed-left"> <div class="fed-hero"> <div class="fed-hv"><b>${esc(cons.label)}</b><strong class="num">${pct(cons.prob)}</strong></div> <div class="fed-hs"><span class="fed-src">${esc(sourceStamp)}</span>${target ? `<span>${esc(target)}</span>` : ""}${delta ? `<span class="fed-dl num">${esc(delta)}</span>` : ""}</div> </div> ${barsHtml(meeting.outcomes, cons.key)} <div class="fed-scens">${scenarioCell("若高于预期（偏鹰）", scenarios.hawkish)}${scenarioCell("若低于预期（偏鸽）", scenarios.dovish)}</div> ${followPathHtml(fed.meetings, meeting.id)} ${lastRowHtml(fed.last_decision)} </section> ${right} </div> <footer class="fed-foot"> <span>市场预期：${esc(source)}${volume ? `（成交 ${esc(volume)}）` : ""}</span> ${kalshi?.label ? `<span>Kalshi：${esc(kalshi.label)} <span class="num">${pct(kalshi.prob)}</span></span> <span class="fed-spread">两家预测市场独立撮合，常见 1–3pp 价差</span>` : ""} <span class="fed-links"> <a href="${esc(polyUrl)}" target="_blank" rel="noopener noreferrer">Polymarket 利率看板${icon("external", 13)}</a> ${sepUrl ? `<a href="${esc(sepUrl)}" target="_blank" rel="noopener noreferrer">美联储 SEP 原文${icon("external", 13)}</a>` : ""} ${hawkDove && hd.url ? `<a href="${esc(hd.url)}" target="_blank" rel="noopener noreferrer">鹰鸽指数来源：${esc(hd.source_label || "宏观边际 MacroMargin")}${icon("external", 13)}</a>` : ""} </span> </footer> </article>`;
 }
 
 export function fedRailBlock(ed, live = {}) {
@@ -252,5 +257,7 @@ export function fedRailBlock(ed, live = {}) {
   const main = overlay
     ? `<span class="fr-main"><strong>上限 ${fixed(overlay.actual)}%</strong><b class="num">${esc(overlay.surprise_zh)}</b></span>`
     : `<span class="fr-main"><strong>${esc(cons.label)}</strong><b class="num">${pct(cons.prob)}</b></span>`;
-  return `<button type="button" class="fed-rail" data-jump="baro-fed"> <span class="fr-h"><b>美联储利率预期</b><em class="num">${overlay ? "刚公布" : `下次 ${esc(shortDate(meeting.time_bj || meeting.date))}`}</em></span> ${main} <span class="fr-sub">${curRange ? `现行 ${esc(curRange)}` : "查看 FOMC 路径与点阵图"}</span> </button>`;
+  const source = sourceLabel(fed);
+  const railSub = curRange ? `现行 ${curRange} · ${source}` : `${source} · 查看 FOMC 路径与点阵图`;
+  return `<button type="button" class="fed-rail" data-jump="baro-fed"> <span class="fr-h"><b>美联储利率预期</b><em class="num">${overlay ? "刚公布" : `下次 ${esc(shortDate(meeting.time_bj || meeting.date))}`}</em></span> ${main} <span class="fr-sub">${esc(railSub)}</span> </button>`;
 }
