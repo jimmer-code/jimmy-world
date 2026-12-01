@@ -48,6 +48,29 @@ def _when(item: dict) -> datetime | None:
     return None
 
 
+def extract_keep_terms(prev: dict | None) -> list[str]:
+    """从上一版高重要度事件（imp>=8）与活跃主线提取保活词，供 72h 延续窗口匹配。"""
+    if not isinstance(prev, dict):
+        return []
+    terms: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw) -> None:
+        text = str(raw or "").strip()
+        key = _NON_WORD.sub("", text.casefold())
+        if len(key) >= 2 and key not in seen:
+            seen.add(key)
+            terms.append(text)
+
+    for thread in prev.get("threads") or []:
+        if isinstance(thread, dict):
+            add(thread.get("name"))
+    for story in prev.get("stories") or []:
+        if isinstance(story, dict) and (story.get("imp") or 0) >= 8:
+            add(story.get("title"))
+    return terms
+
+
 def _keep_patterns(keep_terms: Iterable[str] | None) -> list[tuple[str, str]]:
     patterns = []
     for term in keep_terms or ():
