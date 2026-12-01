@@ -164,15 +164,12 @@ export function mountBelowFold() {
         const h = document.querySelector(`#${id} .sec-h h2`);
         if (h && !h.querySelector(".xm-hico")) h.insertAdjacentHTML("beforeend", `<span class="xm-hico" aria-hidden="true">${svg}</span>`);
       }
-      const briefing = document.getElementById("briefing");
-      if (briefing) {
-        const fed = briefing.querySelector("#baro-fed");
-        const ash = briefing.querySelector("#baro-ashare");
-        const litTarget = briefing.querySelector("#mkt-live") || briefing.querySelector("#baro-calendar");
-        if (fed) mountFoil(fed);
-        if (ash) mountSnow(ash, 101, "left");
-        if (litTarget) mountLights(litTarget, 103, "right");
-      }
+      const fed = document.getElementById("baro-fed");
+      const ash = document.getElementById("baro-ashare");
+      const litTarget = document.getElementById("mkt-live") || document.getElementById("baro-calendar");
+      if (fed) mountFoil(fed);
+      if (ash) mountSnow(ash, 101, "left");
+      if (litTarget) mountLights(litTarget, 103, "right");
 
       const threads = [...document.querySelectorAll("#threads > .tile")];
       if (threads[0]) mountFoil(threads[0]);

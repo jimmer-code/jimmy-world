@@ -1,7 +1,7 @@
 // 双快轨轮询：美股日程 calendar-live 与实时大盘 market-live，只叠加到最新版次并局部重渲染。
 import { fetchLiveJSON, writeSnapshot } from "./data-cache.js"; import { LIVE_URL, TICK_MS, REFRESH_MS, mergeCalendar, pollPlan } from "./livecal.js";
 import { MARKET_LIVE_URL, marketPlan, marketLiveCard, cnCover } from "./marketlive.js"; import { calendarCard, marketTab, ashareCard } from "./barometer.js";
-import { fedCard } from "./fedwatch.js";
+import { fedCard } from "./fedwatch.js"; import { coreAssetsCard, marketOpenNow } from "./core-assets.js";
 
 export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdated }) {
   /* ---------- 日程快轨（data/calendar-live.json，只叠加到最新版次） ---------- */
@@ -21,7 +21,11 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
   function renderCalendar() { if (!state.ed) return;
     const ed = liveEd(); const opt = liveOpt();
     const card = getEl("baro-calendar"); const html = calendarCard(ed, { ...opt, earnOpen: !!card?.querySelector(".cal-more")?.open });
-    if (card && html) card.outerHTML = html; const fed = getEl("baro-fed");
+    if (html) {
+      if (card) card.outerHTML = html;
+      else { getEl("upcoming").innerHTML = html; getEl("sec-upcoming").hidden = false; }
+    }
+    const fed = getEl("baro-fed");
     const fedHtml = fedCard(ed, opt); if (fed && fedHtml) fed.outerHTML = fedHtml;
     const market = marketTab(ed, { hasBriefing: !getEl("sec-briefing").hidden, live: opt });
     if (market !== state.marketHtml) { state.marketHtml = market;
@@ -56,13 +60,19 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
   }
 
   const marketLiveHtml = () => (isLatest() ? marketLiveCard(mkt.doc, Date.now()) : "");
-  // 局部重渲染：只换 #mkt-live，不动其它卡；卡出现 / 消失时连带「今日市场」整段显隐
+  const mktDoc = () => (isLatest() ? mkt.doc : null);
+  const syncNowPill = () => { const el = getEl("nowPill"); const on = marketOpenNow(mktDoc(), Date.now());
+    if (el) { el.textContent = on ? "现在 · 进行中" : "现在与最近收盘"; el.classList.toggle("is-live", on); }
+  };
   function renderMarketLive() { const html = marketLiveHtml();
     const card = getEl("mkt-live"); if (card) { if (html) card.outerHTML = html; else card.remove(); }
     else if (html) getEl("briefing").insertAdjacentHTML("afterbegin", html); const cover = mktCover();
     const key = JSON.stringify(cover); const ash = getEl("baro-ashare");
     if (key !== mkt.coverKey && ash) { mkt.coverKey = key; ash.outerHTML = ashareCard(state.ed, cover); }
-    getEl("sec-briefing").hidden = !getEl("briefing").children.length; onMarketUpdated?.();
+    const assets = state.ed ? coreAssetsCard(state.ed, mktDoc(), Date.now()) : ""; const ca = getEl("baro-assets");
+    if (ca) { if (assets) ca.outerHTML = assets; else ca.remove(); }
+    else if (assets) { const ml = getEl("mkt-live"); (ml || getEl("briefing")).insertAdjacentHTML(ml ? "afterend" : "afterbegin", assets); }
+    getEl("sec-briefing").hidden = !getEl("briefing").children.length; syncNowPill(); onMarketUpdated?.();
   }
   async function mktFetch({ prefetched = null } = {}) { clearTimeout(mkt.timer);
     if (!isLatest()) { mkt.doc = null; renderMarketLive(); return; }
@@ -85,5 +95,5 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
     if (!document.hidden && isLatest()) mktFetch();
   });
 
-  return { live, mkt, isLatest, liveOpt, liveEd, mktCover, renderCalendar, fetchLive, liveSync: syncLive, marketLiveHtml, renderMarketLive, mktFetch };
+  return { live, mkt, isLatest, liveOpt, liveEd, mktCover, mktDoc, syncNowPill, renderCalendar, fetchLive, liveSync: syncLive, marketLiveHtml, renderMarketLive, mktFetch };
 }

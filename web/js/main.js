@@ -7,7 +7,8 @@ import { MARKET_LIVE_URL } from "./marketlive.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, renderBriefing, marketTab, fitShips, watchShipsFit } from "./barometer.js";
+import { renderPulse, renderBarometer, marketTab, fitShips, watchShipsFit, ashareCard, calendarCard, hasPmUsCalendar, libraryNav } from "./barometer.js";
+import { fedCard } from "./fedwatch.js"; import { usMacroCard } from "./usmacro.js"; import { coreAssetsCard } from "./core-assets.js";
 import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
@@ -32,6 +33,7 @@ const state = {
 const map = createMap({ el: $("map"), on: {
   story: (id) => drawer.openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
   country: (ids, zh, iso) => drawer.openList({ title: zh, ids: drawer.sortIds(ids), country: iso }),
+  hover: (id) => railEl.querySelectorAll("[data-story]").forEach((b) => b.classList.toggle("is-hover", id != null && b.dataset.story === String(id))),
 } }); initXmas(); const panels = createPanels({ threadsEl: $("threads"), modalEl: $("threadModal"), catalogEl: $("catalog"), catalogCountEl: $("catN") });
 const drawer = createDrawer({
   state, map, panels, els: { railEl, sheetEl, sheetBody, scrim, readerEl, readerBody, readerScrim, archiveModal },
@@ -114,7 +116,7 @@ function renderLegend() {
   const lg = $("mapLegend"); const m = state.mode; let html = "";
   if (m === "news") {
     const steps = [1, 2, 3, 4, 5].map((i) => `<b style="background:var(--g-heat-${i})"></b>`).join("");
-    html = `<span class="grad"><em>新闻少</em><i>${steps}</i><em>多</em></span><span><i class="sw card"></i>今日五件大事</span>`;
+    html = `<span class="grad"><em>新闻少</em><i>${steps}</i><em>多</em></span><span><i class="sw card"></i>今日五件大事 · 编号按重要度</span>`;
   } else if (m === "ships") html = `<span><i class="sw lane"></i>主要航线与船流</span>${map.lanesBlocked() ? `<span><i class="sw lane blocked"></i>航线受阻</span>` : ""}<span><i class="sw dia up"></i>通航增加</span><span><i class="sw dia down"></i>通航减少</span>`;
   else if (m === "stocks") {
     const steps = ["down-4", "down-3", "down-2", "down-1", "up-1", "up-2", "up-3", "up-4"].map((k) => `<b style="background:var(--fx-${k})"></b>`).join("");
@@ -185,14 +187,15 @@ pulseEl.addEventListener("focusout", (e) => {
   }
 }); document.fonts?.ready?.then(syncPulse);
 
-// 区块快跳药丸：滚过一屏后浮出，回顶 / 要闻 / 市场 / 数据 / 全部
 function renderJump() {
-  if (!jumpPill) return;
+  if (!jumpPill) return; const on = (id) => !$(id).hidden;
+  const mkt = on("sec-briefing") ? "sec-briefing" : on("sec-baro") ? "sec-baro" : null;
   const items = [
     ["top", `<span class="jp-i">${icon("arrowUp", 14)}</span>回顶`, true],
     ["rail", "要闻", false],
-    [$("sec-briefing").hidden ? "sec-baro" : "sec-briefing", "市场", false],
-    [$("sec-briefing").hidden || $("sec-baro").hidden ? "sec-all" : "sec-baro", "数据", false],
+    ...(mkt ? [[mkt, "市场", false]] : []),
+    ...(on("sec-upcoming") ? [["sec-upcoming", "今晚盯什么", false]] : []),
+    ...(on("sec-library") ? [["sec-library", "资料库", false]] : []),
     ["sec-all", "全部", false],
   ];
   jumpPill.innerHTML = items.map(([id, label, act]) =>
@@ -228,7 +231,7 @@ function renderAll() {
   setPulse(renderPulse(ed, state.geo)); renderModes(); renderRegions(); $("mapCap").hidden = true; $("mapCap").innerHTML = ""; renderLegend();
   fitStage(); map.mount(ed, state.countries, { isLatest: !state.keepE }); renderView();
 
-  const hasBrief = !!(d.ashare || d.calendar || d.fed_rates || liveSync.marketLiveHtml());
+  const hasBrief = !!(d.ashare || d.markets || d.fx || liveSync.marketLiveHtml());
   const hasBaro = !!(d.markets || d.fx || d.chokepoints?.length || d.yields || d.quakes?.length || d.disasters?.length);
   $("sec-briefing").hidden = !hasBrief; $("sec-threads").hidden = !state.ctx.threads.length; $("sec-baro").hidden = !hasBaro; $("sec-all").hidden = !stories.length;
   state.marketHtml = marketTab(liveSync.liveEd(), { hasBriefing: hasBrief, live: liveSync.liveOpt() });
@@ -239,12 +242,21 @@ function renderAll() {
   yieldToMain().then(() => {
     if (seq !== renderSeq || state.ed !== ed) return;
     liveSync.mkt.coverKey = JSON.stringify(liveSync.mktCover());
-    const briefing = renderBriefing(liveSync.liveEd(), liveSync.liveOpt(), liveSync.mktCover());
-    $("briefing").innerHTML = liveSync.marketLiveHtml() + briefing; $("sec-briefing").hidden = !$("briefing").children.length;
-    $("briefingTitle").textContent = editionKind(ed) === "pm" ? "收盘与今晚" : "今日市场";
+    const led = liveSync.liveEd(), opt = liveSync.liveOpt();
+    $("briefing").innerHTML = liveSync.marketLiveHtml() + coreAssetsCard(ed, liveSync.mktDoc(), opt.nowMs) + ashareCard(ed, liveSync.mktCover());
+    $("sec-briefing").hidden = !$("briefing").children.length; liveSync.syncNowPill();
+    $("briefingTitle").textContent = editionKind(ed) === "pm" ? "今日收盘与盘面" : "今日市场";
+    const cal = calendarCard(led, opt); $("upcoming").innerHTML = cal; $("sec-upcoming").hidden = !cal;
+    $("upcomingTitle").textContent = hasPmUsCalendar(led) ? "今晚和明天盯什么" : "今日全球与市场日程";
+    const fed = fedCard(led, opt) + usMacroCard(ed); $("fedSec").innerHTML = fed; $("sec-fed").hidden = !fed;
     panels.renderBelowFold(); const baro = renderBarometer(ed, map.geo() || state.geo);
-    $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; fitShips(); renderJump(); mobileTabs.syncBar(); syncPulse();
+    $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; fitShips(); renderLibrary(); renderJump(); mobileTabs.syncBar(); syncPulse();
   });
+}
+function renderLibrary() {
+  const has = (id) => { const el = $(id); return !!el && !el.hidden && !el.closest(".sec[hidden]"); };
+  const html = libraryNav(state.ed, { threads: state.ctx.threads.length, stories: state.ctx.stories.length, has });
+  $("libNav").innerHTML = html; $("sec-library").hidden = !html;
 }
 function fail(err) {
   console.error(err); $("bootError").hidden = false; $("stage").hidden = true; renderHeadline($("headline"), ""); setPulse("");

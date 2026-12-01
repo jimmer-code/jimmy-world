@@ -139,6 +139,49 @@ def test_fetch_economic_both_fail():
     assert cl.fetch_economic(NOW, fetcher({})) == ([], None)
 
 
+def test_wscn_country_codes_and_core_macro_promotion():
+    t = datetime(2026, 11, 25, 14, 45, tzinfo=UTC)
+    items = [
+        wscn_item(1, t, "11月标普全球制造业PMI终值", 2, "53.8", "54.5", "54.5", country="US"),
+        wscn_item(2, t, "10月JOLTS职位空缺(万人)", 2, "773.9", "743.2", "752.3", country="US"),
+        wscn_item(3, t, "10月核心PCE物价指数同比", 2, "2.8", "2.8", "2.7", country="US", unit="%"),
+        wscn_item(4, t, "11月ISM制造业就业指数", 2, "54.2", "52.2", "52.4", country="US"),
+        wscn_item(5, t, "11月27日当周EIA原油库存变动(万桶)", 2, "110.9", "-50", "20", country="US"),
+        wscn_item(6, t, "11月官方制造业PMI", 4, "49.8", "49.5", "49.5", country="CH"),
+        wscn_item(7, t, "11月官方非制造业PMI", 2, "50.2", "50.0", "50.1", country="CH"),
+        wscn_item(8, t, "11月核心调和CPI同比初值", 2, "2.4", "2.6", "2.6", country="TE", unit="%"),
+        wscn_item(9, t, "11月CPI(除生鲜食品)同比", 2, "2.3", "2.2", "2.4", country="JN", unit="%"),
+        wscn_item(10, t, "11月瑞士CPI同比", 3, "0.8", "0.9", "0.9", country="SZ", unit="%"),
+    ]
+    parsed = {r["id"]: r for r in cl.parse_wscn({"data": {"items": items}}, NOW)}
+    assert "wscn-10" not in parsed
+    assert parsed["wscn-6"]["country"] == "CN" and parsed["wscn-6"]["country_zh"] == "中国"
+    assert parsed["wscn-8"]["country"] == "EA" and parsed["wscn-8"]["country_zh"] == "欧元区"
+    assert parsed["wscn-9"]["country"] == "JP" and parsed["wscn-9"]["country_zh"] == "日本"
+    for pid in ("wscn-1", "wscn-2", "wscn-3", "wscn-7", "wscn-8", "wscn-9"):
+        assert parsed[pid]["impact"] == "high" and parsed[pid]["_imp"] == 2
+    for noise_id in ("wscn-4", "wscn-5"):
+        assert parsed[noise_id]["impact"] == "medium"
+    crowded = [wscn_item(300 + i, t + timedelta(minutes=i), f"原生高{i}", 3, forecast="1") for i in range(5)]
+    crowded += [
+        wscn_item(401, t, "11月标普全球制造业PMI终值", 2, forecast="54.5"),
+        wscn_item(402, t + timedelta(minutes=1), "10月JOLTS职位空缺(万人)", 2, forecast="743.2"),
+    ]
+    picked = cl.select_economic(cl.parse_wscn({"data": {"items": crowded}}, NOW), NOW, limit=6)
+    picked_ids = {r["id"] for r in picked}
+    assert {f"wscn-{300 + i}" for i in range(5)}.issubset(picked_ids) and "wscn-401" in picked_ids and "wscn-402" not in picked_ids
+
+
+def test_parse_ff_promotes_core_medium_indicators():
+    ff = [
+        {"title": "S&P Global Manufacturing PMI", "country": "USD", "date": "2026-11-25T09:45:00-05:00", "impact": "Medium", "forecast": "54.5"},
+        {"title": "JOLTS Job Openings", "country": "USD", "date": "2026-11-25T10:00:00-05:00", "impact": "Medium", "forecast": "7.43M"},
+        {"title": "Crude Oil Inventories", "country": "USD", "date": "2026-11-25T10:30:00-05:00", "impact": "Medium", "forecast": "-1.2M"},
+    ]
+    by_title = {r["title"]: r["impact"] for r in cl.parse_ff(ff, NOW)}
+    assert by_title == {"S&P Global Manufacturing PMI": "high", "JOLTS Job Openings": "high", "Crude Oil Inventories": "medium"}
+
+
 # ---------------------------------------------------------------- 财报
 def nasdaq_cal(*rows):
     return {"data": {"rows": list(rows)}}

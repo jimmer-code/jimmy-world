@@ -1,5 +1,5 @@
 // 手机地球首屏底部横向联动五件大事卡：原生 CSS Scroll Snap 滑轨 + 滑卡实时飞转地球 + 点卡直达全屏详情。
-import { CAT, REGION_ZH, ccls, catOf, esc, icon, isDesktop, oneSentence, scrollBehavior } from "./util.js";
+import { CAT, REGION_ZH, ccls, catOf, esc, icon, isDesktop, oneSentence, scrollBehavior, impScore, usefulWhy } from "./util.js";
 import { storyTimeHTML } from "./timefmt.js";
 
 // 纯函数：按当前主线 / 地区 / 全局状态产出卡片列表，供组件与 Node 回归测试共用。
@@ -176,12 +176,13 @@ export function createMobileCards({ el, state, map, drawer, onOpenAll, onOpenThr
     const cardsHtml = items.map((s, i) => {
       const cat = CAT[catOf(s.cat)];
       const rank = isTop ? `<span class="gc-rank">${i + 1}</span>` : `<i class="dotc" aria-hidden="true"></i>`;
-      const lead = oneSentence(s.brief, 52);
+      const lead = oneSentence(s.brief, 52); const imp = impScore(s); const why = usefulWhy(s.why);
       return `<article class="gc-slide" role="group" aria-roledescription="slide" aria-label="第 ${i + 1} 件，共 ${items.length} 件" data-idx="${i}" data-story-id="${s.id}">
         <button type="button" class="gc-card ${ccls(s.cat)}" data-story="${s.id}">
-          <span class="gc-top">${rank}<span class="gc-cat">${esc(cat)}</span>${s.place ? `<span class="gc-place">${esc(s.place)}</span>` : ""}${storyTimeHTML(s, { latestEdition: state.ctx.isLatest, className: "gc-time story-time num" })}<span class="gc-pos num">${i + 1} / ${items.length}</span></span>
+          <span class="gc-top">${rank}<span class="gc-cat">${esc(cat)}</span>${imp != null ? `<span class="gc-imp num">重要度 ${(imp / 10).toFixed(1)}</span>` : ""}${s.place ? `<span class="gc-place">${esc(s.place)}</span>` : ""}${storyTimeHTML(s, { latestEdition: state.ctx.isLatest, className: "gc-time story-time num" })}<span class="gc-pos num">${i + 1} / ${items.length}</span></span>
           <span class="gc-t">${esc(s.title)}</span>
           ${lead ? `<span class="gc-b">${esc(lead)}</span>` : ""}
+          ${why ? `<span class="gc-why"><em>影响</em>${esc(oneSentence(why, 40))}</span>` : ""}
         </button>
       </article>`;
     }).join("");

@@ -360,6 +360,12 @@ input { caret-color: var(--accent); }
 .tc-main { display: grid; gap: 4px; min-width: 0; }
 .tc-t { font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; letter-spacing: -0.015em; }
 .tc-b { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tc-why { font-size: var(--fs-sm); color: var(--ink); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-why em, .gc-why em { margin-right: 6px; font-style: normal; font-size: var(--fs-xs); font-weight: 600; color: var(--accent-ink); }
+.tc-imp { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 6px; background: var(--fill-2); color: var(--ink); font-size: 11px; font-weight: 600; }
+.tcard.is-hover { background: var(--fill-2); }
+.tcards li + li .tcard.is-hover::before, .tcards li:has(.tcard.is-hover) + li .tcard::before { opacity: 0; }
+@media (min-width: 960px) { .rail .tcard:has(.tc-why) .tc-b { -webkit-line-clamp: 1; } .rail .tcard { padding-block: 10px; } }
 .meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 2px; font-size: var(--fs-xs); color: var(--ink-2); }
 .meta .cat { display: inline-flex; align-items: center; gap: 5px; color: var(--cat-t); font-weight: 600; }
 .meta .cat .dotc { width: 6px; height: 6px; }
@@ -716,6 +722,44 @@ input { caret-color: var(--accent); }
 /* 日程卡 + 美国经济速览同栏：整列与左边 A 股复盘等高，最后一张卡吃掉剩余高度 */
 .brief-col { grid-column: span 6; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .brief-col > .tile:last-child { flex: 1 1 auto; }
+
+.tl-pill { align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.tl-pill.is-live { background: var(--accent-soft); color: var(--accent-ink); }
+.tl-pill.is-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.sec-sub { color: var(--ink-2); font-size: var(--fs-sm); }
+#briefing > .tile, #upcoming > .tile, #fedSec > .tile { grid-column: span 12; }
+#fedSec .usm { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+
+.t-assets .ca { margin-top: 12px; }
+.ca-head, .ca-row { display: grid; grid-template-columns: minmax(88px, 0.8fr) minmax(180px, 1.3fr) minmax(130px, 1fr) minmax(0, 2.2fr); gap: 16px; align-items: center; }
+.ca-head { padding: 0 12px 8px; border-bottom: 0.5px solid var(--line); font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); }
+.ca-list li + li { border-top: 0.5px solid var(--line-2); }
+.ca-row { width: 100%; padding: 11px 12px; border-radius: var(--r-md); text-align: left; transition: background-color 160ms, transform 160ms var(--ease-out); }
+.ca-row:active { transform: scale(0.99); }
+.ca-a { display: grid; gap: 1px; min-width: 0; }
+.ca-a b { font-size: var(--fs-md); font-weight: 700; }
+.ca-a small { font-size: var(--fs-xs); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-v { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ca-v > .num { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
+.ca-b { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4; }
+.ca-s { min-width: 0; font-size: var(--fs-sm); color: var(--ink); line-height: 1.45; }
+@media (max-width: 639px) {
+  .ca-head { display: none; }
+  .ca-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 11px 4px; }
+  .ca-v { justify-content: flex-end; }
+  .ca-b, .ca-s { grid-column: 1 / -1; }
+  .ca-b:empty, .ca-s:empty { display: none; }
+}
+
+.sec-lib-nav { padding-top: 28px; border-top: 0.5px solid var(--line); }
+.lib-nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+@media (min-width: 960px) { .lib-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } }
+.lib-p { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1); text-align: left; transition: background-color 160ms, transform 160ms var(--ease-out); }
+.lib-p b { flex: none; font-size: var(--fs-md); font-weight: 600; }
+.lib-p .num { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
+.lib-p .ic { flex: none; margin-left: auto; color: var(--ink-3); }
+.lib-p:active { transform: scale(0.985); }
+@media (hover: hover) and (pointer: fine) { .ca-row:hover { background: var(--fill-2); } .lib-p:hover { background: var(--surface-2); } }
 .t-usm { display: flex; flex-direction: column; }
 .usm { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; margin-top: 14px; }
 /* 手机上保持两列：去掉小走势线，数值和前值照常显示 */
@@ -1217,7 +1261,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .foot, .jump-pill, .g-touch-hint { display: none !important; }
 
   /* 底部 Tab 分页：每次只显示当前 Tab 内容 */
-  .lead, #stage, #sec-briefing, #sec-threads, #sec-baro, #sec-all { display: none; }
+  .lead, #stage, #sec-briefing, #sec-upcoming, #sec-library, #sec-fed, #sec-threads, #sec-baro, #sec-all { display: none; }
 
   /* Tab 1 · 地球（默认首屏）：无框顶栏 + 轻量总述/脉搏 + 通栏大地球 + 底部横向联动五件大事卡 */
 body[data-mtab="globe"] .top { background: transparent; border-bottom-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -1251,7 +1295,7 @@ body[data-mtab="globe"] .globe { position: relative; inset: auto; flex: 1; min-h
   @media (prefers-reduced-motion: no-preference) { .gc-track { scroll-behavior: smooth; } }
   .gc-slide { flex: 0 0 calc(100% - 24px); scroll-snap-align: start; scroll-snap-stop: always; min-width: 0; }
   .gc-slide-more { flex: 0 0 min(240px, 68%); }
-.gc-card { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; width: 100%; height: 106px; padding: 11px 14px 12px; border-radius: 18px; background: var(--surface); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1); text-align: left; transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out); }
+.gc-card { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; width: 100%; height: 100%; min-height: 106px; padding: 11px 14px 12px; border-radius: 18px; background: var(--surface); border: 0.5px solid var(--line-2); box-shadow: var(--shadow-1); text-align: left; transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out); }
   .gc-card:active { transform: scale(0.985); background: var(--surface-2); }
   .gc-top { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); color: var(--ink-2); min-width: 0; }
 .gc-rank { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--cat-pin); color: var(--cat-on); font-size: 12px; font-weight: 700; }
@@ -1262,6 +1306,8 @@ body[data-mtab="globe"] .globe { position: relative; inset: auto; flex: 1; min-h
   .gc-pos { margin-left: auto; flex: none; font-size: var(--fs-sm); color: var(--ink-3); font-weight: 500; }
 .gc-t { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .gc-b { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gc-why { font-size: var(--fs-sm); color: var(--ink); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gc-imp { flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--ink); padding: 1px 6px; border-radius: 6px; background: var(--fill-2); }
   .gc-more { justify-content: center; gap: 6px; background: var(--surface-2); }
   .gc-more-h { display: flex; align-items: baseline; gap: 8px; }
   .gc-more-h b { font-size: var(--fs-lg); font-weight: 700; color: var(--ink); }
@@ -1296,6 +1342,8 @@ body[data-mtab="news"][data-mnews="feed"] #rail { display: flex; position: stati
 
   /* Tab 3 · 市场 / Tab 4 · 数据 */
   body[data-mtab="market"] #sec-briefing { display: block; margin-top: 0; }
+  body[data-mtab="market"] #sec-upcoming, body[data-mtab="market"] #sec-fed { display: block; margin-top: 28px; }
+  body[data-mtab="market"] #sec-briefing[hidden] + #sec-upcoming { margin-top: 0; }
   body[data-mtab="data"] #sec-baro { display: block; margin-top: 0; }
 
   /* 底部常驻 4 格 Tab Bar（毛玻璃 + 安全区） */

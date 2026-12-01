@@ -10,14 +10,14 @@ export const MOBILE_TABS = [
   { id: "data", zh: "数据", ic: "layers" },
 ];
 
-// 站内跳转目标 ID → 归属手机 Tab；主线并入「要闻」顶部分段
+const TARGET_TAB = {
+  stage: "globe", map: "globe", rail: "news", "sec-all": "news", "sec-threads": "news",
+  ...Object.fromEntries(["sec-briefing", "mkt-live", "baro-assets", "baro-ashare", "sec-upcoming", "baro-calendar", "sec-fed", "baro-fed", "baro-usmacro"].map((id) => [id, "market"])),
+  "sec-baro": "data", "sec-library": "data",
+};
 export function tabForTarget(id) {
   if (!id) return "globe";
-  if (id === "stage" || id === "map") return "globe";
-  if (id === "rail" || id === "sec-all" || id === "sec-threads") return "news";
-  if (id === "sec-briefing" || id === "mkt-live" || id === "baro-ashare" || id === "baro-calendar" || id === "baro-fed") return "market";
-  if (id === "sec-baro" || id.startsWith("baro-")) return "data";
-  return "globe";
+  return TARGET_TAB[id] || (id.startsWith("baro-") ? "data" : "globe");
 }
 
 // 总述切成「首句 + 其余」：手机地球页点击总述本身展开/收起全文，桌面保持纯文本。
@@ -68,7 +68,7 @@ export function createMobileTabs({
   const hasThreads = () => !getEl("sec-threads")?.hidden && (state.ctx?.threads?.length || 0) > 0;
   const tabVisible = (id) => {
     if (id === "globe" || id === "news") return true;
-    if (id === "market") return !getEl("sec-briefing")?.hidden;
+    if (id === "market") return ["sec-briefing", "sec-upcoming", "sec-fed"].some((x) => !getEl(x)?.hidden);
     if (id === "data") return !getEl("sec-baro")?.hidden;
     return false;
   };
