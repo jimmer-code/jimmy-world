@@ -1455,14 +1455,16 @@ def _past_story_doc(title, brief, trade_date="2026-11-28"):
 
 @FAST
 @given(st.sampled_from(("A股放量上涨", "两市放量拉升", "沪指放量走高")))
-def test_bug72_past_story_titles_skip_same_day_checks_but_body_checked(title):
+def test_bug72_past_story_title_and_brief_skip_same_day_checks_but_other_fields_checked(title):
     # Bug #72 (8da2f2c) validation/gate.py:_story_is_past + SAME_DAY_CHECKS：
-    # 旧闻标题豁免当日盘面检查，正文仍照常检查
+    # 旧闻标题与 brief 豁免当日盘面检查，其它字段仍照常检查
     doc = _past_story_doc(title, "两市成交放大，量能明显放大。")
+    doc["stories"][0]["why"] = "两市成交放大，量能明显放大。"
     report = gate_mod.apply_fact_gate(doc)
     assert doc["stories"][0]["title"] == title
+    assert doc["stories"][0]["brief"] == "两市成交放大，量能明显放大。"
     assert report["found"] >= 1
-    assert doc["stories"][0]["brief"] != "两市成交放大，量能明显放大。"
+    assert doc["stories"][0]["why"] != "两市成交放大，量能明显放大。"
 
 
 @FAST

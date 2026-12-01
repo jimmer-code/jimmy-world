@@ -26,6 +26,8 @@ _VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|�
 _TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
 _PAST_MARK = re.compile(r"上周|上个?月|昨[日天]|前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言
+_CN_DATE_RE = re.compile(r"(?<!\d)(?:(?P<year>\d{4})\s*年\s*)?(?P<month>\d{1,2})\s*月(?:(?P<day>\d{1,2})\s*日)?")
+_HISTORICAL_BASIS_MARK = re.compile(r"结算|收官|上日|隔夜|月度|当月|全月")
 _INV_SCOPE = re.compile(r"美债|国债|债券|收益率|利率|曲线|近端|远端|长端|短端|期限|中美|利差")
 _INVERTED = re.compile(r"倒挂")
 # 「英镑0.7625」「欧元报 0.9121」：币名后（不接「兑」「区」）直接跟报价；接 %、元、人民币等计价单位的不算
@@ -40,7 +42,26 @@ _OIL_WORD = re.compile(r"油价|原油|布油|布伦特|WTI|美油", re.I)
 _OIL_DOWN = re.compile(r"跌|回落|走低|下挫|跳水|下行|走弱")
 _OIL_UP = re.compile(r"涨|走高|反弹|攀升|飙升|上行|走强")
 _OIL_HYPO = re.compile(r"若|如果|一旦|或将|可能|恐将|料将|预计|有望|担忧|风险")
+_OIL_CURRENT_MARK = re.compile(r"今日|今天|盘中|目前|当前|现在|北京时间")
+_OIL_CLAUSE_RE = re.compile(r"[^，,、；;。：:]+")
 _OIL_MIN_PCT = 0.3   # 小于这个幅度视为横盘，不判方向
+
+
+def _oil_clauses_with_basis(sent: str):
+    """油价分句连同口径标记；开头的历史日期 / 结算口径向后生效，遇到今日盘中口径即结束。"""
+    inherited = False
+    for match in _OIL_CLAUSE_RE.finditer(sent or ""):
+        clause = match.group(0)
+        current = bool(_OIL_CURRENT_MARK.search(clause))
+        marked = bool(_PAST_MARK.search(clause) or _CN_DATE_RE.search(clause)
+                      or _HISTORICAL_BASIS_MARK.search(clause))
+        yield clause, marked or (inherited and not current)
+        if current:
+            inherited = False
+        elif marked:
+            inherited = True
+
+
 # 8. 市值单日增减 / 9. 连跌入熊：必须交代盘中还是收盘
 _CAP_DAY = re.compile(
     r"市值[^。；;，,]{0,12}?(?:(?:单日|一天|当日|一日|当天)[^。；;，,]{0,8}?)?"
@@ -195,11 +216,11 @@ def _check_natgas(sent: str, facts: dict) -> list[tuple[str, str]]:
 def _check_oil(sent: str, facts: dict) -> list[tuple[str, str]]:
     """6. 油价涨跌方向 vs 当期布伦特 / WTI（主线 note 沿用上一版旧方向时会撞上）。"""
     oil = facts.get("oil")
-    if not oil or abs(oil["change_pct"]) < _OIL_MIN_PCT or _PAST_MARK.search(sent):
+    if not oil or abs(oil["change_pct"]) < _OIL_MIN_PCT:
         return []
-    for clause in re.split(r"[，,、；;。：:]", sent):
+    for clause, historical_basis in _oil_clauses_with_basis(sent):
         hit = _OIL_WORD.search(clause)
-        if not hit or _OIL_HYPO.search(clause):
+        if historical_basis or not hit or _OIL_HYPO.search(clause):
             continue
         tail = clause[hit.start():]
         down, up = _OIL_DOWN.search(tail), _OIL_UP.search(tail)

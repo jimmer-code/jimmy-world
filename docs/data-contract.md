@@ -25,7 +25,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
   "edition_type": "pm",                       // "am" (HH<12) | "pm" (HH>=12)
   "generated": "2026-11-30T07:00:09Z",        // UTC ISO
   "model": "deepseek-v4.1-flash",
-  "stats": { "headlines": 1778, "feeds": 72, "stories": 30, "links": 27, "clusters": 1274, "jev_calls": 454, "deep_stories": 10, "ok_feeds": ["Reuters", "..."], "gate_violations": 0, "gate_fixed": 5 },
+  "stats": { "headlines": 1778, "feeds": 72, "stories": 30, "links": 27, "clusters": 1274, "jev_calls": 454, "deep_stories": 10, "ok_feeds": ["Reuters", "..."], "gate_violations": 0, "gate_fixed": 5, "git_sha": "abc1234" },
   "headline": "40-80字本期世界与市场总述",
   "top": [0, 1, 2, 3, 4],                     // 五件大事 story id（多源优先、非反转、每主线至多 1 席、涉华≥75保底1席）
   "hot": [3, 0, 5, 1, 2],                     // 热议榜 story id，按 scores.heat 降序
@@ -72,6 +72,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
 ## 核心口径与不变量
 
 - **缺值原则**：任何字段拿不到输出 `null` 或空数组，不编造；某层抓取失败可回退上一版缓存（保留原 `asof`），否则 `null`，前端隐藏对应卡片。所有新增字段保持向后兼容。
+- **`stats.git_sha` 可选**：生成该版次的 pipeline 短 SHA；优先取 `JW_GIT_SHA`，再取 `pipeline/.git_sha`，最后取本地 `git rev-parse --short HEAD`，都拿不到时省略。
 - **全站北京时间**：`bj_time` 为 `YYYY-MM-DD HH:MM`（盘中＝抓取时刻，收盘＝当地收盘换算北京时间）；`close` 时刻永不晚于当前时刻。`published_at > generated + 10min` 视为脏时间丢弃；`first_seen <= generated`。
 - **单一真相**：同交易日 `ashare.indices[sse]`、`markets.indices[sse]`、`markets.world[CHN]` 强制同步（`layers/runner.py:_sync_sse_single_source`）；`markets.indices` 与 `markets.world` 共享单次行情抓取。
 - **数值守恒**：
@@ -90,7 +91,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
 
 ## 语义事实闸门（`pipeline/jworld/validation/`）
 
-输出前经 `normalizers.py`（补口径、同步成交额/涨跌家数、剥时钟、清冲突历史分句）+ `rules.py` 13 条注册规则（`volume / team / inversion / fx / natgas / oil / index_basis / cap_basis / streak_basis / meta / english / wording / grounding`）+ `gate.py`（局部重写 → 删句降级 → 兜底重校验收敛，目标 `gate_violations == 0`）。过时事件的标题豁免 `SAME_DAY_CHECKS`（`volume / team / oil`）；范围含 `ashare.policy_highlights`。
+输出前经 `normalizers.py`（补口径、同步成交额/涨跌家数、剥时钟、清冲突历史分句）+ `rules.py` 13 条注册规则（`volume / team / inversion / fx / natgas / oil / index_basis / cap_basis / streak_basis / meta / english / wording / grounding`）+ `gate.py`（局部重写 → 删句降级 → 兜底重校验收敛，目标 `gate_violations == 0`）。过时事件的 `title` 与 `brief` 豁免 `SAME_DAY_CHECKS`（`volume / team / oil`）；`title` 或 `brief` 带早于本版北京日期的显式日期、过去时间标记，或 `published_at` 早于本版北京交易日（无 A 股交易日时为本版北京日期）即视为过时事件；范围含 `ashare.policy_highlights`。
 
 ## 日程快轨
 
