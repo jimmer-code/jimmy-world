@@ -57,6 +57,36 @@ def test_undated_same_day_oil_contradiction_is_still_caught():
     assert any(check == "oil" for check, _ in hits)
 
 
+def test_same_day_date_and_contract_month_do_not_bypass_oil_gate():
+    from datetime import date
+    facts = {**gate.fact_view(_oil_doc()["data"]), "ref_date": date(2026, 12, 1)}
+    for sent in (
+        "12月1日布伦特原油下跌2%。",
+        "布伦特2月合约盘中下跌2%。",
+        "OPEC+宣布12月起增产，布伦特原油随即下跌2%。",
+    ):
+        assert any(check == "oil" for check, _ in find_violations(sent, facts)), sent
+
+
+def test_same_day_ashare_brief_with_prior_comparison_still_checks_volume():
+    for brief in (
+        "今日两市成交额1.5万亿元，较昨日放量1200亿元。",
+        "沪指自11月28日以来累计上涨3%，今日两市明显放量。",
+    ):
+        doc = {
+            "generated": "2026-12-01T10:00:00Z",
+            "data": {
+                "ashare": {"trade_date": "2026-12-01", "session": "closed"},
+                "derived_facts": {"ashare_volume_trend": {"state": "down", "turnover_bn": 15000, "prev_turnover_bn": 19000, "delta_bn": -4000, "text": "缩量4000亿元"}},
+            },
+            "stories": [{"id": 0, "title": "A股收盘走低", "brief": brief, "published_at": "2026-12-01T08:00:00Z"}],
+            "stats": {},
+        }
+        rep = gate.apply_fact_gate(doc, client=None)
+        assert rep["found"] > 0
+        assert doc["stories"][0]["brief"] != brief
+
+
 def test_past_story_brief_skips_same_day_checks_but_current_brief_does_not():
     past_text = "11月30日两市成交放大，量能明显放大。"
     past = _oil_doc(brief=past_text)

@@ -79,7 +79,8 @@ LAYER_SOURCES = (
     ("东方财富", lambda d: bool(_get(d, "markets", "indices") or _get(d, "markets", "world"))
         or _get(d, "yields", "CN", "source_label") == "东方财富"),
     ("CoinGecko", lambda d: bool(_get(d, "markets", "crypto"))),
-    ("panel.kangupiao.cn", lambda d: bool(d.get("ashare"))),
+    ("panel.kangupiao.cn", lambda d: _get(d, "ashare", "turnover_source") == "panel"
+        or _get(d, "ashare", "breadth", "source") == "panel" or bool(_get(d, "ashare", "national_team"))),
     ("USGS", lambda d: bool(d.get("quakes"))),
     ("GDACS", lambda d: bool(d.get("disasters"))),
     ("IMF PortWatch", lambda d: bool(d.get("chokepoints"))),

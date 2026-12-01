@@ -373,7 +373,7 @@ const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"]; const idxRa
 function marketsTile(m, today = "") { if (!m || typeof m !== "object") return "";
   const q = (x, unit) => stockRow(x.name || x.id, fmtNum(x.price), x.change_pct, unit || ""); const groups = [];
   if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x, mkSub(x, today)))]); if (m.commodities?.length) groups.push(["能源与金属", m.commodities.map((x) => q(x, cmdSub(x)))]);
-  const usd = []; if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(q({ name: m.dxy.name || "美元指数", ...m.dxy }, dxySub(m.dxy)));
+  const usd = []; if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(stockRow(m.dxy.name || "美元指数", fmtNum(m.dxy.price, 2), m.dxy.change_pct, dxySub(m.dxy)));
   for (const c of m.crypto || []) usd.push(q(c, c.unit)); if (usd.length) groups.push(["美元与加密货币", usd]);
   if (!groups.length) return "";
   const asof = m.asof ? `${fmtDay(m.asof)} ${fmtClock(m.asof)}` : "";

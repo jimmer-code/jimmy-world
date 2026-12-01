@@ -3,4 +3,5 @@ __pycache__/
 *.pyc
 pipeline/.cache/
 pipeline/.env
+pipeline/.git_sha
 .DS_Store

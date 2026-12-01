@@ -125,11 +125,13 @@ def test_collect_sources_used_follows_active_layers():
                    "DE": {"curve": []}, "JP": {"curve": []}},
         "fx": {"rate": {"CNY": 7.1}, "usd": [{"code": "CNY"}]},
         "markets": {"commodities": [{"id": "brent"}], "indices": [{"id": "spx"}], "crypto": [{"id": "btc"}], "dxy": None},
-        "ashare": {"trade_date": "2026-12-01"},
+        "ashare": {"trade_date": "2026-12-01", "turnover_source": "panel"},
         "quakes": [{"mag": 5.1}], "disasters": [{"type": "TC"}], "chokepoints": [{"name": "Suez Canal"}],
     }
     full = [NEWS_SOURCE] + [name for name, _ in LAYER_SOURCES]
     assert collect_sources_used(data) == full
+    realtime_only = {**data, "ashare": {"trade_date": "2026-12-01", "turnover_source": "realtime"}}
+    assert "panel.kangupiao.cn" not in collect_sources_used(realtime_only)
 
     sparse = {"quakes": [{"mag": 5.1}], "markets": {"commodities": [{"id": "gold"}], "crypto": []},
               "yields": {"CN": {"curve": [], "source_label": "东方财富"}}, "fed_rates": None, "us_macro": None}

@@ -530,7 +530,9 @@ def test_bug38_investor_lens_china_bonus_requires_market_or_major_event(impact, 
     without = jev.weighted_importance(dims, china_relevance=0.0, lens="investor")
     major_china_event = china >= 0.70 and materiality >= 3.2 and impact >= 3.6
     if major_china_event:
-        assert with_china > without
+        assert with_china >= without
+        if without < 100.0:
+            assert with_china > without
     else:
         assert with_china == without
     transmitted = {**dims, "market_impact": 3.0}

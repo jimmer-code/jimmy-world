@@ -13,6 +13,7 @@ import bisect
 import functools
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Callable
 
 from .normalizers import _DATE_MARK, _clause_of, _index_moves, _is_num, _pct_close
@@ -25,9 +26,10 @@ _VOL_CTX = re.compile(r"成交|两市|A股|沪深|沪指|上证|创业板|大盘
 _VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|量能萎缩")
 _TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
-_PAST_MARK = re.compile(r"上周|上个?月|昨[日天]|前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言
+_PAST_MARK = re.compile(r"上周|上个?月|(?<!较)昨[日天]|(?<!较)前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言；「较昨日」属当日对比
 _CN_DATE_RE = re.compile(r"(?<!\d)(?:(?P<year>\d{4})\s*年\s*)?(?P<month>\d{1,2})\s*月(?:(?P<day>\d{1,2})\s*日)?")
 _HISTORICAL_BASIS_MARK = re.compile(r"结算|收官|上日|隔夜|月度|当月|全月")
+_NON_PAST_DATE_TAIL = re.compile(r"^\s*(?:合约|期货|交割|到期|起|开始|生效|施行|以来|至今)")
 _INV_SCOPE = re.compile(r"美债|国债|债券|收益率|利率|曲线|近端|远端|长端|短端|期限|中美|利差")
 _INVERTED = re.compile(r"倒挂")
 # 「英镑0.7625」「欧元报 0.9121」：币名后（不接「兑」「区」）直接跟报价；接 %、元、人民币等计价单位的不算
@@ -47,19 +49,38 @@ _OIL_CLAUSE_RE = re.compile(r"[^，,、；;。：:]+")
 _OIL_MIN_PCT = 0.3   # 小于这个幅度视为横盘，不判方向
 
 
-def _oil_clauses_with_basis(sent: str):
-    """油价分句连同口径标记；开头的历史日期 / 结算口径向后生效，遇到今日盘中口径即结束。"""
+def _prior_day(month: int, day: int, year: int | None, ref: date) -> bool:
+    try:
+        exact = date(year if year is not None else ref.year, month, day)
+        if year is not None: return exact < ref
+        if exact == ref: return False
+        past, future = (exact, exact.replace(year=exact.year + 1)) if exact < ref else (exact.replace(year=exact.year - 1), exact)
+        return (ref - past).days <= (future - ref).days
+    except ValueError: return False
+
+def _clause_has_prior_date(clause: str, ref: date | None) -> bool:
+    month_basis = bool(_HISTORICAL_BASIS_MARK.search(clause))
+    for match in _CN_DATE_RE.finditer(clause):
+        if _NON_PAST_DATE_TAIL.match(clause[match.end():]): continue
+        year = int(match.group("year")) if match.group("year") else None
+        month, day = int(match.group("month")), int(match.group("day")) if match.group("day") else None
+        if day is not None:
+            if (ref is not None and _prior_day(month, day, year, ref)) or (ref is None and month_basis): return True
+        elif month_basis and 1 <= month <= 12 and (
+            ref is None or ((year, month) < (ref.year, ref.month) if year is not None
+                            else (0 < (d := (month - ref.month) % 12) and 12 - d <= d))):
+            return True
+    return False
+
+def _oil_clauses_with_basis(sent: str, ref: date | None = None):
+    """油价分句连同口径标记；仅早于本版日期的历史日期或结算口径向后生效，遇到今日盘中口径即结束。"""
     inherited = False
     for match in _OIL_CLAUSE_RE.finditer(sent or ""):
         clause = match.group(0)
         current = bool(_OIL_CURRENT_MARK.search(clause))
-        marked = bool(_PAST_MARK.search(clause) or _CN_DATE_RE.search(clause)
-                      or _HISTORICAL_BASIS_MARK.search(clause))
+        marked = bool(_PAST_MARK.search(clause) or _HISTORICAL_BASIS_MARK.search(clause) or _clause_has_prior_date(clause, ref))
         yield clause, marked or (inherited and not current)
-        if current:
-            inherited = False
-        elif marked:
-            inherited = True
+        inherited = False if current else (True if marked else inherited)
 
 
 # 8. 市值单日增减 / 9. 连跌入熊：必须交代盘中还是收盘
@@ -221,7 +242,8 @@ def _check_oil(sent: str, facts: dict) -> list[tuple[str, str]]:
     oil = facts.get("oil")
     if not oil or abs(oil["change_pct"]) < _OIL_MIN_PCT:
         return []
-    for clause, historical_basis in _oil_clauses_with_basis(sent):
+    ref = facts.get("ref_date") if isinstance(facts.get("ref_date"), date) else None
+    for clause, historical_basis in _oil_clauses_with_basis(sent, ref):
         hit = _OIL_WORD.search(clause)
         if historical_basis or not hit or _OIL_HYPO.search(clause):
             continue

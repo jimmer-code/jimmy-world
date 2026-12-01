@@ -193,13 +193,42 @@ def test_merge_store_keep_terms_extend_major_threads_to_72_hours(tmp_path):
 
 def test_extract_keep_terms_reads_threads_and_high_imp_stories():
     prev = {
-        "threads": [{"id": "tw-vote", "name": "台湾地方选举"}],
+        "threads": [{"id": "taiwan-election", "name": "台湾地方选举"}],
         "stories": [
-            {"id": 0, "imp": 8, "title": "台湾县市长选举揭晓"},
+            {"id": 0, "imp": 8, "title": "台湾县市长选举揭晓",
+             "sources": [{"name": "Reuters", "title": "Taiwan opposition wins key posts in local elections"}]},
             {"id": 1, "imp": 6, "title": "普通行业消息"},
         ],
     }
     terms = extract_keep_terms(prev)
     assert "台湾地方选举" in terms
-    assert "台湾县市长选举揭晓" in terms
-    assert "普通行业消息" not in terms
+    assert any("台湾县市长选举揭晓" in t and "Taiwan opposition" in t for t in terms)
+    assert not any("普通行业消息" in t for t in terms)
+
+
+def test_extract_keep_terms_end_to_end_matches_zh_and_en_followups(tmp_path):
+    prev = {
+        "threads": [{"id": "taiwan-election", "name": "台湾地方选举"}],
+        "stories": [
+            {"id": 0, "imp": 8, "title": "台湾县市长选举揭晓",
+             "sources": [{"name": "Reuters", "title": "Taiwan opposition wins key posts in local elections"}]},
+        ],
+    }
+    terms = extract_keep_terms(prev)
+    now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
+    t48 = now - timedelta(hours=48)
+    path = tmp_path / "headlines.json"
+    items = [
+        {"title": "台湾选举结果进入认证程序", "source": "CNA", "time": t48.isoformat()},
+        {"title": "台湾县市长选举结果出炉 国民党大胜", "source": "SCMP", "time": t48.isoformat()},
+        {"title": "China hosts Taiwan opposition after election setback", "source": "Reuters", "time": t48.isoformat()},
+        {"title": "台湾列车元旦加开", "source": "Focus Taiwan", "time": t48.isoformat()},
+        {"title": "地方交通例行调整", "source": "Bloomberg", "time": t48.isoformat()},
+    ]
+    merge_store(items, now=t48, path=path, keep_terms=terms)
+    kept = {x["title"] for x in merge_store([], now=now, path=path, keep_terms=terms)}
+    assert kept == {
+        "台湾选举结果进入认证程序",
+        "台湾县市长选举结果出炉 国民党大胜",
+        "China hosts Taiwan opposition after election setback",
+    }
