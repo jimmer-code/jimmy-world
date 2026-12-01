@@ -37,6 +37,7 @@ def yields(now: datetime | None = None) -> dict:
     out["US"] = {
         "date": last.find("d:NEW_DATE", ns).text[:10],
         "curve": [[label, years, float(last.find(f"d:{key}", ns).text)] for label, key, years in tenors],
+        "source_label": "美国财政部收盘曲线",
     }
     rows = list(
         csv.reader(
@@ -57,7 +58,7 @@ def yields(now: datetime | None = None) -> dict:
             years = int(match.group(1))
             if years in (1, 2, 3, 5, 7, 10, 15, 20, 30):
                 curve.append([f"{years}Y", years, float(data[index].replace(",", "."))])
-    out["DE"] = {"date": data[0], "curve": curve}
+    out["DE"] = {"date": data[0], "curve": curve, "source_label": "德国央行"}
     rows = list(
         csv.reader(
             io.StringIO(
@@ -74,7 +75,7 @@ def yields(now: datetime | None = None) -> dict:
         for label, value in zip(head[1:], data[1:])
         if label in ("1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y") and value not in ("", "-")
     ]
-    out["JP"] = {"date": data[0].replace("/", "-"), "curve": curve}
+    out["JP"] = {"date": data[0].replace("/", "-"), "curve": curve, "source_label": "日本财务省"}
     try:
         cn = _pkg_attr("_china_yields", _china_yields)()
         if cn:
@@ -98,7 +99,7 @@ def _chinabond_yields(now: datetime | None = None) -> dict | None:
         doc = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8") or "[]")
         series = {round(float(x), 4): float(y) for x, y in ((doc[0] if doc else {}).get("seriesData") or [])}
         curve = [[label, years, round(series[years], 4)] for label, years in CB_TENORS if years in series]
-        if len(curve) >= 5: return {"date": (doc[0].get("worktime") or date)[:10], "curve": curve}
+        if len(curve) >= 5: return {"date": (doc[0].get("worktime") or date)[:10], "curve": curve, "source_label": "中债登"}
     return None
 def _china_yields() -> dict | None:
     try:
@@ -112,5 +113,5 @@ def _china_yields() -> dict | None:
     ).decode("utf-8"))
     for row in ((doc.get("result") or {}).get("data") or []):
         curve = [[label, years, round(float(row[key]), 4)] for label, years, key in CN_YIELD_COLS if _number(row.get(key)) is not None]
-        if len(curve) >= 2: return {"date": str(row.get("SOLAR_DATE", ""))[:10], "curve": curve}
+        if len(curve) >= 2: return {"date": str(row.get("SOLAR_DATE", ""))[:10], "curve": curve, "source_label": "东方财富"}
     return None

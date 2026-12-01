@@ -49,11 +49,12 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
     "quakes":      [{ "lat": 0, "lng": 0, "mag": 5.1, "place": "...", "place_zh": "...", "time": "ISO", "depth": 10 }],
     "disasters":   [{ "lat": 0, "lng": 0, "type": "TC|FL|WF|VO|DR", "name": "...", "name_zh": "...", "level": "Green|Orange|Red", "level_zh": "...", "country": "...", "country_zh": "..." }],
     "chokepoints": [{ "name": "...", "name_zh": "...", "lat": 0, "lng": 0, "week": 2.3, "base": 3.8, "tanker": 1.1, "container": 0.2, "asof": "YYYY-MM-DD", "lag_days": 9, "spark": [] }],
-    "yields":      { "US": { "date": "YYYY-MM-DD", "curve": [["2Y", 2, 4.63], ["10Y", 10, 4.92]] } }, // US/DE/JP/CN
+    "yields":      { "US": { "date": "YYYY-MM-DD", "curve": [["2Y", 2, 4.63], ["10Y", 10, 4.92]], "source_label": "美国财政部收盘曲线" } }, // US/DE/JP/CN；source_label 可选：德国央行 / 日本财务省 / 中债登（兜底时为东方财富）
     "fx":          { "asof": "ISO", "usd": [], "cny": [{ "code": "USD", "name": "美元", "per": 1, "rate": 6.6621, "change_pct": -0.07 }], "pairs": [{ "pair": "EUR/USD", "name": "欧元兑美元", "rate": 1.0959, "change_pct": 0.53 }] },
-    "markets":     { "asof": "ISO", "commodities": [{ "id": "natgas", "name": "美国天然气 (Henry Hub)", "price": 3.6, "change_pct": 2.27, "unit": "美元/百万英热", "trade_date": "YYYY-MM-DD" }, { "id": "gold_cny", "name": "上海黄金", "price": 784.93, "change_pct": 0.12, "unit": "元/克", "trade_date": "YYYY-MM-DD" }], // gold_cny 为上金所 Au99.99（新浪 gds_AU9999），与国际 gold 并存
+    "markets":     { "asof": "ISO", "commodities": [{ "id": "brent", "name": "布伦特原油", "price": 91.737, "change_pct": 1.43, "unit": "美元/桶", "trade_date": "YYYY-MM-DD",
+                       "bj_time": "YYYY-MM-DD HH:MM", "session": "intraday|close", "prev_close": 90.44, "instrument": "期货|现货", "venue": "ICE|NYMEX|COMEX|上金所 Au99.99|LME" }], // gold_cny 为上金所 Au99.99（新浪 gds_AU9999）现货，与国际 gold 并存
                      "indices": [{ "id": "ndx", "name": "纳斯达克", "price": 23603.2, "change_pct": -2.02, "region": "americas", "iso": "USA", "trade_date": "YYYY-MM-DD", "session": "intraday|close", "bj_time": "YYYY-MM-DD HH:MM" }],
-                     "crypto": [], "dxy": { "name": "美元指数", "price": 104.24, "change_pct": -0.08 },
+                     "crypto": [], "dxy": { "name": "美元指数", "price": 104.24, "change_pct": -0.08, "bj_time": "YYYY-MM-DD HH:MM", "prev_close": 104.4323, "source": "新浪 DINIW" },
                      "world": [{ "iso": "KOR", "label": "韩", "name": "韩国KOSPI", "price": 5006.03, "change_pct": 6.32, "trade_date": "YYYY-MM-DD", "session": "close", "extra": [] }] },
     "ashare":      { "asof": "ISO", "trade_date": "YYYY-MM-DD", "session": "closed|intraday|prev_close", "indices": [], "turnover_bn": 16550.9, "prev_turnover_bn": 15527.0, "turnover_delta_bn": 1023.9, "turnover_source": "panel|realtime",
                      "breadth": { "up": 4306, "down": 780, "flat": null, "limit_up": 151, "limit_down": 7, "source": "panel|realtime" },
@@ -61,9 +62,11 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
                      "leaders": [], "laggards": [], "policy_highlights": [{ "title": "...", "impact": "..." }] },
     "calendar":    { "asof": "ISO", "window_label": "...", "economic": [], "fed_speakers": [], "earnings": [] },
     "fed_rates":   { "asof": "ISO", "source": "polymarket|kalshi", "current": { "low": 3.75, "high": 4.0, "effr": 3.88 }, "next_meeting": { "id": "2026-12", "date": "2026-12-09", "release_at": "ISO", "time_bj": "YYYY-MM-DD HH:MM", "has_sep": true, "outcomes": [], "consensus": {}, "scenarios": {} }, "meetings": [], "last_decision": {}, "dot_plot": {} },
-    "us_macro":    { "asof": "ISO", "source": "fred", "items": [{ "id": "cpi", "series": "CPIAUCSL", "name": "CPI 同比", "value": 3.7, "prev": 3.4, "change": 0.3, "unit": "%", "freq": "M|Q|W", "period": "YYYY-MM-DD", "spark": [], "url": "..." }] },
+    "us_macro":    { "asof": "ISO", "source": "fred", "items": [{ "id": "cpi", "series": "CPIAUCSL", "name": "CPI 同比", "value": 3.7, "prev": 3.4, "change": 0.3, "unit": "%", "freq": "M|Q|W", "period": "YYYY-MM-DD", "spark": [], "url": "...",
+                     "latest_raw_period": "YYYY-MM-DD", "note": "10月因2025年同期缺值无同比，暂示9月同比；10月环比+0.35%" }] }, // latest_raw_period / note 仅在原始序列比同比新时出现
     "fed_hawk_dove": { "asof": "ISO", "date": "YYYY-MM-DD", "index": 3.19, "stance": "hawkish|dovish|neutral", "flow": 2.69, "dispersion": 1.65, "last_meeting": { "date": "2026-10-28", "decision": "hold", "index": 2.61 }, "change_since_meeting": 0.58, "next_meeting": "2026-12-09", "history": [["YYYY-MM-DD", 3.19]], "decisions": [{ "date": "2026-09-16", "decision": "hike|cut|hold", "bp": 25 }], "source": "macromargin", "source_label": "宏观边际 MacroMargin", "url": "..." },
-    "derived_facts": { "macro_releases": [], "ashare_volume_trend": {}, "ashare_national_team": {}, "us_yield_curve": {}, "fx_facts": [], "commodity_facts": [], "index_facts": [], "fed_rates": {} }
+    "derived_facts": { "macro_releases": [], "ashare_volume_trend": {}, "ashare_national_team": {}, "us_yield_curve": {}, "fx_facts": [], "commodity_facts": [], "index_facts": [], "fed_rates": {} },
+    "sources_used": ["公开新闻报道", "圣路易斯联储 FRED", "..."]  // 可选：本版真实生效的数据来源，页脚照此渲染
   },
   "data_notes": { "ashare": "", "calendar": "", "markets": "", "chokepoints": "", "yields": "", "fx": "", "quakes": "" }
 }
@@ -74,6 +77,10 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
 - **缺值原则**：任何字段拿不到输出 `null` 或空数组，不编造；某层抓取失败可回退上一版缓存（保留原 `asof`），否则 `null`，前端隐藏对应卡片。所有新增字段保持向后兼容。
 - **`stats.git_sha` 可选**：生成该版次的 pipeline 短 SHA；优先取 `JW_GIT_SHA`，再取 `pipeline/.git_sha`，最后取本地 `git rev-parse --short HEAD`，都拿不到时省略。
 - **全站北京时间**：`bj_time` 为 `YYYY-MM-DD HH:MM`（盘中＝抓取时刻，收盘＝当地收盘换算北京时间）；`close` 时刻永不晚于当前时刻。`published_at > generated + 10min` 视为脏时间丢弃；`first_seen <= generated`。
+- **观测值口径（全部可选，旧版次缺字段照常渲染）**：
+  - `markets.commodities[]` 带 `bj_time`（新浪报价自身的北京时刻）、`session`（报价距抓取 ≤30 分钟为 `intraday`，否则为休市前最后一笔 `close`）、`prev_close`（新浪 `[7]`，期货为昨结、现货为昨收）、`instrument` 与 `venue`（取自 `layers/markets.py:COMMODITY_SPECS`）；`markets.dxy` 带 `bj_time`、`prev_close`（新浪 DINIW `[3]`，4 位小数）、`source`。`derived_facts.commodity_facts[].text` 与 `data_notes.markets` 的美元指数句同步带上这些口径。
+  - `yields.<CC>.source_label` 标明官方收盘曲线来源；`us_macro.items[]` 的同比缺去年同期基数时，`period` 停在最近可算月份，另给 `latest_raw_period` 与确定性中文 `note`（能算就附最新月环比）。
+  - `data.sources_used` 由 `layers/runner.py:LAYER_SOURCES` 注册表按本版非空数据层确定性派生（`collect_sources_used`），恒以「公开新闻报道」开头、按注册表顺序去重；`web/js/main.js` 用它渲染 `#footSources`，缺字段时回退 `index.html` 静态清单。
 - **单一真相**：同交易日 `ashare.indices[sse]`、`markets.indices[sse]`、`markets.world[CHN]` 强制同步（`layers/runner.py:_sync_sse_single_source`）；`markets.indices` 与 `markets.world` 共享单次行情抓取。
 - **数值守恒**：
   - `fed_rates.next_meeting.outcomes` 5 档概率经 Hamilton 最大余数归一，十分位总和恒为 `100.0`（`hawkish + consensus + dovish == 100.0`）。

@@ -273,7 +273,8 @@ def _check_data(data: dict, err) -> None:
     _check_obj(data, "data", err,
                (("yields", "fx", "markets", "ashare", "calendar", "us_macro", "fed_hawk_dove"),
                 lambda v: v is None or isinstance(v, dict), "必须是对象或 null"),
-               (("derived_facts",), lambda v: v is None or isinstance(v, dict), "必须是对象或 null"))
+               (("derived_facts",), lambda v: v is None or isinstance(v, dict), "必须是对象或 null"),
+               (("sources_used",), lambda v: v is None or (isinstance(v, list) and all(map(_is_str, v))), "必须是字符串数组或 null"))
     if isinstance(data.get("ashare"), dict):
         _check_obj(data["ashare"], "data.ashare", err,
                    (("session",), lambda v: v in (None, "closed", "intraday", "prev_close"),

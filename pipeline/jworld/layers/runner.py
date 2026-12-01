@@ -56,6 +56,39 @@ def _sync_sse_single_source(out: dict) -> None:
     if chn is not None:
         chn["price"], chn["change_pct"] = price, change
 POST_FETCH_HOOKS = (_sync_sse_single_source,)
+def _get(data, *path):
+    """沿 dict 路径取值，任一层不是 dict 就返回 None。"""
+    for key in path:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data
+# 页脚数据来源注册表：(中文名, 本版是否真用到)。顺序即页脚顺序，只登记真实接入的免费源；
+# 新增数据层在这里补一行，页脚随 data.sources_used 自动同步。中国国债旧缓存无标签时按主源中债登算。
+NEWS_SOURCE = "公开新闻报道"
+LAYER_SOURCES = (
+    ("圣路易斯联储 FRED", lambda d: bool(_get(d, "us_macro", "items"))),
+    ("纽约联储（EFFR）", lambda d: bool(_get(d, "fed_rates", "current"))),
+    ("美国财政部", lambda d: bool(_get(d, "yields", "US"))),
+    ("中债登", lambda d: bool(_get(d, "yields", "CN")) and _get(d, "yields", "CN", "source_label") in (None, "中债登")),
+    ("德国央行", lambda d: bool(_get(d, "yields", "DE"))),
+    ("日本财务省", lambda d: bool(_get(d, "yields", "JP"))),
+    ("欧洲央行", lambda d: bool(_get(d, "fx", "rate"))),
+    ("Polymarket", lambda d: _get(d, "fed_rates", "source") == "polymarket"),
+    ("Kalshi", lambda d: "kalshi" in (_get(d, "fed_rates", "source"), _get(d, "fed_rates", "last_decision", "source"))
+        or bool(_get(d, "fed_rates", "next_meeting", "kalshi_consensus"))),
+    ("新浪行情", lambda d: any(_get(d, *path) for path in (("markets", "commodities"), ("markets", "dxy"), ("fx", "usd")))),
+    ("东方财富", lambda d: bool(_get(d, "markets", "indices") or _get(d, "markets", "world"))
+        or _get(d, "yields", "CN", "source_label") == "东方财富"),
+    ("CoinGecko", lambda d: bool(_get(d, "markets", "crypto"))),
+    ("panel.kangupiao.cn", lambda d: bool(d.get("ashare"))),
+    ("USGS", lambda d: bool(d.get("quakes"))),
+    ("GDACS", lambda d: bool(d.get("disasters"))),
+    ("IMF PortWatch", lambda d: bool(d.get("chokepoints"))),
+    ("宏观边际 MacroMargin（美联储鹰鸽指数）", lambda d: bool(d.get("fed_hawk_dove"))),
+)
+def collect_sources_used(data: dict | None) -> list[str]:
+    """本版真实生效的数据来源：新闻恒在首位，其余按注册表顺序只列非空数据层。"""
+    data = data if isinstance(data, dict) else {}
+    return [NEWS_SOURCE] + [name for name, used in LAYER_SOURCES if used(data)]
 def _run_layer(spec, prev_data: dict | None, cache_root, now: datetime, log: bool) -> tuple[str, object]:
     """单个数据层：缓存 → 抓取 → 失败回退上一版。所有异常在这一层内消化。"""
     name, func, _kind = spec
@@ -113,4 +146,5 @@ def fetch_layers(log: bool = True, prev_data: dict | None = None,
         hook(out)
     # 确定性事实层：对最终落地的数据（含回退/缓存值）统一算一次，下游直接用
     out["derived_facts"] = _pkg_attr("compute_derived_facts", compute_derived_facts)(out)
+    out["sources_used"] = collect_sources_used(out)
     return out
