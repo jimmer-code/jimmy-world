@@ -52,11 +52,20 @@ def transform(obs: list[tuple[str, float]], how: str) -> list[tuple[str, float]]
     if how == "mom": return [(d, (v / pv - 1) * 100) for (_, pv), (d, v) in pairs if pv]
     if how == "diff": return [(d, v - pv) for (_, pv), (d, v) in pairs]
     raise ValueError(how)
+def _yoy_gap_note(obs: list[tuple[str, float]], raw_day: str, day: str) -> str:
+    """原始序列比同比新一期以上（去年同期缺值算不出同比）：说明为何同比停在更早月份，能算就附最新月环比。"""
+    by_day = dict(obs)
+    raw, shown = date.fromisoformat(raw_day), date.fromisoformat(day)
+    shown_zh = f"{shown.month}月" if shown.year == raw.year else f"{shown.year}年{shown.month}月"
+    note = f"{raw.month}月因{raw.year - 1}年同期缺值无同比，暂示{shown_zh}同比"
+    prev = by_day.get((raw.replace(day=1) - timedelta(days=1)).replace(day=1).isoformat())
+    return note + (f"；{raw.month}月环比{(by_day[raw_day] / prev - 1) * 100:+.2f}%" if prev else "")
 def build_item(spec, obs: list[tuple[str, float]]) -> dict | None:
     key, sid, name, how, unit, freq, digits, scale = spec
     series = [(d, round(v / scale, digits)) for d, v in transform(obs, how)]
     if len(series) < 2: return None
     (_, prev), (day, value) = series[-2], series[-1]
+    gap = how == "yoy" and obs[-1][0] > day
     return {
         "id": key,
         "series": sid,
@@ -69,6 +78,7 @@ def build_item(spec, obs: list[tuple[str, float]]) -> dict | None:
         "period": day,  # 该观测值所属期的起始日（月度 = 当月 1 日，季度 = 季初，周度 = 周六截止日）
         "spark": [v for _, v in series[-SPARK_N[freq]:]],
         "url": FRED_PAGE.format(sid=sid),
+        **({"latest_raw_period": obs[-1][0], "note": _yoy_gap_note(obs, obs[-1][0], day)} if gap else {}),
     }
 def us_macro(now: datetime | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)

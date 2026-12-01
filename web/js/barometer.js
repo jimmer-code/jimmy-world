@@ -106,6 +106,15 @@ export function mkSub(x, today) { const bj = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2
   if (x.session === "close") return `${md} 收盘`; return md;   // 有 trade_date 就始终标日期：历史版次和当天行情都要有清楚口径
 }
 
+// 商品与美元指数的报价口径：「美元/桶 · ICE期货 · 12/1 18:00」「新浪DINIW · 12/1 18:00 · 昨收 104.43」，旧版次缺字段就省略。
+// 段内空格换成不换行空格，配合 CSS keep-all 只在「·」处折行
+const bjShort = (v) => { const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(v || "")); return m ? `${Number(m[1])}/${Number(m[2])} ${m[3]}` : ""; };
+const dots = (...parts) => parts.filter(Boolean).map((x) => x.replace(/ /g, "\u00a0")).join(" · ");
+const cmdSub = (x) => dots(x.unit, `${x.venue || ""}${x.instrument || ""}`, bjShort(x.bj_time));
+const dxySub = (x) => { const prev = num(x?.prev_close);
+  return dots(String(x?.source || "").replace(/\s+/g, ""), bjShort(x?.bj_time), prev != null ? `昨收 ${fmtNum(prev, 2)}` : "");
+};
+
 // dropUpLead：领跌行业只展示真实领跌股——lead_stock 为 null 只写行业名与跌幅，lead_pct > 0 的个股一律不出
 const indRows = (list) => (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5); const showLead = (x, dropUpLead) => x.lead_stock && !(dropUpLead && (num(x.lead_pct) ?? 0) > 0);
 // pad：两栏只要有一栏带领涨股小字，没有小字的行也占一行空位，左右两栏逐行对齐
@@ -363,8 +372,8 @@ const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"]; const idxRa
 
 function marketsTile(m, today = "") { if (!m || typeof m !== "object") return "";
   const q = (x, unit) => stockRow(x.name || x.id, fmtNum(x.price), x.change_pct, unit || ""); const groups = [];
-  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x, mkSub(x, today)))]); if (m.commodities?.length) groups.push(["能源与金属", m.commodities.map((x) => q(x, x.unit))]);
-  const usd = []; if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(q({ name: m.dxy.name || "美元指数", ...m.dxy }));
+  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x, mkSub(x, today)))]); if (m.commodities?.length) groups.push(["能源与金属", m.commodities.map((x) => q(x, cmdSub(x)))]);
+  const usd = []; if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(q({ name: m.dxy.name || "美元指数", ...m.dxy }, dxySub(m.dxy)));
   for (const c of m.crypto || []) usd.push(q(c, c.unit)); if (usd.length) groups.push(["美元与加密货币", usd]);
   if (!groups.length) return "";
   const asof = m.asof ? `${fmtDay(m.asof)} ${fmtClock(m.asof)}` : "";
@@ -379,7 +388,7 @@ function fxTile(fx, markets) { if (!fx || typeof fx !== "object") return "";
   const cny = cnyRows(fx), pair = pairRows(fx); if (!cny && !pair) return "";
   let basis = fxBasis(); let view = basis === "usd" ? pair : cny;
   if (!view) { basis = basis === "usd" ? "cny" : "usd"; view = basis === "usd" ? pair : cny; }
-  const both = cny && pair; const dxy = markets?.dxy && Number.isFinite(num(markets.dxy.price)) ? markets.dxy : null;
+  const both = cny && pair; const dxy = markets?.dxy && Number.isFinite(num(markets.dxy.price)) ? markets.dxy : null; const dsub = dxy ? dxySub(dxy) : "";
   const chip = fx.asof ? `${fmtDay(fx.asof)} ${fmtClock(fx.asof)}` : fx.from && fx.to ? `${dateMD(fx.from)}–${dateMD(fx.to)}` : "";
   const row = (k, v, unit, c) => `<li><span class="cny-k">${k}</span><span class="cny-v num">${v}${unit ? `<small>${esc(unit)}</small>` : ""}</span>${chg(c)}</li>`; const dec = (x) => (Math.abs(x.rate) >= 1000 ? 0 : x.rate >= 100 ? 2 : x.rate >= 10 ? 3 : 4);
   const cnyView = basis === "cny"; const head = cnyView
@@ -387,7 +396,7 @@ function fxTile(fx, markets) { if (!fx || typeof fx !== "object") return "";
     : (view.pairs ? "国际惯例报价" : "1 美元可以换"); const foot = cnyView
     ? `涨跌是外币相对人民币${view.daily ? "今天" : "近一周"}的变化：▲ 外币升值，人民币贬值`
     : `涨跌是${view.pairs ? "该报价" : "美元相对该货币"}${view.daily ? "今天" : "近一周"}的变化${view.pairs ? "" : "：▲ 美元变贵，▼ 美元变便宜"}`;
-  return tile("baro-fx", "汇率", chip, ` ${dxy ? `<ul class="cny dxy">${row("美元指数", fmtNum(num(dxy.price), 2), "", num(dxy.change_pct))}</ul>` : ""} <p class="fx-base">${esc(head)}</p> <ul class="cny">${view.rows.map((x) => row(esc(x.label), fmtNum(x.rate, dec(x)), x.unit, x.chg)).join("")}</ul> <p class="fx-foot">${esc(foot)}</p>`, {
+  return tile("baro-fx", "汇率", chip, ` ${dxy ? `<ul class="cny dxy">${row(`美元指数${dsub ? `<small>${esc(dsub)}</small>` : ""}`, fmtNum(num(dxy.price), 2), "", num(dxy.change_pct))}</ul>` : ""} <p class="fx-base">${esc(head)}</p> <ul class="cny">${view.rows.map((x) => row(esc(x.label), fmtNum(x.rate, dec(x)), x.unit, x.chg)).join("")}</ul> <p class="fx-foot">${esc(foot)}</p>`, {
     cls: "t-fx",
     tools: both ? `<span class="seg seg-sm fx-seg" role="group" aria-label="汇率基准"> <button type="button" data-fx="cny" aria-pressed="${cnyView}">人民币</button> <button type="button" data-fx="usd" aria-pressed="${!cnyView}">美元基准</button></span>` : "",
   });
@@ -400,8 +409,10 @@ function yieldsTile(ed) { const ys = yieldEntries(ed);
   const s210 = num(yc?.spread_2s10s_bp) ?? (us2 != null && us10 != null ? Math.round((us10 - us2) * 100) : null); const sCnUs = num(yc?.cn_us_10y_bp) ?? (cn10 != null && us10 != null ? Math.round((cn10 - us10) * 100) : null);
   const bp = (v) => `${v > 0 ? "+" : ""}${Math.round(v)}bp`;
   const chip = s210 != null ? `美2–10Y ${bp(s210)}` : "";
-  const sub = sCnUs != null ? `中美10Y ${bp(sCnUs)}` : "";
-  return tile("baro-yields", "国债收益率", chip, `<div class="yl-body">${yieldChart(ys)} <table class="ytab"> <thead><tr><th>国家</th><th>2年</th><th>10年</th><th>30年</th><th></th></tr></thead> <tbody>${ys.map(([k, val]) => { const s = yieldState(k, val); return `<tr class="y-${k}"><th><i class="ydot"></i>${YZH[k]}<small class="num">${dateMD(val.date)}</small></th>${cell(tenor(val, "2Y"))}${cell(tenor(val, "10Y"))}${cell(tenor(val, "30Y"))}<td><span class="ystate ${s.cls}">${s.zh}</span></td></tr>`; }).join("")}</tbody> </table></div> <p class="fx-foot">单位 %，圆点是 10 年期；日期是各国最近一个交易日</p>`, { cls: "t-yields", sub });
+  const sub = sCnUs != null ? `中美10Y ${bp(sCnUs)}` : ""; const dayMs = (v) => Date.parse(`${String(v || "").slice(0, 10)}T00:00:00Z`);
+  const newest = Math.max(...ys.map(([, val]) => dayMs(val.date)).filter(Number.isFinite)); const lags = ys.map(([k, val]) => [k, Math.round((newest - dayMs(val.date)) / 86400e3)])
+    .filter(([, n]) => n >= 2).map(([k, n]) => `${YZH[k]}较最新曲线晚 ${n} 天`);
+  return tile("baro-yields", "国债收益率", chip, `<div class="yl-body">${yieldChart(ys)} <table class="ytab"> <thead><tr><th>国家</th><th>2年</th><th>10年</th><th>30年</th><th></th></tr></thead> <tbody>${ys.map(([k, val]) => { const s = yieldState(k, val); return `<tr class="y-${k}"><th><i class="ydot"></i>${YZH[k]}<small class="num">${dateMD(val.date)}</small></th>${cell(tenor(val, "2Y"))}${cell(tenor(val, "10Y"))}${cell(tenor(val, "30Y"))}<td><span class="ystate ${s.cls}">${s.zh}</span></td></tr>`; }).join("")}</tbody> </table></div> <p class="fx-foot">单位 %，圆点是 10 年期；官方收盘收益率曲线（与盘中二级市场报价不同），日期为各国最近工作日${lags.length ? `；${lags.join("、")}` : ""}</p>`, { cls: "t-yields", sub });
 }
 
 function shipsTile(ed) { const cps = (ed.data?.chokepoints || []).filter((c) => Number.isFinite(c.week));
@@ -415,7 +426,7 @@ function shipsTile(ed) { const cps = (ed.data?.chokepoints || []).filter((c) => 
       <svg class="spark ${t}" viewBox="0 0 96 24" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkPath(sp, 96, 24)}"/></svg>
       <span class="cp-v num">${fmtNum(c.week, 1)}<small>艘/天</small></span>
       ${shipPct(p)}
-    </button></li>`; }).join("")}</ul>${sorted.length > core ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${sorted.length} 条通道</button>` : ""}`, { cls: "t-ships", sub: lag ? `数据滞后 ${lag} 天` : "" });
+    </button></li>`; }).join("")}</ul>${sorted.length > core ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${sorted.length} 条通道</button>` : ""}`, { cls: "t-ships", sub: lag ? `数据滞后 ${lag} 天 · IMF 卫星统计例行滞后 7–10 天` : "" });
 }
 
 function quakesTile(ed, geo) {
