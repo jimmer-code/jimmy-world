@@ -241,11 +241,12 @@ def _story_is_past(story: dict, doc: dict, *, for_brief: bool = False) -> bool:
 
     对 brief 豁免当日盘面检查时，仅当正文显式写出「今日/今天」才强制不豁免；「北京时间」属通用时间前缀，不取消旧闻豁免。
     """
+    title = str(story.get("title") or "")
     brief = str(story.get("brief") or "")
     if for_brief and _BRIEF_TODAY_MARK.search(brief):
         return False
-    text = f"{story.get('title') or ''}\n{brief}"
-    if _PAST_MARK.search(text):
+    text = f"{title}\n{brief}"
+    if _PAST_MARK.search(title if for_brief else text):
         return True
     ref = _edition_reference_date(doc)
     if ref and _text_has_prior_date(text, ref):
