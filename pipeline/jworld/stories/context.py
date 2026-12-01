@@ -20,6 +20,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Sequence
 from urllib.parse import urlparse
 
+from ..cluster import is_single_state_bloc
+
 CJK = re.compile(r"[\u4e00-\u9fff]")
 _BJ = timezone(timedelta(hours=8))
 _FUTURE_GRACE = timedelta(minutes=10)
@@ -195,6 +197,29 @@ def source_pick_key(source: dict) -> tuple[bool, int, bool]:
     """同媒体代表稿选择键：先避开评论分析稿，再看权威等级与中文偏好。"""
     zh_key, tier = source_sort_key(source)
     return (is_opinion_title(source.get("title")), tier, zh_key)
+
+
+_HARD_FACT_DATE_RE = re.compile(r"(?:\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?|\d{1,2}月\d{1,2}日)")
+_HARD_FACT_METRIC_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:%|亿美元|亿元|万亿|千亿|百亿|万|席|票|人|美元|人民币|港元|元|"
+    r"吨|桶|架|艘|枚|公里|平方千米|percent|percentage points?|basis points?|bp)",
+    re.I,
+)
+_HARD_FACT_ACTION_RE = re.compile(
+    r"生效|签署|批准|当选|就任|就职|辞职|被捕|逮捕|空袭|袭击|入侵|封关|关闭边境|"
+    r"降息|降准|加息|选举结果|认证结果|signed|approved|elected|inaugurated|arrested|"
+    r"struck|invaded|closed the border|cut rates?|raised rates?|took effect",
+    re.I,
+)
+
+
+def is_top_eligible_source_mix(story: dict) -> bool:
+    """头部来源组合是否合格：纯单一中国官方阵营且标题/简介缺硬事实锚点的仪式稿不合格。"""
+    sources = [s for s in (story.get("sources") or []) if isinstance(s, dict)]
+    if not sources or not is_single_state_bloc(sources):
+        return True
+    text = f"{story.get('title') or ''} {story.get('brief') or ''}"
+    return any(regex.search(text) for regex in (_HARD_FACT_DATE_RE, _HARD_FACT_METRIC_RE, _HARD_FACT_ACTION_RE))
 
 
 def _log(msg: str) -> None:

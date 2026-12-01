@@ -523,12 +523,16 @@ def test_bug37_multi_source_requires_two_independent_media(sources_unique, n):
     st.floats(min_value=2.6, max_value=5, allow_nan=False),
     st.floats(min_value=0.0, max_value=1.0, allow_nan=False),
 )
-def test_bug38_investor_lens_gives_no_china_bonus_without_market_transmission(impact, materiality, china):
-    # Bug #38 (b2e8045) jev.py: 投资者视角只给有市场传导（market_impact>=2.5）的事件涉华加成
-    dims = {"impact": impact, "materiality": materiality, "durability": 4.0, "market_impact": 1.0}
+def test_bug38_investor_lens_china_bonus_requires_market_or_major_event(impact, materiality, china):
+    # Bug #38 (b2e8045) + PR-4: 投资者视角给有市场传导或高实质重大涉华事件加成，低影响国内小事仍不加
+    dims = {"impact": impact, "materiality": materiality, "durability": 3.0, "market_impact": 1.0}
     with_china = jev.weighted_importance(dims, china_relevance=china, lens="investor")
     without = jev.weighted_importance(dims, china_relevance=0.0, lens="investor")
-    assert with_china == without
+    major_china_event = china >= 0.70 and materiality >= 3.2 and impact >= 3.6
+    if major_china_event:
+        assert with_china > without
+    else:
+        assert with_china == without
     transmitted = {**dims, "market_impact": 3.0}
     assert jev.weighted_importance(transmitted, china_relevance=0.95, lens="investor") >= \
         jev.weighted_importance(transmitted, china_relevance=0.0, lens="investor")
