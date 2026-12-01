@@ -133,6 +133,12 @@ def _cross_bloc_story(sid: int, importance: float, *, iso3: str = "USA") -> dict
 def test_top_eligible_source_mix_flags_state_only_ceremonial_roundup():
     assert not is_top_eligible_source_mix(_ceremonial_story())
 
+    # 开头带报道日期（如 12月1日）但无具体量化指标或落地动作，仍属仪式稿
+    dated_ceremonial = _ceremonial_story()
+    dated_ceremonial["title"] = "中国—东盟自贸区3.0版升级受关注"
+    dated_ceremonial["brief"] = "12月1日，中国与东盟方面围绕中国—东盟自贸区3.0版升级议定书密集发声，中方媒体称双方正共赴“3.0之约”。已举办23年的中国—东盟博览会继续作为主要平台。"
+    assert not is_top_eligible_source_mix(dated_ceremonial)
+
     landed = _ceremonial_story()
     landed["brief"] = "双方12月1日签署协议，涉及120亿美元投资。"
     assert is_top_eligible_source_mix(landed)
