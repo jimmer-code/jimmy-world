@@ -1,4 +1,4 @@
-// 「美国经济速览」卡：读 data.us_macro（FRED 最新公布值，换算全部由 pipeline 算好），
+// 「美国经济速览」卡：读 data.us_macro（FRED 最新可算读数，换算全部由 pipeline 算好；同比缺基期时 note 说明原因），
 // 和「今晚美股」日程卡同栏上下排；旧版次没有 us_macro 时整卡不出。
 // 宏观数据没有统一的好坏方向（通胀升是坏、就业升是好），变化一律中性色，不套红涨绿跌。
 import { esc, sparkPath, dateMD, num } from "./util.js";
@@ -45,7 +45,7 @@ function cell(x) {
     <span class="usm-m"><span class="usm-v num">${big}${unit ? `<small>${unit}</small>` : ""}</span>
       ${sp.length > 2 ? `<svg class="usm-sp" viewBox="0 0 80 28" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkPath(sp, 80, 28)}"/></svg>` : ""}</span>
     <span class="usm-d"><span class="num">前值 ${fmtVal(x, p, { signed })}</span><i class="num">${ar}</i></span>
-    <span class="usm-h">${esc(META[x.id] || "")}</span>
+    <span class="usm-h${x.note ? " usm-note" : ""}">${esc(x.note || META[x.id] || "")}</span>
   </a></li>`;
 }
 
@@ -55,7 +55,7 @@ export function usMacroCard(ed) {
     .sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
   if (!items.length) return "";
   return `<article class="tile brief t-usm" id="baro-usmacro">
-    <header class="tile-h"><h3>美国经济速览</h3><span class="pill">最新公布值</span><span class="sub">来源：${esc(u.source_label || "圣路易斯联储 FRED")}</span></header>
+    <header class="tile-h"><h3>美国经济速览</h3><span class="pill">最新可算读数</span><span class="sub">来源：${esc(u.source_label || "圣路易斯联储 FRED")}</span></header>
     <ul class="usm">${items.map(cell).join("")}</ul>
     <p class="fx-foot">「前值」是上一期公布值；点任一项可看 FRED 原始数据与完整历史</p>
   </article>`;

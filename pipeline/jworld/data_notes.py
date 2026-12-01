@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
-from .layers.facts import _fact_move_text, compute_derived_facts
+from .layers.facts import _fact_move_text, compute_derived_facts, quote_basis
 KEYS = ("markets", "ashare", "calendar", "fx", "yields", "chokepoints", "quakes")
 _BJ = timezone(timedelta(hours=8))
 _LAG_NOTE_DAYS = 2   # 滞后超过这个天数显式注明
@@ -57,7 +57,10 @@ def _markets_note(data: dict, facts: dict) -> str:
             break   # 只报比特币（第一项），不堆砌
     dxy = markets.get("dxy")
     if isinstance(dxy, dict) and _num(dxy.get("price")) is not None:
-        parts.append(_fact_move_text(dxy.get("name") or "美元指数", dxy.get("change_pct"), dxy.get("price")))
+        when = _bj_label(dxy.get("bj_time"))
+        basis = "，".join(p for p in (dxy.get("source"), f"北京时间{when}" if when else "", quote_basis(dxy)) if p)
+        parts.append(_fact_move_text((dxy.get("name") or "美元指数") + (f"（{basis}）" if basis else ""),
+                                     dxy.get("change_pct"), dxy.get("price")))
     return _join(parts)
 
 _SESSION_ZH = {"closed": "收盘", "intraday": "盘中", "prev_close": "上一交易日收盘"}

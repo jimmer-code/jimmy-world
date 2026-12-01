@@ -102,6 +102,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         data={
             **{spec.name: layer_data.get(spec.name) for spec in layers.LAYERS},
             "derived_facts": layer_data.get("derived_facts"),
+            "sources_used": layer_data.get("sources_used"),
         },
         data_notes=result["data_notes"],
         stats=stats,

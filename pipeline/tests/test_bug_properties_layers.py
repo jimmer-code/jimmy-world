@@ -388,7 +388,7 @@ def test_bug12_markets_commodity_rows_unique_and_sina_primary(monkeypatch, now, 
     # Bug #12 (f367f15/8dc3aad) layers/markets.py:markets：
     # 每个商品 id 至多一行；新浪有报价时东财兜底不得覆盖
     sina = {}
-    for ident, symbol, _name, _unit in COMMODITY_SPECS:
+    for ident, symbol, *_ in COMMODITY_SPECS:
         if ident not in ("gold", "wti"):
             continue
         fields = ["0"] * 16
