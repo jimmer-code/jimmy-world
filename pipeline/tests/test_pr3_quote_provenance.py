@@ -292,3 +292,83 @@ def test_frontend_usmacro_renders_cpi_note():
     assert '<span class="pill">最新可算读数</span>' in usm and "最新公布值" not in usm
     assert '<span class="usm-h usm-note">10月因2025年同期缺值无同比，暂示9月同比；10月环比+0.35%</span>' in usm
     assert '<span class="usm-h">美联储最看重的通胀指标</span>' in usm
+
+
+def _treasury_xml(rows: list[tuple[str, float]]) -> bytes:
+    entries = []
+    for dt, y10 in rows:
+        entries.append(
+            f"<entry><content><m:properties>"
+            f"<d:NEW_DATE>{dt}T00:00:00</d:NEW_DATE>"
+            f"<d:BC_3MONTH>4.30</d:BC_3MONTH><d:BC_1YEAR>4.60</d:BC_1YEAR>"
+            f"<d:BC_2YEAR>4.70</d:BC_2YEAR><d:BC_5YEAR>4.75</d:BC_5YEAR>"
+            f"<d:BC_10YEAR>{y10}</d:BC_10YEAR><d:BC_20YEAR>5.35</d:BC_20YEAR>"
+            f"<d:BC_30YEAR>5.32</d:BC_30YEAR>"
+            f"</m:properties></content></entry>"
+        )
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<feed xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices" '
+        'xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata">'
+        + "".join(entries)
+        + "</feed>"
+    ).encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("now", "empty_month", "fallback_month", "expected_date"),
+    [
+        (datetime(2026, 12, 1, 14, 0, tzinfo=timezone.utc), "202612", "202611", "2026-11-30"),
+        (datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc), "202701", "202612", "2026-12-31"),
+    ],
+)
+def test_yields_falls_back_to_prev_month_when_current_month_xml_empty(
+    monkeypatch, now, empty_month, fallback_month, expected_date
+):
+    from jworld import layers as layers_pkg
+    from jworld.layers import yields as yields_mod
+
+    seen: list[str] = []
+
+    def fake_get(url: str) -> bytes:
+        seen.append(url)
+        if f"field_tdr_date_value_month={empty_month}" in url:
+            return _treasury_xml([])
+        if f"field_tdr_date_value_month={fallback_month}" in url:
+            return _treasury_xml([(expected_date, 4.98)])
+        if "bundesbank" in url:
+            return b"date;BBSIS.D.I.ZAR.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A\n2026-11-30;3,31\n"
+        if "mof.go.jp" in url:
+            return b"header\nDate,10Y\n2026/11/30,2.71\n"
+        raise AssertionError(f"unexpected url: {url}")
+
+    monkeypatch.setattr(layers_pkg, "get", fake_get)
+    monkeypatch.setattr(yields_mod, "_china_yields", lambda: {"date": "2026-11-30", "curve": [["10Y", 10, 1.58]]})
+    res = yields_mod.yields(now=now)
+    assert res["US"]["date"] == expected_date
+    assert ["10Y", 10, 4.98] in res["US"]["curve"]
+    assert any(f"month={empty_month}" in u for u in seen)
+    assert any(f"month={fallback_month}" in u for u in seen)
+
+
+def test_yields_does_not_fetch_prev_month_when_current_month_populated(monkeypatch):
+    from jworld import layers as layers_pkg
+    from jworld.layers import yields as yields_mod
+
+    seen: list[str] = []
+
+    def fake_get(url: str) -> bytes:
+        seen.append(url)
+        if "field_tdr_date_value_month=202612" in url:
+            return _treasury_xml([("2026-12-01", 5.01)])
+        if "bundesbank" in url:
+            return b"date;BBSIS.D.I.ZAR.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A\n2026-12-01;3,35\n"
+        if "mof.go.jp" in url:
+            return b"header\nDate,10Y\n2026/12/01,2.72\n"
+        raise AssertionError(f"unexpected url: {url}")
+
+    monkeypatch.setattr(layers_pkg, "get", fake_get)
+    monkeypatch.setattr(yields_mod, "_china_yields", lambda: None)
+    res = yields_mod.yields(now=datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc))
+    assert res["US"]["date"] == "2026-12-01"
+    assert not any("month=202611" in u for u in seen)

@@ -16,14 +16,19 @@ def yields(now: datetime | None = None) -> dict:
         "d": "http://schemas.microsoft.com/ado/2007/08/dataservices",
         "m": "http://schemas.microsoft.com/ado/2007/08/dataservices/metadata",
     }
-    month = now.strftime("%Y%m")
-    root = ET.fromstring(
-        _pkg_attr("get", get)(
-            "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
-            f"pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month={month}"
+    getter = _pkg_attr("get", get)
+    prev_month = (now.replace(day=1) - timedelta(days=1)).strftime("%Y%m")
+    props = []
+    for month in (now.strftime("%Y%m"), prev_month):
+        root = ET.fromstring(
+            getter(
+                "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+                f"pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month={month}"
+            )
         )
-    )
-    props = root.findall(".//m:properties", ns)
+        props = root.findall(".//m:properties", ns)
+        if props:
+            break
     last = props[-1]
     tenors = [
         ("3M", "BC_3MONTH", 0.25),
