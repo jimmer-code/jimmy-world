@@ -26,7 +26,7 @@ _VOL_CTX = re.compile(r"成交|两市|A股|沪深|沪指|上证|创业板|大盘
 _VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|量能萎缩")
 _TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
-_PAST_MARK = re.compile(r"上周|上个?月|(?<![较比])昨[日天]|(?<![较比目前当提之日])前[日天]|(?<![较比])此前|去年")   # 明确指向过去的句子不算当日断言；避开「较/比昨日」「较此前」「目前天」
+_PAST_MARK = re.compile(r"(?<![较比])(?:上周|上个?月|昨[日天]|(?<![目前当提之日])前[日天]|此前|去年)")   # 明确指向过去的句子不算当日断言；避开「较/比+往期」对比与「目前天」
 _CN_DATE_RE = re.compile(r"(?<!\d)(?:(?P<year>\d{4})\s*年\s*)?(?P<month>\d{1,2})\s*月(?:(?P<day>\d{1,2})\s*日)?")
 _HISTORICAL_BASIS_MARK = re.compile(r"结算|收官|上日|隔夜|月度|当月|全月")
 _NON_PAST_DATE_TAIL = re.compile(r"^\s*(?:合约|期货|交割|到期|起|开始|生效|施行|以来|至今)")
@@ -61,7 +61,7 @@ def _prior_day(month: int, day: int, year: int | None, ref: date) -> bool:
 def _clause_has_prior_date(clause: str, ref: date | None) -> bool:
     month_basis = bool(_HISTORICAL_BASIS_MARK.search(clause))
     for match in _CN_DATE_RE.finditer(clause):
-        if _NON_PAST_DATE_TAIL.match(clause[match.end():]): continue
+        if _NON_PAST_DATE_TAIL.match(clause[match.end():]) or (match.start() and clause[match.start() - 1] in "较比"): continue
         year = int(match.group("year")) if match.group("year") else None
         month, day = int(match.group("month")), int(match.group("day")) if match.group("day") else None
         if day is not None:
