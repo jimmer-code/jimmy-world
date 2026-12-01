@@ -27,7 +27,7 @@ export function createCamera(rc) { const { canvas, el, on } = rc;
   /* ---------- 指针交互 ---------- */
   const local = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } ; };
   function setHover(id) { if (rc.st.hover === id) return;
-    rc.st.hover = id; rc.invalidate();
+    rc.st.hover = id; rc.invalidate(); on.hover?.(id);
   }
   function setHoverIso(iso) { if (rc.st.hoverIso === iso) return;
     rc.st.hoverIso = iso; rc.invalidate();

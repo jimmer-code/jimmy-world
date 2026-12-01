@@ -50,7 +50,7 @@ const MK = { spx: [["spx", "sp500", "gspc"], /标普/], ndx: [["ndx", "ixic", "n
   dji: [["dji", "djia", "dow"], /道琼斯|道指/], hsi: [["hsi"], /恒生/],
   sse: [["sse", "shcomp", "000001", "ssec"], /上证/], n225: [["n225"], /日经/],
   brent: [["brent"], /布伦特/], gold_cny: [["gold_cny"], /上海黄金|沪金99/], gold: [["gold", "xau"], /黄金/],
-}; const mk = (list, key) => findMk(list, MK[key][0], MK[key][1]);
+}; export const mk = (list, key) => findMk(list, MK[key][0], MK[key][1]);
 
 /* ---------- A 股 ---------- */
 const ASH_IDX = [["sse", "上证指数"], ["szse", "深证成指"], ["chinext", "创业板指"], ["star50", "科创50"], ["csi300", "沪深300"]]; const ASH_ALIAS = { 上证指数: "sse", 深证成指: "szse", 深成指: "szse", 创业板指: "chinext", 科创50: "star50", 沪深300: "csi300" };
@@ -222,6 +222,8 @@ function calItems(ed) { const c = calOf(ed);
 
 // 晚报才叫「今晚美股」，且得真有美股相关条目（美国数据 / 美联储 / 美股财报）；只剩亚洲已公布数据时不冠这个名
 const usFocus = (it) => it.earn.length > 0 || it.fed.length > 0 || it.eco.some((x) => x.country === "美国" || x.country === "US");
+// 晚报且日程里有美股相关条目：「待公布」区块标题写「今晚和明天盯什么」，否则写「今日全球与市场日程」
+export const calendarFocus = (ed) => { const it = calItems(ed); return !!it && editionKind(ed) === "pm" && usFocus(it); };
 
 export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
   if (!it) return ""; const today = edDate(ed);
@@ -253,6 +255,16 @@ export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
 // 日程卡与「美国经济速览」同栏上下排（.brief-col），与左边 A 股复盘等高、最后一张卡吃掉剩余高度
 export function renderBriefing(ed, live = LIVE_OFF, cover = null) { const col = calendarCard(ed, live) + usMacroCard(ed);
   return ashareCard(ed, cover) + (col ? `<div class="brief-col">${col}</div>` : "") + fedCard(ed, live);
+}
+
+/* ---------- 资料库导航：首屏以下第三层的跳转胶囊 ---------- */
+// has(id)：目标区块在页面上真实存在且未隐藏才出胶囊；stat 只用版次里现成的数，拿不到就只写名字
+export function libraryNav(ed, { threads = 0, stories = 0, has = () => true } = {}) { const d = ed?.data || {};
+  const us10 = tenor(d.yields?.US, "10Y"); const meet = d.fed_rates?.next_meeting?.date; const cps = (d.chokepoints || []).filter((c) => Number.isFinite(c.week)).length;
+  const items = [["stage", "地图专题", "要闻 · 航运 · 股市"], ["sec-threads", "事件主线", threads ? `${threads} 条` : ""],
+    ["baro-fed", "美联储与点阵图", meet ? `${dateMD(meet)} 议息` : ""], ["baro-yields", "国债收益率", us10 != null ? `美债10年 ${fmtNum(us10, 2)}%` : ""],
+    ["baro-ships", "海上咽喉", cps ? `${cps} 处` : ""], ["sec-all", "全部要闻", stories ? `${stories} 件` : ""]].filter(([id]) => has(id));
+  return items.map(([id, zh, stat]) => `<button type="button" class="lib-p" data-jump="${id}"><b>${zh}</b>${stat ? `<span class="num">${esc(stat)}</span>` : ""}${icon("chevR", 14)}</button>`).join("");
 }
 
 /* ---------- 右栏「市场」页签：首屏直达 ---------- */

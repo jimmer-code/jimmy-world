@@ -46,6 +46,7 @@
 <link rel="modulepreload" href="js/map/themes/stocks.js">
 <link rel="modulepreload" href="js/panels.js">
 <link rel="modulepreload" href="js/barometer.js">
+<link rel="modulepreload" href="js/core-assets.js">
 <link rel="modulepreload" href="js/fedwatch.js">
 <link rel="modulepreload" href="js/hawkdove.js">
 <link rel="modulepreload" href="js/drawer.js">
@@ -140,15 +141,31 @@
     <aside class="rail" id="rail" aria-label="今日要闻与市场"></aside>
   </section>
 
-  <section class="sec" id="sec-briefing" hidden>
-    <header class="sec-h"><h2 id="briefingTitle">收盘与今晚</h2></header>
+  <!-- 首屏以下三层时间轴：现在与最近收盘 → 未来待公布 → 资料库 -->
+  <section class="sec sec-now" id="sec-briefing" hidden>
+    <header class="sec-h"><span class="tl-pill" id="nowPill">现在与最近收盘</span><h2 id="briefingTitle">今日市场</h2></header>
     <div class="bento brief-grid" id="briefing"></div>
+  </section>
+
+  <section class="sec sec-upcoming" id="sec-upcoming" hidden>
+    <header class="sec-h"><span class="tl-pill is-next">未来 · 待公布</span><h2 id="upcomingTitle">今日全球与市场日程</h2></header>
+    <div class="bento brief-grid" id="upcoming"></div>
+  </section>
+
+  <section class="sec sec-lib-nav" id="sec-library" hidden>
+    <header class="sec-h"><h2>资料库</h2><span class="sec-sub">按需查阅深度数据与全站检索</span></header>
+    <nav class="lib-nav" id="libNav" aria-label="资料库"></nav>
   </section>
 
   <section class="sec" id="sec-threads" hidden>
     <header class="sec-h"><h2>主线进展</h2></header>
     <div class="bento threads" id="threads"></div>
     <dialog class="modal thmodal" id="threadModal" closedby="any" aria-labelledby="threadModalTitle"><div class="thm-in"></div></dialog>
+  </section>
+
+  <section class="sec" id="sec-fed" hidden>
+    <header class="sec-h"><h2>美联储与美国经济</h2></header>
+    <div class="bento brief-grid" id="fedSec"></div>
   </section>
 
   <section class="sec" id="sec-baro" hidden>

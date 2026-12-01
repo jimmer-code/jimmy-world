@@ -1,10 +1,10 @@
 // 要闻专题：国家热度 / 件数标签 / 大事标题卡在光照层下上色，标记、连线与标题卡在光照层上绘制。
-import { clamp, isDesktop, reducedMotion, catOf, clipText, mapIso, prioByRank } from "../../util.js"; import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H } from "../layout.js";
+import { clamp, isDesktop, reducedMotion, catOf, clipText, mapIso, prioByRank, impScore } from "../../util.js"; import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H, RANK_W } from "../layout.js";
 import { TAU, DEG } from "../projection.js";
 
 export function createNewsTheme(rc) {
   /* ---------- 要闻：国家热度 + 国家件数标签 + 五件大事标题卡 ---------- */
-  // 地图上只有一种数字（「美国 14 件」）；五件大事不再编号，直接把标题卡钉在发生地。
+  // 五件大事在全球视图编号 1–5（与右栏、手机卡片流一一对应），图钉与标题卡都带号；地区 / 主线视图不编号。
   const countryDim = (c) => (rc.st.region !== "global" && c.region !== rc.st.region) || (rc.st.thread && ![...c.ids].some((id) => rc.st.thread.has(id))); const layoutOpts = () => ({ measure: rc.measure, fontOf: rc.fontOf });
 
   /* ---------- 标题卡布局缓存（静态帧 / 呼吸动画复用，帧耗时从毫秒级降到微秒级） ----------
@@ -66,6 +66,14 @@ export function createNewsTheme(rc) {
     ctx.fillText(`${c.n} 件`, x0 + rc.measure(c.zh, font) + chipGap(), b.y + b.h / 2 + 0.5);
   }
 
+  // 编号图钉半径随重要度 8 → 10.5px，数字用类别色上的高对比前景色（--c-*-on），深浅主题都清晰
+  const rankOf = (s) => (rc.st.region === "global" && !rc.st.thread && rc.topRank.has(s.id) ? rc.topRank.get(s.id) + 1 : null);
+  const pinR = (s) => 8 + 2.5 * clamp(((impScore(s) ?? 60) - 60) / 35, 0, 1);
+  function drawRankDot(x, y, r, rank, c) { const { ctx } = rc;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = c.c; ctx.fill();
+    ctx.font = rc.fontOf(Math.round(r * 1.25), 700); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = c.on; ctx.fillText(String(rank), x, y + 0.5);
+  }
   function drawCard(s, b, anchor, a, info) { const { ctx, pal } = rc;
     const c = pal.cat[catOf(s.cat)]; const hl = rc.st.hover === s.id || rc.st.sel === s.id;
     const at = leadTo(anchor, b); ctx.globalAlpha = a * 0.7;
@@ -78,21 +86,22 @@ export function createNewsTheme(rc) {
     ctx.fillStyle = pal.labelBg; ctx.fill();
     ctx.restore(); ctx.lineWidth = hl ? 1.5 : 0.5;
     ctx.strokeStyle = hl ? c.c : pal.labelLine; rc.rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, 11);
-    ctx.stroke(); rc.rr(b.x + 7, b.y + 9, 4, b.h - 18, 2);
-    ctx.fillStyle = c.c; ctx.fill();
+    ctx.stroke(); const tx = b.x + 18 + (info.rank ? RANK_W : 0);
+    if (info.rank) drawRankDot(b.x + 16, b.y + b.h / 2, 9, info.rank, c);
+    else { rc.rr(b.x + 7, b.y + 9, 4, b.h - 18, 2); ctx.fillStyle = c.c; ctx.fill(); }
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
     ctx.font = rc.fontOf(info.fs, 600); ctx.fillStyle = pal.labelInk;
-    ctx.fillText(info.title, b.x + 18, b.y + 16); ctx.font = rc.fontOf(info.sfs, 400);
-    ctx.fillStyle = pal.labelSub; ctx.fillText(info.sub, b.x + 18, b.y + b.h - 11);
+    ctx.fillText(info.title, tx, b.y + 16); ctx.font = rc.fontOf(info.sfs, 400);
+    ctx.fillStyle = pal.labelSub; ctx.fillText(info.sub, tx, b.y + b.h - 11);
   }
-  function drawAnchor(x, y, cat) { const { ctx, pal } = rc;
-    const c = pal.cat[catOf(cat)]; ctx.save();
+  function drawAnchor(x, y, s, rank) { const { ctx, pal } = rc;
+    const c = pal.cat[catOf(s.cat)]; const r = rank ? pinR(s) : 4.5; ctx.save();
     ctx.shadowColor = pal.pinShadow; ctx.shadowBlur = 4;
-    ctx.beginPath(); ctx.arc(x, y, 6.5, 0, TAU);
+    ctx.beginPath(); ctx.arc(x, y, r + 2, 0, TAU);
     ctx.fillStyle = pal.ring; ctx.fill();
-    ctx.restore(); ctx.beginPath();
-    ctx.arc(x, y, 4.5, 0, TAU); ctx.fillStyle = c.c;
-    ctx.fill();
+    ctx.restore();
+    if (rank) drawRankDot(x, y, r, rank, c);
+    else { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = c.c; ctx.fill(); }
   }
 
   function drawNews(obstacles, interactive) {
@@ -105,7 +114,7 @@ export function createNewsTheme(rc) {
       : [...rc.topRank.keys()].map((id) => rc.byId.get(id)).filter((s) => s && (rc.st.region === "global" || s.region === rc.st.region)); const tops = focusList.slice(0, 5);
     const extraFocus = rc.st.thread ? focusList.slice(5) : []; const anchors = [];
     for (const s of tops) { const p = rc.projection.P(s.lng, s.lat, 0);
-      if (!live(p)) continue; anchors.push({ s, p });
+      if (!live(p)) continue; anchors.push({ s, p, rank: rankOf(s) });
       rc.pinPos.set(s.id, [p.x, p.y]);
     }
     const anchorIds = new Set(anchors.map((a) => a.s.id)); const countryDots = [];
@@ -114,7 +123,7 @@ export function createNewsTheme(rc) {
       if (live(p)) { countryDots.push({ s, p }); rc.pinPos.set(s.id, [p.x, p.y]); }
     }
     // 去重：已有标题卡的国家不再画「XX 1 件」；n ≥ 2 的件数标签保留但避开标题卡
-    const topIso = new Set(anchors.map((a) => mapIso(a.s.iso3)).filter(Boolean)); const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, 7), owner: o.s.id }));
+    const topIso = new Set(anchors.map((a) => mapIso(a.s.iso3)).filter(Boolean)); const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, o.rank ? pinR(o.s) + 2 : 7), owner: o.s.id }));
     const taken = [];
     // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
     // 欧洲在 1× 全球视图里国家挤成一团：碰撞留白放宽一倍，宁可少标一个也不贴在一起
@@ -166,9 +175,9 @@ export function createNewsTheme(rc) {
       rc.ctx.lineWidth = 1.5; rc.ctx.strokeStyle = rc.pal.ring;
       rc.ctx.stroke(); if (interactive) rc.hits.push({ x: p.x, y: p.y, r: 10, type: "story", id: s.id });
     }
-    for (const { s, p } of anchors) { rc.ctx.globalAlpha = Math.max(p.a, 0.9);
-      drawAnchor(p.x, p.y, s.cat); obstacles.push(box(p.x, p.y, 8));
-      if (interactive) rc.hits.push({ x: p.x, y: p.y, r: 12, type: "story", id: s.id });
+    for (const { s, p, rank } of anchors) { rc.ctx.globalAlpha = Math.max(p.a, 0.9);
+      drawAnchor(p.x, p.y, s, rank); const rr = rank ? pinR(s) + 2 : 8; obstacles.push(box(p.x, p.y, rr));
+      if (interactive) rc.hits.push({ x: p.x, y: p.y, r: Math.max(12, rr + 3), type: "story", id: s.id });
     }
     rc.ctx.globalAlpha = 1;
   }
@@ -179,7 +188,7 @@ export function createNewsTheme(rc) {
     for (const id of ids) { const s = rc.byId.get(id);
       if (!s) continue; const p = rc.projection.P(s.lng, s.lat);
       if (!p) continue; const pos = rc.pinPos.get(s.id) || [p.x, p.y];
-      const top = rc.topRank.has(s.id); const r = top ? 6 : 7;
+      const rank = rankOf(s); const r = rank ? pinR(s) : rc.topRank.has(s.id) ? 6 : 7;
       const c = rc.pal.cat[catOf(s.cat)]; rc.ctx.globalAlpha = p.a;
       if (s.id === rc.st.sel && !reducedMotion()) { const ph = (now % 2000) / 2000;
         rc.ctx.globalAlpha = p.a * (1 - ph) * 0.55; rc.ctx.beginPath();
@@ -196,8 +205,8 @@ export function createNewsTheme(rc) {
         rc.ctx.shadowOffsetY = 1; rc.ctx.beginPath();
         rc.ctx.arc(pos[0], pos[1], r + 2, 0, TAU); rc.ctx.fillStyle = rc.pal.ring;
         rc.ctx.fill(); rc.ctx.restore();
-        rc.ctx.beginPath(); rc.ctx.arc(pos[0], pos[1], r, 0, TAU);
-        rc.ctx.fillStyle = c.pin; rc.ctx.fill();
+        if (rank) drawRankDot(pos[0], pos[1], r, rank, c);
+        else { rc.ctx.beginPath(); rc.ctx.arc(pos[0], pos[1], r, 0, TAU); rc.ctx.fillStyle = c.pin; rc.ctx.fill(); }
       }
       rc.hits.push({ x: pos[0], y: pos[1], r: r + 7, type: "story", id: s.id }); marks.push({ s, x: pos[0], y: pos[1], r: r + 6, a: p.a });
     }

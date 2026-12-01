@@ -1,5 +1,5 @@
 // 事件详情（四段式）与地点列表：只产出 HTML，桌面放进右侧栏，手机放进底部抽屉；点击由 main.js 统一委托处理。
-import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon, num, clamp } from "./util.js";
+import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon, num, clamp, impScore } from "./util.js";
 import { storyDetailHTML, storyTimeHTML, sourceTimeHTML } from "./timefmt.js";
 
 const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "市场联动", response: "回应" };
@@ -100,7 +100,9 @@ export function renderList(view, ctx) {
   return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", { hasBack, title: host === "sheet" ? esc(view.title) : "" })} <div class="v-body"> <h2 class="l-title">${esc(view.title)}<span class="l-n num">${items.length} 件</span></h2> ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""} <ul class="rows">${items.map((s) => storyRow(s, { status, topRank, latestEdition: isLatest })).join("")}</ul> </div>`;
 }
 
+// 五件大事卡：标题 → 一句事实 → 一句影响（why 为空或套话就不出）→ 重要度与类别等次要信息
 export function topCard(s, i, { status, heat = false, latestEdition = false } = {}) {
-  const stt = status?.get(s.id);
-  return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}"> <span class="tc-n">${i + 1}</span> <span class="tc-main"> <span class="tc-t">${esc(s.title)}</span> <span class="tc-b">${esc(oneSentence(s.brief, 64))}</span> <span class="meta">${metaBits(s, stt, { deep: false, latestEdition, time: false })}${heat ? heatBit(s) : ""}${storyTimeHTML(s, { latestEdition })}</span> </span> </button></li>`;
+  const stt = status?.get(s.id); const imp = impScore(s); const why = usefulWhy(s.why); const brief = oneSentence(s.brief, 56);
+  const impHtml = imp != null ? `<span class="tc-imp num" title="重要度 ${imp.toFixed(1)} / 100">重要度 ${(imp / 10).toFixed(1)}</span>` : "";
+  return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}"> <span class="tc-n">${i + 1}</span> <span class="tc-main"> <span class="tc-t">${esc(s.title)}</span> ${brief ? `<span class="tc-b">${esc(brief)}</span>` : ""} ${why ? `<span class="tc-why"><em>影响</em>${esc(oneSentence(why, 52))}</span>` : ""} <span class="meta">${impHtml}${metaBits(s, stt, { deep: false, latestEdition, time: false })}${heat ? heatBit(s) : ""}${storyTimeHTML(s, { latestEdition })}</span> </span> </button></li>`;
 }
