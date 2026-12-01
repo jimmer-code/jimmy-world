@@ -98,7 +98,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
 
 ## 语义事实闸门（`pipeline/jworld/validation/`）
 
-输出前经 `normalizers.py`（补口径、同步成交额/涨跌家数、剥时钟、清冲突历史分句）+ `rules.py` 13 条注册规则（`volume / team / inversion / fx / natgas / oil / index_basis / cap_basis / streak_basis / meta / english / wording / grounding`）+ `gate.py`（局部重写 → 删句降级 → 兜底重校验收敛，目标 `gate_violations == 0`）。过时事件的 `title` 与 `brief` 豁免 `SAME_DAY_CHECKS`（`volume / team / oil`）；`title` 或 `brief` 带早于本版北京日期的显式日期、过去时间标记，或 `published_at` 早于本版北京交易日（无 A 股交易日时为本版北京日期）即视为过时事件；范围含 `ashare.policy_highlights`。
+输出前经 `normalizers.py`（补口径、同步成交额/涨跌家数、剥时钟、清冲突历史分句）+ `rules.py` 14 条注册规则（`volume / team / inversion / fx / natgas / oil / index_basis / cap_basis / streak_basis / meta / english / wording / grounding / relative_time`）+ `gate.py`（局部重写 → 删句降级 → 兜底重校验收敛，目标 `gate_violations == 0`）。过时事件的 `title` 与 `brief` 豁免 `SAME_DAY_CHECKS`（`volume / team / oil`）；`title` 或 `brief` 带早于本版北京日期的显式日期、过去时间标记，或 `published_at` 早于本版北京交易日（无 A 股交易日时为本版北京日期）即视为过时事件；范围含 `ashare.policy_highlights`。
 
 ## 日程快轨
 
