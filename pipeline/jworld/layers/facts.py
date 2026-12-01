@@ -91,15 +91,25 @@ def _fact_fx(fx: dict | None) -> list[dict]:
              "text": _fact_move_text(pair.get("name") or pair.get("pair") or "",
                                      pair.get("change_pct"), pair.get("rate"))}
             for pair in ((fx or {}).get("pairs") or []) if isinstance(pair, dict)]
+def quote_basis(row: dict) -> str:
+    """报价口径「ICE期货，北京时间12月1日18:00盘中，较昨结90.44」：交易所/品种、北京时间与涨跌基准，缺项省略。
+    期货的基准是昨日结算价，现货与指数是昨收。"""
+    prev = _number(row.get("prev_close"))
+    parts = [f"{row.get('venue') or ''}{row.get('instrument') or ''}", basis_tag(row),
+             f"较{'昨结' if row.get('instrument') == '期货' else '昨收'}{_fmt_num(prev)}" if prev is not None else ""]
+    return "，".join(p for p in parts if p)
 def _fact_commodities(markets: dict | None) -> list[dict]:
     out = []
     for row in ((markets or {}).get("commodities") or []):
         if not isinstance(row, dict): continue
         # Henry Hub 是美国天然气，文案里必须写死，禁止被称作欧洲天然气
         display = "美国 Henry Hub 天然气" if row.get("id") == "natgas" else (row.get("name") or row.get("id") or "")
+        basis = quote_basis(row)
         out.append({"id": row.get("id"), "name": row.get("name"), "price": row.get("price"),
                     "change_pct": row.get("change_pct"),
-                    "text": _fact_move_text(display, row.get("change_pct"), row.get("price"), row.get("unit"))})
+                    **{key: row.get(key) for key in ("bj_time", "session", "instrument", "venue", "prev_close")},
+                    "text": _fact_move_text(display + (f"（{basis}）" if basis else ""), row.get("change_pct"),
+                                            row.get("price"), row.get("unit"))})
     return out
 def _fact_indices(markets: dict | None) -> list[dict]:
     """主要股指行情 + 交易日 + 盘中/收盘口径。写稿引用涨跌必须带上括号里的口径，不得把不同交易日混称同日。"""

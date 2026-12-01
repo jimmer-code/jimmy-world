@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 from .. import config
 from .base import _eastmoney_rows, _log, _market_get, _number, _pct, _pkg_attr, _sina_fields, get
@@ -63,24 +64,31 @@ _SPEC_BY_ID = {spec[0]: spec for spec in INDEX_SPECS}
 _TZ_BY_ID = {spec[0]: spec[7] for spec in INDEX_SPECS}
 # markets.indices 的输出顺序（world 顺序与 INDEX_SPECS 表一致）
 INDEX_IDS = ("spx", "ndx", "dji", "sse", "hsi", "n225", "dax")
-# 大宗商品：新浪 hf_* / gds_* 版式 [0]=现价 [7]=昨结/昨收，日期字段在中后段
+class CommoditySpec(NamedTuple):
+    """大宗商品规格。新浪 hf_* / gds_* 版式：[0]=现价 [6]=北京时间 [7]=昨结/昨收 [12]=日期。"""
+    ident: str
+    symbol: str
+    name: str
+    unit: str
+    instrument: str  # 期货 | 现货
+    venue: str       # 定价交易所 / 合约
 # gold_cny 是上海黄金交易所 Au99.99 人民币现货价，给国内读者直观看「多少钱一克」。
 COMMODITY_SPECS = (
-    ("brent", "hf_OIL", "布伦特原油", "美元/桶"),
-    ("wti", "hf_CL", "WTI原油", "美元/桶"),
-    ("gold", "hf_GC", "黄金", "美元/盎司"),
-    ("gold_cny", "gds_AU9999", "上海黄金", "元/克"),
-    ("silver", "hf_SI", "白银", "美元/盎司"),
-    ("natgas", "hf_NG", "美国天然气 (Henry Hub)", "美元/百万英热"),
-    ("copper", "hf_CAD", "伦铜", "美元/吨"),
+    CommoditySpec("brent", "hf_OIL", "布伦特原油", "美元/桶", "期货", "ICE"),
+    CommoditySpec("wti", "hf_CL", "WTI原油", "美元/桶", "期货", "NYMEX"),
+    CommoditySpec("gold", "hf_GC", "黄金", "美元/盎司", "期货", "COMEX"),
+    CommoditySpec("gold_cny", "gds_AU9999", "上海黄金", "元/克", "现货", "上金所 Au99.99"),
+    CommoditySpec("silver", "hf_SI", "白银", "美元/盎司", "期货", "COMEX"),
+    CommoditySpec("natgas", "hf_NG", "美国天然气 (Henry Hub)", "美元/百万英热", "期货", "NYMEX"),
+    CommoditySpec("copper", "hf_CAD", "伦铜", "美元/吨", "期货", "LME"),
 )
-# 东财大宗商品兜底（只在新浪缺失时）：secid → (ident, name, unit, tz)
-EAST_COMMODITY_FALLBACK = (
-    ("GC00Y", "gold", "黄金", "美元/盎司", "America/New_York"),
-    ("CL00Y", "wti", "WTI原油", "美元/桶", "America/New_York"),
-)
+_COMMODITY_BY_ID = {spec.ident: spec for spec in COMMODITY_SPECS}
+# 东财大宗商品兜底（只在新浪缺失时）：(secid, ident, 当地时区)；名称、单位与口径取自 COMMODITY_SPECS
+EAST_COMMODITY_FALLBACK = (("GC00Y", "gold", "America/New_York"), ("CL00Y", "wti", "America/New_York"))
+# 商品 / 美元指数的报价时刻距抓取不超过这个窗口算盘中，更早就是休市前最后一笔
+_LIVE_WINDOW = timedelta(minutes=30)
 SINA_MARKET_SYMBOLS = tuple(dict.fromkeys(
-    [symbol for _, symbol, _, _ in COMMODITY_SPECS] + [spec[6] for spec in INDEX_SPECS if spec[6]] + ["DINIW"]))
+    [spec.symbol for spec in COMMODITY_SPECS] + [spec[6] for spec in INDEX_SPECS if spec[6]] + ["DINIW"]))
 EAST_MARKET_SECIDS = tuple(dict.fromkeys(
     [secid for spec in INDEX_SPECS for secid in spec[5]] + [secid for secid, *_ in EAST_COMMODITY_FALLBACK]))
 _USA_EXTRA_IDS = ("ndx", "dji")
@@ -102,15 +110,19 @@ def _east_index_rows() -> dict:
     except Exception as exc:
         _log(f"  markets: 东方财富失败 {type(exc).__name__}")
         return {}
-def _sina_stamp(fields: list[str]) -> tuple[str | None, datetime | None]:
-    """在新浪字段里找 ISO 日期；同行或下一列带 HH:MM[:SS] 时拼成北京时间。"""
-    for index, raw in enumerate(fields):
-        match = re.search(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}(?::\d{2})?))?", str(raw))
+_HM_RE = re.compile(r"^(\d{1,2}:\d{2}(?::\d{2})?)$")
+def _sina_stamp(fields: list[str], time_col: int | None = None) -> tuple[str | None, datetime | None]:
+    """在新浪字段里找 ISO 日期，拼上 HH:MM[:SS] 成北京时间。时间先取同列或下一列（股指版式）；
+    都没有时再看调用方声明的北京时间列 time_col（hf_* / gds_* 为 [6]、日期在 [12]；DINIW 为 [0]、日期在 [10]）。
+    股指 b_* 日期前的独立时间是当地收盘时刻，不能当北京时间，所以不做全列扫描。"""
+    texts = [str(raw).strip() for raw in fields]
+    for index, raw in enumerate(texts):
+        match = re.search(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}(?::\d{2})?))?", raw)
         if not match: continue
         day, hm = match.group(1), match.group(2)
-        if not hm and index + 1 < len(fields):
-            nxt = re.match(r"^(\d{1,2}:\d{2}(?::\d{2})?)$", str(fields[index + 1]).strip())
-            hm = nxt.group(1) if nxt else None
+        for col in (index + 1, time_col):
+            if not hm and col is not None and col < len(texts) and (found := _HM_RE.match(texts[col])):
+                hm = found.group(1)
         if not hm: return day, None
         try:
             parts = [int(x) for x in hm.split(":")] + [0, 0]
@@ -118,6 +130,16 @@ def _sina_stamp(fields: list[str]) -> tuple[str | None, datetime | None]:
         except ValueError:
             return day, None
     return None, None
+def _bj_minute(stamp: datetime | None) -> str | None:
+    return stamp.astimezone(config.BEIJING).strftime("%Y-%m-%d %H:%M") if stamp else None
+def _quote_session(stamp: datetime | None, now: datetime) -> str | None:
+    """商品报价口径：报价时刻距抓取 ≤30 分钟算盘中，否则是休市前最后一笔（收盘 / 结算）。"""
+    if stamp is None: return None
+    return "intraday" if abs(now - stamp) <= _LIVE_WINDOW else "close"
+def _commodity(spec: CommoditySpec, price, change_pct, trade_date, stamp, now: datetime, prev_close=None) -> dict:
+    return {"id": spec.ident, "name": spec.name, "price": price, "unit": spec.unit, "change_pct": change_pct,
+            "trade_date": trade_date, "bj_time": _bj_minute(stamp), "session": _quote_session(stamp, now),
+            "prev_close": prev_close, "instrument": spec.instrument, "venue": spec.venue}
 def _local_date(stamp: datetime | None, day: str | None, tz: str) -> str | None:
     """北京时间的行情时刻换算成当地交易日；无时间时直接用原始日期。"""
     if stamp is not None:
@@ -235,25 +257,24 @@ def markets(now: datetime | None = None, prev_markets: dict | None = None) -> di
     east = _pkg_attr("_east_index_rows", _east_index_rows)()
     quotes = _pkg_attr("_index_quotes", _index_quotes)(sina, east, now, prev_markets)
     commodities = []
-    for ident, symbol, name, unit in COMMODITY_SPECS:
-        fields = sina.get(symbol) or []
+    for spec in COMMODITY_SPECS:
+        fields = sina.get(spec.symbol) or []
         price = _number(fields[0] if fields else None)
         if price is None: continue
-        day, stamp = _sina_stamp(fields)
-        commodities.append({"id": ident, "name": name, "price": price, "unit": unit,
-                            "change_pct": _pct(price, _number(fields[7] if len(fields) > 7 else None)),
-                            "trade_date": _local_date(stamp, day, "Asia/Shanghai")})
+        prev = _number(fields[7] if len(fields) > 7 else None)
+        day, stamp = _sina_stamp(fields, time_col=6)
+        commodities.append(_commodity(spec, price, _pct(price, prev), _local_date(stamp, day, "Asia/Shanghai"), stamp, now,
+                                      round(prev, 4) if prev is not None else None))
     # 东财黄金/WTI 只在对应大宗商品缺失时兜底，不覆盖新浪实时报价
     have = {x["id"] for x in commodities}
-    for secid, ident, name, unit, tz in EAST_COMMODITY_FALLBACK:
+    for secid, ident, tz in EAST_COMMODITY_FALLBACK:
         row = east.get(secid)
         price = _number(row.get("f2")) if row else None
         if ident in have or price is None: continue
         change, stamp = _number(row.get("f3")), _number(row.get("f124"))
         dt = datetime.fromtimestamp(stamp, timezone.utc) if stamp else None
-        commodities.append({"id": ident, "name": name, "price": round(price, 2), "unit": unit,
-                            "change_pct": round(change, 2) if change is not None else None,
-                            "trade_date": dt.astimezone(ZoneInfo(tz)).date().isoformat() if dt else None})
+        commodities.append(_commodity(_COMMODITY_BY_ID[ident], round(price, 2), round(change, 2) if change is not None else None,
+                                      dt.astimezone(ZoneInfo(tz)).date().isoformat() if dt else None, dt, now))
     indices = [{"id": ident, "name": _SPEC_BY_ID[ident][1], "region": _SPEC_BY_ID[ident][2],
                 "iso": _SPEC_BY_ID[ident][3], "price": quotes[ident]["price"],
                 "change_pct": quotes[ident].get("change_pct"), "trade_date": quotes[ident].get("trade_date"),
@@ -263,7 +284,9 @@ def markets(now: datetime | None = None, prev_markets: dict | None = None) -> di
     dxy_fields = sina.get("DINIW") or []
     dxy_price = _number(dxy_fields[1] if len(dxy_fields) > 1 else None)
     dxy_prev = _number(dxy_fields[3] if len(dxy_fields) > 3 else None)
-    dxy = ({"name": "美元指数", "price": round(dxy_price, 2), "change_pct": _pct(dxy_price, dxy_prev)}
+    dxy = ({"name": "美元指数", "price": round(dxy_price, 2), "change_pct": _pct(dxy_price, dxy_prev),
+            "bj_time": _bj_minute(_sina_stamp(dxy_fields, time_col=0)[1]),
+            "prev_close": round(dxy_prev, 4) if dxy_prev is not None else None, "source": "新浪 DINIW"}
            if dxy_price is not None else None)
     try:
         btc = json.loads(_pkg_attr("get", get)(

@@ -734,6 +734,7 @@ input { caret-color: var(--accent); }
 .usm-d { display: flex; gap: 8px; font-size: var(--fs-xs); color: var(--ink-2); }
 .usm-d i { font-style: normal; color: var(--ink); font-weight: 600; }
 .usm-h { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usm-h.usm-note { white-space: normal; color: var(--ink-2); line-height: 1.35; }
 
 /* 美联储利率预期与 FOMC（左栏市场押注与路径，右栏官方 SEP 点阵图，统一底栏） */
 .t-fed { grid-column: span 12; }
@@ -933,6 +934,7 @@ input { caret-color: var(--accent); }
 @container (min-width: 620px) { .mk-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; } }
 .mk-groups .stock { gap: 10px; }
 .mk-groups .sk-n { font-size: var(--fs-sm); }
+.mk-groups .sk-n small { word-break: keep-all; }
 .mk-groups .sk-p { font-size: var(--fs-sm); }
 .mk-groups .stock .chg { min-width: 66px; height: 24px; font-size: var(--fs-xs); padding: 0 7px; }
 
@@ -940,6 +942,7 @@ input { caret-color: var(--accent); }
 .cny li { display: grid; grid-template-columns: minmax(0, 1fr) auto 72px; gap: 10px; align-items: center; padding: 8px 0; }
 .cny li + li { border-top: 0.5px solid var(--line-2); }
 .cny-k { font-size: var(--fs-md); font-weight: 500; }
+.cny-k small { display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); word-break: keep-all; }
 .cny-v { font-size: var(--fs-md); font-weight: 600; text-align: right; }
 .cny-v small { font-family: var(--font-ui); font-size: var(--fs-xs); color: var(--ink-2); margin-left: 3px; font-weight: 400; }
 .cny .chg { justify-content: flex-end; font-size: var(--fs-xs); }

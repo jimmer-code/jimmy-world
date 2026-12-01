@@ -21,6 +21,8 @@ const railEl = $("rail"), sheetEl = $("sheet"), sheetBody = $("sheetBody"), scri
 const readerEl = $("reader"), readerBody = $("readerBody"), readerScrim = $("readerScrim");
 const pulseWrap = $("pulseWrap"), pulseEl = $("pulse"), jumpPill = $("jumpPill"), archiveModal = $("archiveModal");
 const countriesUrl = () => document.documentElement.dataset.countriesSrc || "data/countries.json";
+// 页脚来源：版次带 data.sources_used（本版真实生效的数据层）就照它列，旧版次回退 index.html 的静态清单
+const FOOT_SOURCES = $("footSources")?.textContent || "";
 const state = {
   index: [], countries: null, geo: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
   // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
@@ -232,6 +234,7 @@ function renderAll() {
   state.marketHtml = marketTab(liveSync.liveEd(), { hasBriefing: hasBrief, live: liveSync.liveOpt() });
   panels.setContext(state.ctx, { deferBelowFold: true }); drawer.renderRail(); mobileTabs.resetForEdition();
   $("footTime").textContent = p ? `${p.month}月${p.day}日 ${p.hh}:${p.mm} 更新` : "";
+  $("footSources").textContent = Array.isArray(d.sources_used) && d.sources_used.length ? `数据来源：${d.sources_used.join("、")}` : FOOT_SOURCES;
 
   yieldToMain().then(() => {
     if (seq !== renderSeq || state.ed !== ed) return;
