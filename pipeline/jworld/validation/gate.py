@@ -27,10 +27,10 @@ from .normalizers import (
 from .rules import (
     GATE_META_RE,
     SAME_DAY_CHECKS,
-    _CN_DATE_RE,
-    _HISTORICAL_BASIS_MARK,
+    _OIL_CURRENT_MARK,
     _PAST_MARK,
     _WORDING_RE,
+    _clause_has_prior_date,
     _drop_violating_sentences,
     find_violations,
 )
@@ -230,52 +230,19 @@ def _edition_reference_date(doc: dict) -> date | None:
     return generated.astimezone(_BJ).date() if generated else None
 
 
-def _prior_month(month: int, year: int | None, ref: date) -> bool:
-    if not 1 <= month <= 12:
-        return False
-    if year is not None:
-        return (year, month) < (ref.year, ref.month)
-    delta = (month - ref.month) % 12
-    return bool(delta) and 12 - delta <= delta   # 无年份月份按最近的一次理解，跨年近未来不算旧闻
-
-
-def _prior_day(month: int, day: int, year: int | None, ref: date) -> bool:
-    try:
-        exact = date(year if year is not None else ref.year, month, day)
-    except ValueError:
-        return False
-    if year is not None:
-        return exact < ref
-    if exact == ref:
-        return False
-    try:
-        if exact < ref:
-            past, future = exact, exact.replace(year=exact.year + 1)
-        else:
-            past, future = exact.replace(year=exact.year - 1), exact
-    except ValueError:
-        return False
-    return (ref - past).days <= (future - ref).days
-
-
 def _text_has_prior_date(text: str, ref: date) -> bool:
-    for part in re.split(r"[。！？；!?;\n]+", text):
-        month_basis = bool(_HISTORICAL_BASIS_MARK.search(part))
-        for match in _CN_DATE_RE.finditer(part):
-            year = int(match.group("year")) if match.group("year") else None
-            month = int(match.group("month"))
-            day = int(match.group("day")) if match.group("day") else None
-            if day is not None:
-                if _prior_day(month, day, year, ref):
-                    return True
-            elif month_basis and _prior_month(month, year, ref):
-                return True
-    return False
+    return any(_clause_has_prior_date(part, ref) for part in re.split(r"[。！？；!?;\n]+", text))
 
 
-def _story_is_past(story: dict, doc: dict) -> bool:
-    """事件本身是旧闻：标题/正文带过去时间或早于本版北京日期，或最新报道距本版超 24 小时。"""
-    text = f"{story.get('title') or ''}\n{story.get('brief') or ''}"
+def _story_is_past(story: dict, doc: dict, *, for_brief: bool = False) -> bool:
+    """事件本身是旧闻：标题/正文带过去时间或早于本版北京日期，或最新报道距本版超 24 小时。
+
+    对 brief 豁免当日盘面检查更严格：正文显式断言「今日/今天/当前/当日」时不得因前文提了历史背景就跳过检查。
+    """
+    brief = str(story.get("brief") or "")
+    if for_brief and _OIL_CURRENT_MARK.search(brief):
+        return False
+    text = f"{story.get('title') or ''}\n{brief}"
     if _PAST_MARK.search(text):
         return True
     ref = _edition_reference_date(doc)
@@ -335,6 +302,9 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
     if not isinstance(doc, dict):
         return report
     facts = fact_view(doc.get("data") if isinstance(doc.get("data"), dict) else {})
+    ref_date = _edition_reference_date(doc)
+    if ref_date is not None:
+        facts["ref_date"] = ref_date
 
     # severity 合法性先走确定性修复；tier 完整性（契约检查 7）放在文字闸门之后（删句可能清空深度字段）
     stories = [s for s in doc.get("stories") or [] if isinstance(s, dict)]
@@ -357,8 +327,8 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if not isinstance(text, str) or not text.strip():
             continue
         is_title = field == "title" and id(obj) in story_ids
-        is_story_text = field in ("title", "brief") and id(obj) in story_ids
-        skip = SAME_DAY_CHECKS if is_story_text and _story_is_past(obj, doc) else frozenset()
+        is_brief = field == "brief" and id(obj) in story_ids
+        skip = SAME_DAY_CHECKS if (is_title and _story_is_past(obj, doc)) or (is_brief and _story_is_past(obj, doc, for_brief=True)) else frozenset()
         context = str(obj.get("brief") or "") if is_title else ""
         field_facts = facts
         if grounding_on and ((obj is doc and field == "headline") or (field == "note" and id(obj) in thread_ids)):
