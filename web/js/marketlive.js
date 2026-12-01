@@ -163,8 +163,8 @@ function ntBlock(nt) {
     <p class="nt-leg"><span><i class="is-hi"></i>每 5 分钟占比是平常的几倍</span><span><i class="is-spike"></i>大单涌入：某 5 分钟达平常 2.5 倍且成交超 2 亿元</span><span><i class="nt-dash"></i>平常水平</span></p>` : "";
   const at = nt.session === "closed" ? "收盘" : nt.session === "lunch" ? "午间休市" : nt.time ? `截至 ${esc(nt.time)}` : "";
   return `<section class="ml-mk ml-nt">
-    <header class="ml-mh"><h4>国家队</h4><span class="nt-badge nt-${lv === "none" ? "off" : lv}">${NT_LV[lv]}</span>${at ? `<span class="ml-at num">${at}</span>` : ""}</header>
-    <div class="nt-p"><b class="num">${p != null ? Math.round(p * 100) : "—"}<small>%</small></b><span>${nt.session === "closed" ? "全天的可能性" : "到现在为止的可能性"}</span></div>
+    <header class="ml-mh"><h4>国家队</h4><span class="nt-badge nt-${lv === "none" ? "off" : lv}">盘面判断：${NT_LV[lv]}</span>${at ? `<span class="ml-at num">${at}</span>` : ""}</header>
+    <div class="nt-p"><b class="num">${p != null ? Math.round(p * 100) : "—"}<small>%</small></b><span>${nt.session === "closed" ? "今日进场概率（收盘定稿）" : nt.session === "lunch" ? "今日进场概率（午间休市）" : "截至目前进场概率"}</span></div>
     <ol class="nt-gauge">${NT_GAUGE.map(([k, t, r]) => `<li class="${p != null && NT_ORDER.indexOf(k) <= NT_ORDER.indexOf(lv) ? "on" : ""}${k === lv ? " cur" : ""}"><i></i><span>${t}</span><em class="num">${r}</em></li>`).join("")}</ol>
     <p class="nt-why">${why}。${num(nt.spikes) ? `大单集中涌入 <b class="num">${num(nt.spikes)}</b> 次${nt.firstSpike ? `，首次 <span class="num">${esc(nt.firstSpike)}</span>` : ""}。` : ""}</p>
     ${bars}
