@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Sequence
@@ -18,9 +20,34 @@ from .validation.normalizers import drop_conflicting_clauses, strip_report_clock
 LATEST = "latest.json"
 INDEX = "index.json"
 EDITIONS = "editions"
+PIPELINE_DIR = Path(__file__).resolve().parents[1]
 
 _SLOT_ALIAS = {"am": 7, "pm": 17}  # 旧版次后缀折算小时档：am≈早7点，pm≈傍晚17点
 _parse_dt = parse_dt
+
+
+def _clean_git_sha(value) -> str | None:
+    text = str(value or "").strip().lower()
+    return text if re.fullmatch(r"[0-9a-f]{7,40}", text) else None
+
+
+def _git_sha() -> str | None:
+    """本版代码短 SHA：环境变量优先，其次部署标记，最后本地 git；都拿不到就省略。"""
+    sha = _clean_git_sha(os.environ.get("JW_GIT_SHA"))
+    if sha:
+        return sha
+    try:
+        sha = _clean_git_sha((PIPELINE_DIR / ".git_sha").read_text(encoding="utf-8"))
+    except OSError:
+        sha = None
+    if sha:
+        return sha
+    try:
+        proc = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=PIPELINE_DIR,
+                              capture_output=True, text=True, timeout=2, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _clean_git_sha(proc.stdout) if proc.returncode == 0 else None
 
 
 def _edition_sort_key(edition_id: str) -> tuple[str, int]:
@@ -246,12 +273,16 @@ def build_edition(
     edition_type: str | None = None,
     hot: Sequence[int] | None = None,
 ) -> dict:
+    edition_stats = dict(stats)
+    git_sha = _git_sha()
+    if git_sha:
+        edition_stats["git_sha"] = git_sha
     doc = {
         "version": version,
         "id": edition,
         "edition_type": edition_type or config.edition_kind(edition),
         "generated": generated,
-        "stats": stats,
+        "stats": edition_stats,
         "model": model,
         "headline": headline,
         "top": list(top),
