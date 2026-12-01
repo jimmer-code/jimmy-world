@@ -5,11 +5,35 @@ cd "$(dirname "$0")/.."
 . deploy/lib.sh
 WEB_HOST="ubuntu@43.131.233.151"
 BOX=instabox-agent-browser-x1dg
+DIST=""
+
+cleanup() {
+  if [[ -n "${DIST:-}" ]]; then
+    rm -rf "$DIST"
+  fi
+  rm -f pipeline/.git_sha
+}
+trap cleanup EXIT
+
+stamp_git_sha() {
+  local sha
+  sha=$(git rev-parse --short HEAD) || return 1
+  printf '%s\n' "$sha" > pipeline/.git_sha
+  printf '%s' "$sha"
+}
+
+verify_git_sha() {
+  local remote="$1" expected="$2" actual
+  actual=$(ssh "$BOX" "cat '$remote/.git_sha' 2>/dev/null" || true)
+  if [[ "$actual" != "$expected" ]]; then
+    echo "pipeline/.git_sha 校验失败：远端 ${actual:-缺失}，本地 $expected" >&2
+    exit 1
+  fi
+}
 
 what=${1:-all}
 if [[ $what == web || $what == all ]]; then
   DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-dist.XXXXXX")
-  trap 'rm -rf "$DIST"' EXIT
   python3 deploy/build_web.py --src web --out "$DIST"
   sync_static "$DIST" "$WEB_HOST" /var/www/world
   # 保留兼容路径 data/countries.json 及其预压缩副本
@@ -29,7 +53,9 @@ if [[ $what == caddy ]]; then
 fi
 if [[ $what == pipeline || $what == all ]]; then
   ssh "$BOX" 'mkdir -p /data/home/world/app/web/data /data/home/world/log'
+  SHA=$(stamp_git_sha)
   rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:/data/home/world/app/pipeline/"
+  verify_git_sha /data/home/world/app/pipeline "$SHA"
   rsync -az web/data/countries.json "$BOX:/data/home/world/app/web/data/countries.json"
   rsync -az deploy/run-remote.sh deploy/lib.sh "$BOX:/data/home/world/"
   ssh "$BOX" 'cd /data/home/world/app/pipeline && (test -d .venv || uv venv -q) && uv pip install -q -e . && chmod +x /data/home/world/run-remote.sh'
@@ -37,7 +63,6 @@ if [[ $what == pipeline || $what == all ]]; then
 fi
 if [[ $what == beta || $what == beta-web ]]; then
   DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-beta-dist.XXXXXX")
-  trap 'rm -rf "$DIST"' EXIT
   python3 deploy/build_web.py --src web --out "$DIST"
   ssh "$WEB_HOST" 'sudo mkdir -p /var/www/world-beta/data/editions && sudo chown -R ubuntu:ubuntu /var/www/world-beta'
   sync_static "$DIST" "$WEB_HOST" /var/www/world-beta
@@ -54,7 +79,9 @@ if [[ $what == beta || $what == beta-web ]]; then
 fi
 if [[ $what == beta || $what == beta-pipeline ]]; then
   ssh "$BOX" 'mkdir -p /data/home/world-beta/app/web/data /data/home/world-beta/data/editions /data/home/world-beta/log'
+  SHA=$(stamp_git_sha)
   rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:/data/home/world-beta/app/pipeline/"
+  verify_git_sha /data/home/world-beta/app/pipeline "$SHA"
   rsync -az web/data/countries.json "$BOX:/data/home/world-beta/app/web/data/countries.json"
   rsync -az deploy/run-beta.sh deploy/lib.sh "$BOX:/data/home/world-beta/"
   ssh "$BOX" 'cd /data/home/world-beta/app/pipeline && (test -d .venv || uv venv -q) && uv pip install -q -e . && chmod +x /data/home/world-beta/run-beta.sh'
