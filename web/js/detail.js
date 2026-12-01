@@ -100,7 +100,6 @@ export function renderList(view, ctx) {
   return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", { hasBack, title: host === "sheet" ? esc(view.title) : "" })} <div class="v-body"> <h2 class="l-title">${esc(view.title)}<span class="l-n num">${items.length} 件</span></h2> ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""} <ul class="rows">${items.map((s) => storyRow(s, { status, topRank, latestEdition: isLatest })).join("")}</ul> </div>`;
 }
 
-// 五件大事卡：标题 → 一句事实 → 一句影响（why 为空或套话就不出）→ 重要度与类别等次要信息
 export function topCard(s, i, { status, heat = false, latestEdition = false } = {}) {
   const stt = status?.get(s.id); const imp = impScore(s); const why = usefulWhy(s.why); const brief = oneSentence(s.brief, 56);
   const impHtml = imp != null ? `<span class="tc-imp num" title="重要度 ${imp.toFixed(1)} / 100">重要度 ${(imp / 10).toFixed(1)}</span>` : "";

@@ -55,12 +55,13 @@ export const overlapArea = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) 
 // 引线落在卡片上的端点：锚点水平对齐到卡边，垂直取最近的边
 export const leadTo = (p, b) => ({ x: clampNum(p.x, b.x + 10, b.x + b.w - 10), y: p.y < b.y ? b.y : p.y > b.y + b.h ? b.y + b.h : b.y + b.h / 2 });
 
-// rank：五件大事的编号（1–5）。有编号时卡片左侧画编号圆片代替类别竖条，宽度多出 RANK_W
-export const RANK_W = 13;
+export const CARD_TEXT_X = 18;
+export const CARD_RANK_R = 9;
+export const CARD_RANK_EXTRA_W = (7 + CARD_RANK_R * 2 + 6) - CARD_TEXT_X;
 export function cardSize(s, tier, { measure, fontOf, rank = null } = {}) {
   const title = clipTitle(s.title, tier.clip);
   const sub = `${CAT_LABEL[catKey(s.cat)]} · ${clipTextPure(s.place || s.country || "", 12)}`;
-  const ww = Math.max(measure(title, fontOf(tier.fs, 600)), measure(sub, fontOf(tier.sub, 400))) + 30 + (rank ? RANK_W : 0);
+  const ww = Math.max(measure(title, fontOf(tier.fs, 600)), measure(sub, fontOf(tier.sub, 400))) + CARD_TEXT_X + 12 + (rank ? CARD_RANK_EXTRA_W : 0);
   return { title, sub, ww, fs: tier.fs, sfs: tier.sub, rank: rank || null };
 }
 

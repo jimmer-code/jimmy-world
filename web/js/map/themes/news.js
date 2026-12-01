@@ -1,10 +1,9 @@
 // 要闻专题：国家热度 / 件数标签 / 大事标题卡在光照层下上色，标记、连线与标题卡在光照层上绘制。
-import { clamp, isDesktop, reducedMotion, catOf, clipText, mapIso, prioByRank, impScore } from "../../util.js"; import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H, RANK_W } from "../layout.js";
+import { clamp, isDesktop, reducedMotion, catOf, clipText, mapIso, prioByRank, impScore } from "../../util.js"; import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H, CARD_TEXT_X, CARD_RANK_R, CARD_RANK_EXTRA_W } from "../layout.js";
 import { TAU, DEG } from "../projection.js";
 
 export function createNewsTheme(rc) {
   /* ---------- 要闻：国家热度 + 国家件数标签 + 五件大事标题卡 ---------- */
-  // 五件大事在全球视图编号 1–5（与右栏、手机卡片流一一对应），图钉与标题卡都带号；地区 / 主线视图不编号。
   const countryDim = (c) => (rc.st.region !== "global" && c.region !== rc.st.region) || (rc.st.thread && ![...c.ids].some((id) => rc.st.thread.has(id))); const layoutOpts = () => ({ measure: rc.measure, fontOf: rc.fontOf });
 
   /* ---------- 标题卡布局缓存（静态帧 / 呼吸动画复用，帧耗时从毫秒级降到微秒级） ----------
@@ -66,7 +65,6 @@ export function createNewsTheme(rc) {
     ctx.fillText(`${c.n} 件`, x0 + rc.measure(c.zh, font) + chipGap(), b.y + b.h / 2 + 0.5);
   }
 
-  // 编号图钉半径随重要度 8 → 10.5px，数字用类别色上的高对比前景色（--c-*-on），深浅主题都清晰
   const rankOf = (s) => (rc.st.region === "global" && !rc.st.thread && rc.topRank.has(s.id) ? rc.topRank.get(s.id) + 1 : null);
   const pinR = (s) => 8 + 2.5 * clamp(((impScore(s) ?? 60) - 60) / 35, 0, 1);
   function drawRankDot(x, y, r, rank, c) { const { ctx } = rc;
@@ -86,8 +84,8 @@ export function createNewsTheme(rc) {
     ctx.fillStyle = pal.labelBg; ctx.fill();
     ctx.restore(); ctx.lineWidth = hl ? 1.5 : 0.5;
     ctx.strokeStyle = hl ? c.c : pal.labelLine; rc.rr(b.x + 0.25, b.y + 0.25, b.w - 0.5, b.h - 0.5, 11);
-    ctx.stroke(); const tx = b.x + 18 + (info.rank ? RANK_W : 0);
-    if (info.rank) drawRankDot(b.x + 16, b.y + b.h / 2, 9, info.rank, c);
+    ctx.stroke(); const tx = b.x + CARD_TEXT_X + (info.rank ? CARD_RANK_EXTRA_W : 0);
+    if (info.rank) drawRankDot(b.x + 7 + CARD_RANK_R, b.y + b.h / 2, CARD_RANK_R, info.rank, c);
     else { rc.rr(b.x + 7, b.y + 9, 4, b.h - 18, 2); ctx.fillStyle = c.c; ctx.fill(); }
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
     ctx.font = rc.fontOf(info.fs, 600); ctx.fillStyle = pal.labelInk;

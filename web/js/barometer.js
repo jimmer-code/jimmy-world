@@ -222,8 +222,7 @@ function calItems(ed) { const c = calOf(ed);
 
 // 晚报才叫「今晚美股」，且得真有美股相关条目（美国数据 / 美联储 / 美股财报）；只剩亚洲已公布数据时不冠这个名
 const usFocus = (it) => it.earn.length > 0 || it.fed.length > 0 || it.eco.some((x) => x.country === "美国" || x.country === "US");
-// 晚报且日程里有美股相关条目：「待公布」区块标题写「今晚和明天盯什么」，否则写「今日全球与市场日程」
-export const calendarFocus = (ed) => { const it = calItems(ed); return !!it && editionKind(ed) === "pm" && usFocus(it); };
+export const hasPmUsCalendar = (ed) => { const it = calItems(ed); return !!it && editionKind(ed) === "pm" && usFocus(it); };
 
 export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
   if (!it) return ""; const today = edDate(ed);
@@ -257,8 +256,6 @@ export function renderBriefing(ed, live = LIVE_OFF, cover = null) { const col = 
   return ashareCard(ed, cover) + (col ? `<div class="brief-col">${col}</div>` : "") + fedCard(ed, live);
 }
 
-/* ---------- 资料库导航：首屏以下第三层的跳转胶囊 ---------- */
-// has(id)：目标区块在页面上真实存在且未隐藏才出胶囊；stat 只用版次里现成的数，拿不到就只写名字
 export function libraryNav(ed, { threads = 0, stories = 0, has = () => true } = {}) { const d = ed?.data || {};
   const us10 = tenor(d.yields?.US, "10Y"); const meet = d.fed_rates?.next_meeting?.date; const cps = (d.chokepoints || []).filter((c) => Number.isFinite(c.week)).length;
   const items = [["stage", "地图专题", "要闻 · 航运 · 股市"], ["sec-threads", "事件主线", threads ? `${threads} 条` : ""],

@@ -360,13 +360,11 @@ input { caret-color: var(--accent); }
 .tc-main { display: grid; gap: 4px; min-width: 0; }
 .tc-t { font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; letter-spacing: -0.015em; }
 .tc-b { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* 一句影响：「影响」小标签 + 单行；重要度是 meta 行首的中性小胶囊（不用红绿，不与行情混淆） */
 .tc-why { font-size: var(--fs-sm); color: var(--ink); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-why em, .gc-why em { margin-right: 6px; font-style: normal; font-size: var(--fs-xs); font-weight: 600; color: var(--accent-ink); }
 .tc-imp { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 6px; background: var(--fill-2); color: var(--ink); font-size: 11px; font-weight: 600; }
 .tcard.is-hover { background: var(--fill-2); }
 .tcards li + li .tcard.is-hover::before, .tcards li:has(.tcard.is-hover) + li .tcard::before { opacity: 0; }
-/* 桌面右栏五张卡要在首屏内扫完：有影响句时事实收成一行 */
 @media (min-width: 960px) { .rail .tcard:has(.tc-why) .tc-b { -webkit-line-clamp: 1; } .rail .tcard { padding-block: 10px; } }
 .meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 2px; font-size: var(--fs-xs); color: var(--ink-2); }
 .meta .cat { display: inline-flex; align-items: center; gap: 5px; color: var(--cat-t); font-weight: 600; }
@@ -725,8 +723,6 @@ input { caret-color: var(--accent); }
 .brief-col { grid-column: span 6; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .brief-col > .tile:last-child { flex: 1 1 auto; }
 
-/* ---------- 首屏以下三层时间轴：现在与最近收盘 → 未来 · 待公布 → 资料库 ---------- */
-/* 时间轴胶囊一律中性色；只有「现在 · 进行中」用强调色加小圆点，红绿只留给行情涨跌 */
 .tl-pill { align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
 .tl-pill.is-live { background: var(--accent-soft); color: var(--accent-ink); }
 .tl-pill.is-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -734,7 +730,6 @@ input { caret-color: var(--accent); }
 #briefing > .tile, #upcoming > .tile, #fedSec > .tile { grid-column: span 12; }
 #fedSec .usm { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 
-/* 五大资产速览：资产 / 最新与涨跌 / 口径 / 盘面要点 四列；手机上叠成两行 */
 .t-assets .ca { margin-top: 12px; }
 .ca-head, .ca-row { display: grid; grid-template-columns: minmax(88px, 0.8fr) minmax(180px, 1.3fr) minmax(130px, 1fr) minmax(0, 2.2fr); gap: 16px; align-items: center; }
 .ca-head { padding: 0 12px 8px; border-bottom: 0.5px solid var(--line); font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); }
@@ -756,7 +751,6 @@ input { caret-color: var(--accent); }
   .ca-b:empty, .ca-s:empty { display: none; }
 }
 
-/* 资料库：细分隔线 + 跳转胶囊网格（手机端整段隐藏，底部 Tab Bar 已是总开关） */
 .sec-lib-nav { padding-top: 28px; border-top: 0.5px solid var(--line); }
 .lib-nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 @media (min-width: 960px) { .lib-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } }

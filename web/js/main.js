@@ -7,7 +7,7 @@ import { MARKET_LIVE_URL } from "./marketlive.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, marketTab, fitShips, watchShipsFit, ashareCard, calendarCard, calendarFocus, libraryNav } from "./barometer.js";
+import { renderPulse, renderBarometer, marketTab, fitShips, watchShipsFit, ashareCard, calendarCard, hasPmUsCalendar, libraryNav } from "./barometer.js";
 import { fedCard } from "./fedwatch.js"; import { usMacroCard } from "./usmacro.js"; import { coreAssetsCard } from "./core-assets.js";
 import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
@@ -33,7 +33,6 @@ const state = {
 const map = createMap({ el: $("map"), on: {
   story: (id) => drawer.openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),
   country: (ids, zh, iso) => drawer.openList({ title: zh, ids: drawer.sortIds(ids), country: iso }),
-  // 地球悬停某件事 → 右栏同一张卡高亮（右栏悬停 → 地球高亮走 map.hover，两向对称）
   hover: (id) => railEl.querySelectorAll("[data-story]").forEach((b) => b.classList.toggle("is-hover", id != null && b.dataset.story === String(id))),
 } }); initXmas(); const panels = createPanels({ threadsEl: $("threads"), modalEl: $("threadModal"), catalogEl: $("catalog"), catalogCountEl: $("catN") });
 const drawer = createDrawer({
@@ -188,13 +187,13 @@ pulseEl.addEventListener("focusout", (e) => {
   }
 }); document.fonts?.ready?.then(syncPulse);
 
-// 区块快跳药丸：滚过一屏后浮出，回顶 / 要闻 / 市场 / 今晚盯什么 / 资料库 / 全部（区块隐藏就不出对应按钮）
 function renderJump() {
   if (!jumpPill) return; const on = (id) => !$(id).hidden;
+  const mkt = on("sec-briefing") ? "sec-briefing" : on("sec-baro") ? "sec-baro" : null;
   const items = [
     ["top", `<span class="jp-i">${icon("arrowUp", 14)}</span>回顶`, true],
     ["rail", "要闻", false],
-    ...(on("sec-briefing") || on("sec-baro") ? [[on("sec-briefing") ? "sec-briefing" : "sec-baro", "市场", false]] : []),
+    ...(mkt ? [[mkt, "市场", false]] : []),
     ...(on("sec-upcoming") ? [["sec-upcoming", "今晚盯什么", false]] : []),
     ...(on("sec-library") ? [["sec-library", "资料库", false]] : []),
     ["sec-all", "全部", false],
@@ -243,19 +242,17 @@ function renderAll() {
   yieldToMain().then(() => {
     if (seq !== renderSeq || state.ed !== ed) return;
     liveSync.mkt.coverKey = JSON.stringify(liveSync.mktCover());
-    // 三层时间轴：现在与最近收盘（实时大盘 + 五大资产 + A 股复盘）→ 未来待公布（日程）→ 资料库（主线 / 美联储 / 全球数据 / 全部要闻）
     const led = liveSync.liveEd(), opt = liveSync.liveOpt();
     $("briefing").innerHTML = liveSync.marketLiveHtml() + coreAssetsCard(ed, liveSync.mktDoc(), opt.nowMs) + ashareCard(ed, liveSync.mktCover());
     $("sec-briefing").hidden = !$("briefing").children.length; liveSync.syncNowPill();
     $("briefingTitle").textContent = editionKind(ed) === "pm" ? "今日收盘与盘面" : "今日市场";
     const cal = calendarCard(led, opt); $("upcoming").innerHTML = cal; $("sec-upcoming").hidden = !cal;
-    $("upcomingTitle").textContent = calendarFocus(led) ? "今晚和明天盯什么" : "今日全球与市场日程";
+    $("upcomingTitle").textContent = hasPmUsCalendar(led) ? "今晚和明天盯什么" : "今日全球与市场日程";
     const fed = fedCard(led, opt) + usMacroCard(ed); $("fedSec").innerHTML = fed; $("sec-fed").hidden = !fed;
     panels.renderBelowFold(); const baro = renderBarometer(ed, map.geo() || state.geo);
     $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; fitShips(); renderLibrary(); renderJump(); mobileTabs.syncBar(); syncPulse();
   });
 }
-// 资料库导航：只给页面上真实存在且未隐藏的区块出胶囊
 function renderLibrary() {
   const has = (id) => { const el = $(id); return !!el && !el.hidden && !el.closest(".sec[hidden]"); };
   const html = libraryNav(state.ed, { threads: state.ctx.threads.length, stories: state.ctx.stories.length, has });

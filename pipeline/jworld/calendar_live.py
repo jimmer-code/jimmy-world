@@ -42,8 +42,6 @@ WSCN_COUNTRIES = {"US": "美国", "CN": "中国", "EA": "欧元区", "JP": "日�
 # 华尔街见闻实际 country_id：CH=中国（瑞士为 SZ）、TE=欧元区、JN=日本；保留标准码作兼容别名
 WSCN_COUNTRY_MAP = {"US": "US", "CH": "CN", "CN": "CN", "TE": "EA", "EA": "EA", "JN": "JP", "JP": "JP"}
 FF_COUNTRIES = {"USD": "US", "CNY": "CN", "EUR": "EA", "JPY": "JP"}
-# 华尔街见闻/FF 常把部分核心主指标标为 imp=2（如标普全球 PMI、JOLTS、核心 PCE 同比、欧元区调和 CPI、日本全国 CPI）；
-# 仅提权主指标（保留原 _imp=2 以便超限时仍弱于原生 imp≥3），不放行 ISM 细分项、EIA 库存等噪声。
 _CORE_MACRO_RE = {
     "US": re.compile(
         r"^(?:\d+月)?(?:核心)?PCE物价指数同比$|标普全球(?:制造业|服务业)PMI(?:初值|终值)?$|JOLTS职位空缺"

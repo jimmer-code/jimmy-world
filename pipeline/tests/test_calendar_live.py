@@ -154,7 +154,7 @@ def test_wscn_country_codes_and_core_macro_promotion():
         wscn_item(10, t, "11月瑞士CPI同比", 3, "0.8", "0.9", "0.9", country="SZ", unit="%"),
     ]
     parsed = {r["id"]: r for r in cl.parse_wscn({"data": {"items": items}}, NOW)}
-    assert "wscn-10" not in parsed  # SZ 是瑞士，不误当中国
+    assert "wscn-10" not in parsed
     assert parsed["wscn-6"]["country"] == "CN" and parsed["wscn-6"]["country_zh"] == "中国"
     assert parsed["wscn-8"]["country"] == "EA" and parsed["wscn-8"]["country_zh"] == "欧元区"
     assert parsed["wscn-9"]["country"] == "JP" and parsed["wscn-9"]["country_zh"] == "日本"
@@ -162,7 +162,6 @@ def test_wscn_country_codes_and_core_macro_promotion():
         assert parsed[pid]["impact"] == "high" and parsed[pid]["_imp"] == 2
     for noise_id in ("wscn-4", "wscn-5"):
         assert parsed[noise_id]["impact"] == "medium"
-    # 原生 imp=3 优先于提权 _imp=2：有 5 条原生高影响 + 3 条提权高影响时，上限 6 保留全部 5 条原生 + 1 条提权
     crowded = [wscn_item(300 + i, t + timedelta(minutes=i), f"原生高{i}", 3, forecast="1") for i in range(5)]
     crowded += [
         wscn_item(401, t, "11月标普全球制造业PMI终值", 2, forecast="54.5"),

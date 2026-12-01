@@ -1,5 +1,3 @@
-"""首屏枢纽与首屏以下三层时间轴：五大资产速览、五件大事卡的重要度与影响句、手机 Tab 归属、编号标题卡布局。"""
-
 import json
 import shutil
 import subprocess
@@ -79,29 +77,24 @@ def test_core_assets_builder_and_card():
     assert out["specIds"] == ["cn", "us", "hk", "gold", "fx"]
     rows = {r["id"]: r for r in out["edition"]}
     assert list(rows) == ["cn", "us", "hk", "gold", "fx"]
-    # 版次口径：A 股写收盘日期，要点只拼现成的成交额 / 涨跌家数 / 领涨行业
     assert rows["cn"]["basis"] == "11/28 收盘" and rows["cn"]["jump"] == "baro-ashare"
     assert rows["cn"]["summary"] == "成交 1.66万亿 · 涨 4306 家 / 跌 780 家 · 领涨 半导体 +3.21%"
     assert rows["us"]["summary"] == "纳指 +2.31% · 道指 +0.80%" and rows["us"]["jump"] == "baro-markets"
     assert rows["hk"]["name"] == "恒生指数" and rows["hk"]["delta"] == -0.4
-    # 黄金：主行上金所现货，国际金写 COMEX 期货，现货与期货口径分开
     assert rows["gold"]["value"] == "950.12 元/克" and rows["gold"]["basis"].startswith("上金所现货")
     assert "COMEX期货" in rows["gold"]["summary"] and "美元/盎司" in rows["gold"]["summary"]
     assert "现货" not in rows["gold"]["summary"]
-    # 汇率 0.00%：口径与要点都写明「休市或持平」
     assert rows["fx"]["value"] == "1 美元 = 7.1234 元" and rows["fx"]["delta"] == 0
     assert "休市或持平" in rows["fx"]["basis"] and "美元指数 104.24 -0.08%" in rows["fx"]["summary"]
     assert "休市" not in out["fxMove"]["basis"] and out["fxMove"]["delta"] == 0.12
 
-    # 新鲜快轨覆盖：A 股盘中价、美股收盘价换成快轨；盘中不拼版次快照里的涨跌家数
     live = {r["id"]: r for r in out["live"]}
     assert live["cn"]["value"] == "3,610.00" and live["cn"]["basis"] == "盘中" and live["cn"]["jump"] == "mkt-live"
     assert live["cn"]["summary"] == "成交 1.20万亿"
     assert live["us"]["value"] == "6,810.00" and live["us"]["basis"] == "11/27 收盘" and live["us"]["summary"] == "纳指 +1.10%"
-    assert out["staleLive"][:2] == ["baro-ashare", "baro-markets"]  # 快轨超 15 分钟：退回版次
+    assert out["staleLive"][:2] == ["baro-ashare", "baro-markets"]
     assert out["openNow"] == [True, False, False]
 
-    # 只有国际金：主行改 COMEX 期货、美元/盎司，要点留空；缺数据的行整行不出
     assert [r["id"] for r in out["goldOnlyUsd"]] == ["gold"]
     g = out["goldOnlyUsd"][0]
     assert g["name"] == "国际金" and g["value"] == "4,121 美元/盎司" and g["basis"] == "COMEX期货" and g["summary"] == ""
@@ -165,7 +158,7 @@ def test_library_nav_and_calendar_focus():
         console.log(JSON.stringify({
           all: b.libraryNav(ed, { threads: 3, stories: 42 }),
           some: b.libraryNav(ed, { has: (id) => id === "sec-all" || id === "stage", stories: 42 }),
-          focus: [b.calendarFocus(ed), b.calendarFocus(asia), b.calendarFocus({ ...ed, edition_type: "am" }), b.calendarFocus({ data: {} })],
+          focus: [b.hasPmUsCalendar(ed), b.hasPmUsCalendar(asia), b.hasPmUsCalendar({ ...ed, edition_type: "am" }), b.hasPmUsCalendar({ data: {} })],
         }));
         """,
         (WEB_JS / "barometer.js").as_uri(),
@@ -179,7 +172,6 @@ def test_library_nav_and_calendar_focus():
 
 
 def test_layout_numbered_cards_stay_clear():
-    """五件大事带编号时卡片加宽，几何不变量（不互压、引线不交叉、不压障碍）照样成立。"""
     out = run_node(
         r"""
         const m = await import(process.argv[1]);
@@ -198,10 +190,10 @@ def test_layout_numbered_cards_stay_clear():
           if (m.segSeg(cards[i].seg.a, cards[i].seg.b, cards[j].seg.a, cards[j].seg.b)) bad.push(["cross", i, j]);
         }
         cards.forEach((c, i) => obstacles.forEach((r) => { if (m.overlapR(c.b, r)) bad.push(["obstacle", i]); }));
-        console.log(JSON.stringify({ n: cards.length, ranks: cards.map((c) => c.info.rank), bad, extra: ranked.ww - plain.ww, plainRank: plain.rank, RANK_W: m.RANK_W }));
+        console.log(JSON.stringify({ n: cards.length, ranks: cards.map((c) => c.info.rank), bad, extra: ranked.ww - plain.ww, plainRank: plain.rank, extraW: m.CARD_RANK_EXTRA_W }));
         """,
         (WEB_JS / "map" / "layout.js").as_uri(),
     )
     assert out["n"] == 5 and sorted(out["ranks"]) == [1, 2, 3, 4, 5]
     assert out["bad"] == []
-    assert out["extra"] == out["RANK_W"] > 0 and out["plainRank"] is None
+    assert out["extra"] == out["extraW"] > 0 and out["plainRank"] is None

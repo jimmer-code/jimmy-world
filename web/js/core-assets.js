@@ -1,6 +1,3 @@
-// 五大资产速览（A 股 / 美股 / 港股 / 黄金 / 汇率）：首屏以下「现在与最近收盘」层的一张表。
-// 纯函数、零 DOM：每行的取数规则登记在 CORE_ASSET_SPECS，buildCoreAssets 只按表执行；
-// 盘面要点全部由现成行情拼出，不经 LLM、不给投资建议；某行取不到数就整行不出，五行都没有时整卡不出。
 import { esc, fmtNum, chg, num, fmtYi, dateMD, bjDateStr, fmtClock, usdRates } from "./util.js";
 import { mk, mkSub } from "./barometer.js";
 import { marketPlan } from "./marketlive.js";
@@ -12,26 +9,22 @@ const dots = (...xs) => xs.filter(Boolean).join(" · ");
 const byId = (list, id) => (Array.isArray(list) ? list : []).find((x) => x && x.id === id && num(x.price) != null) || null;
 const bjShort = (v) => { const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(v || "")); return m ? `${Number(m[1])}/${Number(m[2])} ${m[3]}` : ""; };
 
-// 快轨里某个市场的口径：开盘中写「盘中」，午休写「午间休市」，其余按交易日写「M/D 收盘」
 function liveBasis(m) {
   if (m?.session === "open") return "盘中";
   if (m?.session === "lunch") return "午间休市";
   const md = dateMD(m?.trade_date); return md ? `${md} 收盘` : "最新";
 }
-// 快轨新鲜且该市场有指数才用实时；往期版次调用方传 null
 function liveMarket(liveDoc, nowMs, key) {
   if (!liveDoc || !marketPlan(liveDoc, nowMs).show) return null;
   const m = liveDoc[key]; return (m?.indices || []).length ? m : null;
 }
-// 场所 + 品种：「上金所 Au99.99 / 现货」→「上金所现货」，「COMEX / 期货」→「COMEX期货」
 const venueOf = (x, venue, inst) => `${String(x?.venue || venue).split(/\s+/)[0]}${x?.instrument || inst}`;
 
-// A 股盘面要点：成交额 + 涨跌家数 + 领涨行业；涨跌家数与行业是版次快照，只在同一交易日且实时已收盘时才拼进来
 function ashSummary(a, { turnover, tradeDate, open = false } = {}) {
-  const same = a && !open && (!tradeDate || a.trade_date === tradeDate);
-  const turn = fmtYi(turnover ?? (same ? a?.turnover_bn : null), { short: true });
-  const b = same ? a?.breadth : null; const up = num(b?.up), down = num(b?.down);
-  const lead = same ? (a?.leaders || []).find((x) => x && x.name && num(x.change_pct) != null) : null;
+  const useClosedSnapshot = Boolean(a && !open && (!tradeDate || a.trade_date === tradeDate));
+  const turn = fmtYi(turnover ?? (useClosedSnapshot ? a.turnover_bn : null), { short: true });
+  const b = useClosedSnapshot ? a.breadth : null; const up = num(b?.up), down = num(b?.down);
+  const lead = useClosedSnapshot ? (a.leaders || []).find((x) => x && x.name && num(x.change_pct) != null) : null;
   return dots(turn && `成交 ${turn}`, up != null && down != null && `涨 ${up} 家 / 跌 ${down} 家`, lead && `领涨 ${lead.name} ${pct(lead.change_pct)}`);
 }
 
@@ -50,25 +43,23 @@ export const CORE_ASSET_SPECS = [
     return mx && num(mx.price) != null ? { name: mx.name || "上证指数", price: mx.price, delta: mx.change_pct, basis: mkSub(mx, bjDateStr(ed?.generated)), summary: "", jump: "baro-markets" } : null;
   } },
   { id: "us", label: "美股", pick(ed, liveDoc, nowMs) {
+    const peers = (pick) => dots(...[["ndx", "纳指"], ["dji", "道指"]].map(([k, zh]) => { const p = pct(pick(k)?.change_pct); return p && `${zh} ${p}`; }));
     const live = liveMarket(liveDoc, nowMs, "us"); const lx = live && byId(live.indices, "spx");
-    if (lx) { const rest = [["ndx", "纳指"], ["dji", "道指"]].map(([id, zh]) => [zh, byId(live.indices, id)]).filter(([, x]) => x);
-      return { name: lx.name || "标普500", price: lx.price, delta: lx.change_pct, basis: liveBasis(live), summary: dots(...rest.map(([zh, x]) => `${zh} ${pct(x.change_pct)}`)), jump: "mkt-live" };
-    }
+    if (lx) return { name: lx.name || "标普500", price: lx.price, delta: lx.change_pct, basis: liveBasis(live), summary: peers((id) => byId(live.indices, id)), jump: "mkt-live" };
     const m = ed?.data?.markets; const x = mk(m?.indices, "spx"); if (!x || num(x.price) == null) return null;
-    const rest = [["ndx", "纳指"], ["dji", "道指"]].map(([k, zh]) => [zh, mk(m.indices, k)]).filter(([, y]) => y && num(y.change_pct) != null);
-    return { name: x.name || "标普500", price: x.price, delta: x.change_pct, basis: mkSub(x, bjDateStr(ed?.generated)), summary: dots(...rest.map(([zh, y]) => `${zh} ${pct(y.change_pct)}`)), jump: "baro-markets" };
+    return { name: x.name || "标普500", price: x.price, delta: x.change_pct, basis: mkSub(x, bjDateStr(ed?.generated)), summary: peers((k) => mk(m.indices, k)), jump: "baro-markets" };
   } },
   { id: "hk", label: "港股", pick(ed) {
     const m = ed?.data?.markets; const x = mk(m?.indices, "hsi") || (m?.world || []).find((w) => w && w.iso === "HKG");
     return x && num(x.price) != null ? { name: x.name || "恒生指数", price: x.price, delta: x.change_pct, basis: mkSub(x, bjDateStr(ed?.generated)), summary: "", jump: "baro-markets" } : null;
   } },
   { id: "gold", label: "黄金", pick(ed) {
-    const list = ed?.data?.markets?.commodities; const cny = mk(list, "gold_cny"); const usd = byId(list, "gold") || byId(list, "xau");
-    const ok = (x) => x && num(x.price) != null; if (!ok(cny) && !ok(usd)) return null;
-    // 主行优先上金所现货（元/克），国际金（COMEX 期货，美元/盎司）放进要点；两者口径各自写明，绝不混称
-    const [x, unit, d, venue] = ok(cny) ? [cny, "元/克", 2, venueOf(cny, "上金所", "现货")] : [usd, "美元/盎司", 0, venueOf(usd, "COMEX", "期货")];
-    const intl = ok(cny) && ok(usd) ? `国际金 ${venueOf(usd, "COMEX", "期货")} ${fmtNum(num(usd.price), 0)} 美元/盎司 ${pct(usd.change_pct)}`.trim() : "";
-    return { name: ok(cny) ? "上海金" : "国际金", price: x.price, digits: d, unit, delta: x.change_pct, basis: dots(venue, bjShort(x.bj_time)), summary: intl, jump: "baro-markets" };
+    const list = ed?.data?.markets?.commodities; const cny = mk(list, "gold_cny"); const hasCny = num(cny?.price) != null;
+    const usd = byId(list, "gold") || byId(list, "xau"); if (!hasCny && !usd) return null;
+    const usdVenue = venueOf(usd, "COMEX", "期货");
+    const [x, unit, digits, venue] = hasCny ? [cny, "元/克", 2, venueOf(cny, "上金所", "现货")] : [usd, "美元/盎司", 0, usdVenue];
+    const summary = hasCny && usd ? `国际金 ${usdVenue} ${fmtNum(num(usd.price), 0)} 美元/盎司 ${pct(usd.change_pct)}`.trim() : "";
+    return { name: hasCny ? "上海金" : "国际金", price: x.price, digits, unit, delta: x.change_pct, basis: dots(venue, bjShort(x.bj_time)), summary, jump: "baro-markets" };
   } },
   { id: "fx", label: "汇率", pick(ed) {
     const d = ed?.data || {}; const row = (d.fx?.cny || []).find((x) => x && x.code === "USD" && num(x.rate) != null);
@@ -81,7 +72,6 @@ export const CORE_ASSET_SPECS = [
   } },
 ];
 
-// [{ id, label, name, value, delta, basis, summary, jump }]，按表顺序，缺数据的行不出
 export function buildCoreAssets(ed, liveDoc = null, nowMs = Date.now()) {
   return CORE_ASSET_SPECS.map((spec) => { const r = spec.pick(ed, liveDoc, nowMs); if (!r) return null;
     const value = r.value ?? `${fmtNum(num(r.price), r.digits ?? 2)}${r.unit ? ` ${r.unit}` : ""}`;
@@ -89,12 +79,11 @@ export function buildCoreAssets(ed, liveDoc = null, nowMs = Date.now()) {
   }).filter(Boolean);
 }
 
-// 「现在 · 进行中」只在快轨新鲜且 A 股或美股确实开盘 / 午休时出现
 export function marketOpenNow(liveDoc, nowMs = Date.now()) {
   return !!liveDoc && marketPlan(liveDoc, nowMs).show && ["cn", "us"].some((k) => LIVE_OPEN.has(liveDoc[k]?.session));
 }
 
 export function coreAssetsCard(ed, liveDoc = null, nowMs = Date.now()) {
   const rows = buildCoreAssets(ed, liveDoc, nowMs); if (!rows.length) return "";
-  return `<article class="tile brief t-assets" id="baro-assets"> <header class="tile-h"><h3>五大资产速览</h3><span class="sub">点一行看完整数据</span></header> <div class="ca"> <div class="ca-head" aria-hidden="true"><span>资产</span><span>最新与涨跌</span><span>口径</span><span>盘面要点</span></div> <ul class="ca-list">${rows.map((r) => `<li><button type="button" class="ca-row" data-jump="${r.jump}" data-asset="${r.id}"> <span class="ca-a"><b>${esc(r.label)}</b><small>${esc(r.name)}</small></span> <span class="ca-v"><span class="num">${esc(r.value)}</span>${r.delta != null ? chg(r.delta) : ""}</span> <span class="ca-b">${esc(r.basis)}</span> <span class="ca-s">${esc(r.summary)}</span> </button></li>`).join("")}</ul> </div> </article>`;
+  return `<article class="tile brief t-assets" id="baro-assets"> <header class="tile-h"><h3>五大资产速览</h3><span class="sub">点一行看完整数据</span></header> <div class="ca"> <div class="ca-head" aria-hidden="true"><span>资产</span><span>最新与涨跌</span><span>口径</span><span>盘面要点</span></div> <ul class="ca-list">${rows.map((r) => `<li><button type="button" class="ca-row" data-jump="${r.jump}"> <span class="ca-a"><b>${esc(r.label)}</b><small>${esc(r.name)}</small></span> <span class="ca-v"><span class="num">${esc(r.value)}</span>${r.delta != null ? chg(r.delta) : ""}</span> <span class="ca-b">${esc(r.basis)}</span> <span class="ca-s">${esc(r.summary)}</span> </button></li>`).join("")}</ul> </div> </article>`;
 }

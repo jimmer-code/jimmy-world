@@ -164,8 +164,9 @@ export function mountBelowFold() {
         const h = document.querySelector(`#${id} .sec-h h2`);
         if (h && !h.querySelector(".xm-hico")) h.insertAdjacentHTML("beforeend", `<span class="xm-hico" aria-hidden="true">${svg}</span>`);
       }
-      const byId = (id) => document.getElementById(id);
-      const fed = byId("baro-fed"), ash = byId("baro-ashare"), litTarget = byId("mkt-live") || byId("baro-calendar");
+      const fed = document.getElementById("baro-fed");
+      const ash = document.getElementById("baro-ashare");
+      const litTarget = document.getElementById("mkt-live") || document.getElementById("baro-calendar");
       if (fed) mountFoil(fed);
       if (ash) mountSnow(ash, 101, "left");
       if (litTarget) mountLights(litTarget, 103, "right");

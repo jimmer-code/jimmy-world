@@ -19,7 +19,7 @@
   - **手机（<960px）**：`100dvh` 底部 4 格 Tab Bar（`地球 / 要闻 / 市场 / 数据`），地球屏底带横向 `scroll-snap` 五件大事联动卡，全屏 `100dvh` 详情抽屉 `#sheet`（支持返回栈与下拉关闭）；画布直通 `touch-action: none` 无手势冲突。
 - **首屏以下三层时间轴**（顶部总述 + 脉搏条不变）：
   1. **现在与最近收盘** `#sec-briefing`：时间轴胶囊 `#nowPill`（A 股或美股开盘 / 午休时为强调色「现在 · 进行中」，否则中性「现在与最近收盘」）→ 实时大盘 `#mkt-live` → 五大资产速览 `#baro-assets` → A 股复盘 `#baro-ashare`（保留 `cnCover` 去重）。
-  2. **未来 · 待公布** `#sec-upcoming`：日程卡 `#baro-calendar`；标题晚报且有美股条目时为「今晚和明天盯什么」（`calendarFocus`），否则「今日全球与市场日程」。
+  2. **未来 · 待公布** `#sec-upcoming`：日程卡 `#baro-calendar`；标题晚报且有美股条目时为「今晚和明天盯什么」（`hasPmUsCalendar`），否则「今日全球与市场日程」。
   3. **资料库** `#sec-library`：细分隔线 + 跳转胶囊 `#libNav`（`libraryNav`，只列页面上真实存在的区块：地图专题 / 事件主线 / 美联储与点阵图 / 国债收益率 / 海上咽喉 / 全部要闻），其后依次为主线进展 `#sec-threads` → 美联储与美国经济 `#sec-fed`（`#baro-fed` 利率预期 + SEP 点阵图 + 鹰鸽指数、`#baro-usmacro`）→ 全球数据 `#sec-baro` → 全部要闻 `#sec-all`。
   - 快跳药丸：`回顶 / 要闻 / 市场 / 今晚盯什么 / 资料库 / 全部`（区块隐藏则不出）。手机 4-Tab 不变：「市场」显示 `#sec-briefing + #sec-upcoming + #sec-fed`，「数据」显示 `#sec-baro`，`#sec-library` 手机隐藏；`tabForTarget` 用 `TARGET_TAB` 表登记归属。
 - **五大资产速览**（`core-assets.js`）：`CORE_ASSET_SPECS` 一张表登记 A 股 / 美股 / 港股 / 黄金 / 汇率的取数顺序；`buildCoreAssets(ed, liveDoc, nowMs)` 产出 `{id, label, name, value, delta, basis, summary, jump}`。A 股、美股优先新鲜快轨（盘中写「盘中」，否则「M/D 收盘」），黄金主行上金所现货（元/克）、要点写国际金 COMEX 期货（美元/盎司）且两者口径分开写明，汇率涨跌为 0 时口径注明「休市或持平」；要点只拼现成数字，零 LLM、零投资建议，五行都缺则整卡不出。桌面四列（资产 / 最新与涨跌 / 口径 / 盘面要点），<640px 叠成两行。
@@ -53,7 +53,7 @@
 | `mobile-tabs.js` / `mobile-cards.js` | 手机 4-Tab 分页、总述首句展开、横向联动五件大事卡片流 |
 | `map.js` / `map/{projection,camera,layout,surface,tooltip}.js` | 地球引擎门面、3D/平面投影插值、拖动惯性/飞行、零 DOM 纯几何布局（Liang–Barsky `segRect` + 束搜索）、地球表面质感、浮卡 |
 | `map/themes/{index,news,shipping,stocks}.js` / `lanes.js` | 三专题两阶段绘制（`news.js` 含布局帧缓存）与 9 条主航道定义 |
-| `panels.js` / `barometer.js` / `usmacro.js` / `fedwatch.js` | 右栏/主线/全部要闻、脉搏条与全球数据卡、日程标题口径（`calendarFocus`）与资料库胶囊（`libraryNav`）、美国经济速览、美联储利率预期与 SEP 点阵图 |
+| `panels.js` / `barometer.js` / `usmacro.js` / `fedwatch.js` | 右栏/主线/全部要闻、脉搏条与全球数据卡、日程标题口径（`hasPmUsCalendar`）与资料库胶囊（`libraryNav`）、美国经济速览、美联储利率预期与 SEP 点阵图 |
 | `core-assets.js` | 五大资产速览：`CORE_ASSET_SPECS` 声明表 + 纯函数 `buildCoreAssets` / `coreAssetsCard` / `marketOpenNow`（零 DOM） |
 | `hawkdove.js` | 官员鹰鸽指数（`data.fed_hawk_dove`）：嵌在利率预期卡右栏点阵图下方，读数 + 偏鹰/偏鸽徽章、−10~+10 刻度条、近一年走势（零轴上橙下蓝，▲加息 ▼降息）；鹰鸽配色固定橙/蓝不跟 `--accent`，底栏注明来源 |
 | `livecal.js` / `marketlive.js` | 双快轨纯函数合并、轮询计划、分时走势与收盘形态概要 |

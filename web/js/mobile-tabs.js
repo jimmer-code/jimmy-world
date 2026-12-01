@@ -10,8 +10,6 @@ export const MOBILE_TABS = [
   { id: "data", zh: "数据", ic: "layers" },
 ];
 
-// 站内跳转目标 ID → 归属手机 Tab；主线并入「要闻」顶部分段；时间轴三层里「现在 / 未来 / 美联储」都归「市场」，
-// 资料库导航条手机上不显示（底部 Tab Bar 已是总开关），跳过去落在「数据」
 const TARGET_TAB = {
   stage: "globe", map: "globe", rail: "news", "sec-all": "news", "sec-threads": "news",
   ...Object.fromEntries(["sec-briefing", "mkt-live", "baro-assets", "baro-ashare", "sec-upcoming", "baro-calendar", "sec-fed", "baro-fed", "baro-usmacro"].map((id) => [id, "market"])),
