@@ -199,27 +199,27 @@ def source_pick_key(source: dict) -> tuple[bool, int, bool]:
     return (is_opinion_title(source.get("title")), tier, zh_key)
 
 
-_HARD_FACT_DATE_RE = re.compile(r"(?:\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?|\d{1,2}月\d{1,2}日)")
 _HARD_FACT_METRIC_RE = re.compile(
     r"\d+(?:\.\d+)?\s*(?:%|亿美元|亿元|万亿|千亿|百亿|万|席|票|人|美元|人民币|港元|元|"
     r"吨|桶|架|艘|枚|公里|平方千米|percent|percentage points?|basis points?|bp)",
     re.I,
 )
 _HARD_FACT_ACTION_RE = re.compile(
-    r"生效|签署|批准|当选|就任|就职|辞职|被捕|逮捕|空袭|袭击|入侵|封关|关闭边境|"
-    r"降息|降准|加息|选举结果|认证结果|signed|approved|elected|inaugurated|arrested|"
+    r"生效|施行|实施|签署|批准|当选|就任|就职|辞职|被捕|逮捕|空袭|袭击|入侵|封关|关闭边境|"
+    r"降息|降准|加息|选举结果|认证结果|出台[^。；，]{0,8}?(?:条例|新规|办法|措施)|"
+    r"signed|approved|elected|inaugurated|arrested|"
     r"struck|invaded|closed the border|cut rates?|raised rates?|took effect",
     re.I,
 )
 
 
 def is_top_eligible_source_mix(story: dict) -> bool:
-    """头部来源组合是否合格：纯单一中国官方阵营且标题/简介缺硬事实锚点的仪式稿不合格。"""
+    """头部来源组合是否合格：纯单一中国官方阵营且缺具体量化指标或落地动作的仪式稿不合格（开头报道日期不算硬事实）。"""
     sources = [s for s in (story.get("sources") or []) if isinstance(s, dict)]
     if not sources or not is_single_state_bloc(sources):
         return True
     text = f"{story.get('title') or ''} {story.get('brief') or ''}"
-    return any(regex.search(text) for regex in (_HARD_FACT_DATE_RE, _HARD_FACT_METRIC_RE, _HARD_FACT_ACTION_RE))
+    return any(regex.search(text) for regex in (_HARD_FACT_METRIC_RE, _HARD_FACT_ACTION_RE))
 
 
 def _log(msg: str) -> None:
