@@ -39,7 +39,23 @@ ECO_MAX, ECO_FALLBACK_MEDIUM = 6, 2      # 只有窗口内完全没有高影响�
 EARN_MAX, ACTUAL_FETCH_MAX = 5, 8        # 每轮最多查几家已过时刻财报的实际 EPS
 ACTUAL_RETRY_S, CAL_REFRESH_S, EARN_MIN_CAP_B = 1800, 1800, 100
 WSCN_COUNTRIES = {"US": "美国", "CN": "中国", "EA": "欧元区", "JP": "日本"}
+# 华尔街见闻实际 country_id：CH=中国（瑞士为 SZ）、TE=欧元区、JN=日本；保留标准码作兼容别名
+WSCN_COUNTRY_MAP = {"US": "US", "CH": "CN", "CN": "CN", "TE": "EA", "EA": "EA", "JN": "JP", "JP": "JP"}
 FF_COUNTRIES = {"USD": "US", "CNY": "CN", "EUR": "EA", "JPY": "JP"}
+# 华尔街见闻/FF 常把部分核心主指标标为 imp=2（如标普全球 PMI、JOLTS、核心 PCE 同比、欧元区调和 CPI、日本全国 CPI）；
+# 仅提权主指标（保留原 _imp=2 以便超限时仍弱于原生 imp≥3），不放行 ISM 细分项、EIA 库存等噪声。
+_CORE_MACRO_RE = {
+    "US": re.compile(
+        r"^(?:\d+月)?(?:核心)?PCE物价指数同比$|标普全球(?:制造业|服务业)PMI(?:初值|终值)?$|JOLTS职位空缺"
+        r"|^(?:\d+月)?(?:核心)?CPI环比$|^(?:\d+月)?(?:核心)?PPI同比$|平均每小时工资同比$"
+        r"|密歇根大学消费者信心指数(?:初值|终值)?$|谘商会消费者信心指数$|^(?:\d+月)?耐用品订单环比初值$|芝加哥PMI$"
+        r"|S&P Global (?:Manufacturing|Services) PMI|JOLTS Job Openings|Core PCE Price Index|CB Consumer Confidence|Prelim UoM Consumer Sentiment",
+        re.I,
+    ),
+    "CN": re.compile(r"官方非制造业PMI|城镇固定资产投资同比|城镇调查失业率|出口同比|进口同比|GDP同比"),
+    "EA": re.compile(r"(?:核心)?调和CPI同比|GDP(?:同比|季环比)"),
+    "JP": re.compile(r"^(?:\d+月)?CPI(?:\(除生鲜食品\))?同比$|实际GDP年化季环比初值|日本央行.*利率|政策利率"),
+}
 SURPRISE_ZH = {"beat": "高于预期", "miss": "低于预期", "inline": "符合预期"}
 EARN_ALLOW = {"NVDA", "AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AMD", "AVGO", "TSM", "ASML",
               "MU", "ARM", "INTC", "NFLX", "ORCL", "CRM", "PLTR", "COIN", "JPM", "GS", "BRK-B", "BABA", "PDD",
@@ -154,13 +170,17 @@ def _econ_row(when: datetime, country: str, title: str, impact: str, *, forecast
             "country_zh": WSCN_COUNTRIES[country], "title": title, "title_en": title_en, "impact": impact,
             "forecast": forecast, "previous": previous, "actual": actual, "revised": revised,
             "source": source, "_imp": imp}
+def _is_core_macro(country: str, title: str) -> bool:
+    pat = _CORE_MACRO_RE.get(country)
+    return bool(pat and pat.search(title))
 def parse_wscn(doc: dict, now: datetime) -> list[dict]:
     items = ((doc or {}).get("data") or {}).get("items") or []
     lo, hi, rows = now - WINDOW_BACK, now + WINDOW_AHEAD, []
     for item in items:
         if not isinstance(item, dict): continue
-        country, importance = str(item.get("country_id") or "").upper(), int(item.get("importance") or 0)
-        if item.get("calendar_type") != "FD" or country not in WSCN_COUNTRIES or importance < 2: continue
+        country = WSCN_COUNTRY_MAP.get(str(item.get("country_id") or "").upper())
+        importance = int(item.get("importance") or 0)
+        if item.get("calendar_type") != "FD" or not country or importance < 2: continue
         try:
             when = datetime.fromtimestamp(int(item["public_date"]), UTC)
         except (KeyError, TypeError, ValueError, OverflowError):
@@ -168,8 +188,9 @@ def parse_wscn(doc: dict, now: datetime) -> list[dict]:
         title = str(item.get("title") or "").strip()
         if not title or not (lo <= when <= hi): continue
         unit = str(item.get("unit") or "").strip()
+        impact = "high" if importance >= 3 or _is_core_macro(country, title) else "medium"
         rows.append(_econ_row(
-            when, country, title, "high" if importance >= 3 else "medium",
+            when, country, title, impact,
             forecast=_with_unit(item.get("forecast"), unit, title),
             previous=_with_unit(item.get("previous"), unit, title),
             actual=_with_unit(item.get("actual"), unit, title),
@@ -188,7 +209,8 @@ def parse_ff(doc, now: datetime) -> list[dict]:
         when, actual = when.astimezone(UTC), _text(row.get("actual"))
         if actual is None and when + MACRO_WINDOW < now: continue
         key = hashlib.sha1(f"{iso(when)}|{country}|{title}".encode()).hexdigest()[:10]
-        rows.append(_econ_row(when, country, title, impact, forecast=_text(row.get("forecast")),
+        eff_impact = "high" if impact == "high" or _is_core_macro(country, title) else "medium"
+        rows.append(_econ_row(when, country, title, eff_impact, forecast=_text(row.get("forecast")),
                               previous=_text(row.get("previous")), actual=actual, revised=None,
                               source="ff", title_en=title, imp=3 if impact == "high" else 2,
                               raw_id=f"ff-{key}"))
