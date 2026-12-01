@@ -53,12 +53,15 @@ _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 _LATIN_STOP = frozenset(
     "the and for with from that this will have has are was were been after over into says said new not "
     "its but more about amid under out off all how why who what when where could would should may might "
-    "report reports news reuters bloomberg cnbc bbc nyt wsj afp cgtn scmp china usa".split()
+    "report reports news reuters bloomberg cnbc bbc nyt wsj afp cgtn scmp china usa south north east west "
+    "global world market markets economy economic price prices rate rates stock stocks bank trade year "
+    "month week day first key plan plans talk talks deal deals".split()
 )
 _CJK_STOP = frozenset((
     "中国", "美国", "全球", "世界", "今日", "今天", "最新", "报道", "表示", "宣布", "消息",
     "市场", "今年", "明年", "昨日", "进行", "方面", "相关", "继续", "正式", "公布", "发布",
-    "时间", "北京", "地方", "主要", "成为", "开始", "可能", "已经", "目前", "显示",
+    "时间", "北京", "地方", "主要", "成为", "开始", "可能", "已经", "目前", "显示", "经济",
+    "政策", "上涨", "下跌", "增长", "下降", "通胀", "放缓", "加速", "回升", "首次", "以来",
 ))
 
 
@@ -70,7 +73,12 @@ def _norm_latin(word: str) -> str:
 
 
 def _latin_tokens(text: str) -> frozenset[str]:
-    return frozenset(t for m in _LATIN_RE.findall(text.lower()) if (t := _norm_latin(m)) not in _LATIN_STOP)
+    out = set()
+    for m in _LATIN_RE.findall(text.lower()):
+        norm = _norm_latin(m)
+        if m not in _LATIN_STOP and norm not in _LATIN_STOP:
+            out.add(norm)
+    return frozenset(out)
 
 
 def _cjk_bigrams(text: str) -> frozenset[str]:
@@ -100,7 +108,7 @@ def _count_cjk_hits(text: str, targets: frozenset[str]) -> int:
 
 
 def extract_keep_terms(prev: dict | None) -> list[str]:
-    """从上一版高重要度事件（imp>=8）与活跃主线提取保活主题词（含原始中英文信源标题），供 72h 延续窗口匹配。"""
+    """从上一版高重要度事件（imp>=8）与活跃主线提取独立保活条目（不拼接多条标题），供 72h 延续窗口匹配。"""
     if not isinstance(prev, dict):
         return []
     terms: list[str] = []
@@ -114,49 +122,58 @@ def extract_keep_terms(prev: dict | None) -> list[str]:
             terms.append(text)
 
     for thread in prev.get("threads") or []:
-        if not isinstance(thread, dict):
-            continue
-        add(thread.get("name"))
-        slug = " ".join(w for w in str(thread.get("id") or "").split("-") if len(w) >= 3)
-        if slug:
-            add(slug)
+        if isinstance(thread, dict):
+            add(thread.get("name"))
     for story in prev.get("stories") or []:
         if not isinstance(story, dict) or (story.get("imp") or 0) < 8:
             continue
-        parts = [str(story.get("title") or "").strip()]
-        for src in (story.get("sources") or [])[:4]:
+        add(story.get("title"))
+        for src in (story.get("sources") or [])[:2]:
             if isinstance(src, dict) and src.get("title"):
-                parts.append(str(src["title"]).strip())
-        add(" ".join(p for p in parts if p))
+                add(src["title"])
     return terms
 
 
-def _keep_patterns(keep_terms: Iterable[str] | None) -> list[tuple[str, frozenset[str], frozenset[str]]]:
+def _keep_patterns(keep_terms: Iterable[str] | None) -> list[tuple[str, re.Pattern | None, frozenset[str], frozenset[str]]]:
     patterns = []
     for term in keep_terms or ():
         raw = re.sub(r"\s+", " ", str(term).strip())
         compact = _NON_WORD.sub("", raw.casefold())
         if not compact:
             continue
-        short = compact if len(compact) <= 8 else ""
+        has_cjk = bool(_CJK_RUN_RE.search(raw))
+        cjk_short = compact if has_cjk and len(compact) <= 8 else ""
+        latin_exact = (re.compile(r"\b" + re.escape(raw.lower()) + r"\b")
+                       if (not has_cjk and len(raw) >= 4 and len(raw.split()) <= 3) else None)
         latin = _latin_tokens(raw)
         cjk = _cjk_bigrams(raw)
-        if short or len(latin) + len(cjk) >= 2:
-            patterns.append((short, latin, cjk))
+        if cjk_short or latin_exact or len(latin) >= 2 or len(cjk) >= 2:
+            patterns.append((cjk_short, latin_exact, latin, cjk))
     return patterns
 
 
-def _matches_keep(item: dict, patterns: list[tuple[str, frozenset[str], frozenset[str]]]) -> bool:
+def _matches_keep(item: dict, patterns: list[tuple[str, re.Pattern | None, frozenset[str], frozenset[str]]]) -> bool:
     if not patterns:
         return False
     text = " ".join(str(item.get(key) or "") for key in ("title", "title_en", "summary"))
-    compact = _NON_WORD.sub("", text.casefold())
-    latin = _latin_tokens(text)
-    for short, p_latin, p_cjk in patterns:
-        if short and short in compact:
+    lower = text.lower()
+    compact = _NON_WORD.sub("", lower)
+    latin = _latin_tokens(lower)
+    for cjk_short, latin_exact, p_latin, p_cjk in patterns:
+        if cjk_short and cjk_short in compact:
             return True
-        if len(latin & p_latin) + _count_cjk_hits(text, p_cjk) >= 2:
+        if latin_exact and latin_exact.search(lower):
             return True
+        if p_latin:
+            lh = len(latin & p_latin)
+            need = max(2, (len(p_latin) + 1) // 2) if len(p_latin) <= 6 else 3
+            if lh >= need:
+                return True
+        if p_cjk:
+            ch = _count_cjk_hits(text, p_cjk)
+            need = max(2, (len(p_cjk) + 1) // 2) if len(p_cjk) <= 6 else max(3, int(len(p_cjk) * 0.45))
+            if ch >= need:
+                return True
     return False
 
 

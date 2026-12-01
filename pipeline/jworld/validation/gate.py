@@ -27,7 +27,6 @@ from .normalizers import (
 from .rules import (
     GATE_META_RE,
     SAME_DAY_CHECKS,
-    _OIL_CURRENT_MARK,
     _PAST_MARK,
     _WORDING_RE,
     _clause_has_prior_date,
@@ -230,6 +229,9 @@ def _edition_reference_date(doc: dict) -> date | None:
     return generated.astimezone(_BJ).date() if generated else None
 
 
+_BRIEF_TODAY_MARK = re.compile(r"今日|今天")
+
+
 def _text_has_prior_date(text: str, ref: date) -> bool:
     return any(_clause_has_prior_date(part, ref) for part in re.split(r"[。！？；!?;\n]+", text))
 
@@ -237,10 +239,10 @@ def _text_has_prior_date(text: str, ref: date) -> bool:
 def _story_is_past(story: dict, doc: dict, *, for_brief: bool = False) -> bool:
     """事件本身是旧闻：标题/正文带过去时间或早于本版北京日期，或最新报道距本版超 24 小时。
 
-    对 brief 豁免当日盘面检查更严格：正文显式断言「今日/今天/当前/当日」时不得因前文提了历史背景就跳过检查。
+    对 brief 豁免当日盘面检查时，仅当正文显式写出「今日/今天」才强制不豁免；「北京时间」属通用时间前缀，不取消旧闻豁免。
     """
     brief = str(story.get("brief") or "")
-    if for_brief and _OIL_CURRENT_MARK.search(brief):
+    if for_brief and _BRIEF_TODAY_MARK.search(brief):
         return False
     text = f"{story.get('title') or ''}\n{brief}"
     if _PAST_MARK.search(text):

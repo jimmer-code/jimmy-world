@@ -87,6 +87,25 @@ def test_same_day_ashare_brief_with_prior_comparison_still_checks_volume():
         assert doc["stories"][0]["brief"] != brief
 
 
+def test_past_brief_with_beijing_time_prefix_keeps_exemption():
+    brief = "北京时间11月28日晚，国家队大举进场护盘，两市放量。"
+    doc = {
+        "generated": "2026-12-01T10:00:00Z",
+        "data": {
+            "ashare": {"trade_date": "2026-12-01", "session": "closed"},
+            "derived_facts": {
+                "ashare_volume_trend": {"state": "down", "turnover_bn": 15000, "prev_turnover_bn": 19000, "delta_bn": -4000, "text": "缩量4000亿元"},
+                "ashare_national_team": {"state": "off", "text": "未见国家队进场"},
+            },
+        },
+        "stories": [{"id": 0, "title": "11月28日A股放量护盘", "brief": brief, "published_at": "2026-11-28T10:00:00Z"}],
+        "stats": {},
+    }
+    rep = gate.apply_fact_gate(doc, client=None)
+    assert rep["found"] == 0
+    assert doc["stories"][0]["brief"] == brief
+
+
 def test_past_story_brief_skips_same_day_checks_but_current_brief_does_not():
     past_text = "11月30日两市成交放大，量能明显放大。"
     past = _oil_doc(brief=past_text)
