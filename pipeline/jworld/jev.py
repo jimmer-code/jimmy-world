@@ -25,8 +25,8 @@ _DIM_CRITERIA = {
         "5 = global systemic shock; reshapes great-power relations or an entire industry landscape",
     ],
     "materiality": [
-        "1 = rumor, speculation, or a verbal response to media reports",
-        "2 = statements, warnings, proposals, or rhetoric only",
+        "1 = rumor, speculation, a verbal response to media reports, or a ceremonial/promotional state-media roundup with no concrete new decision, date, figure, or named action",
+        "2 = statements, warnings, proposals, rhetoric only, or commemorative/state-media chorus coverage still lacking a concrete new decision, date, figure, or named action",
         "3 = preliminary policy, earnings release, draft agreement, or scheduled concrete move",
         "4 = formally effective sanctions, military strikes, key personnel change, or sharp market dislocation",
         "5 = landed major outcome, historic rupture, or major financial shock already in effect",
@@ -51,7 +51,8 @@ _DIM_INSTRUCTIONS = {
     "materiality": (
         "Rate ONLY the degree of substantive action already taken: is this a landed concrete action/decision, "
         "or merely talk? Verbal responses to media reports, rhetoric, warnings and speculation score low; "
-        "sanctions in force, strikes, signed deals, enacted policy, and major market dislocations score high."
+        "ceremonial or promotional state-media roundups lacking a concrete new decision, date, figure, or named action "
+        "must score only 1-2; sanctions in force, strikes, signed deals, enacted policy, and major market dislocations score high."
     ),
     "durability": "Rate ONLY the persistence and precedent-setting nature of this event: how long will it still matter?",
     "market_impact": (
@@ -113,20 +114,25 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
     market_impact 不当必考项：核心影响轴取事件影响与市场影响的较大值，仅两者都高时给小幅奖励，
     市场分低不倒扣非财经大事。Jev 5 档概率期望实测集中在 1.2..4.35，按 [1.2, 4.35] 拉伸到 0..100。
     涉华加成仅给实质事件：默认 china_relevance ≥ 0.70 时最多 +4；china / investor 视角放宽到 ≥ 0.60、最多 +8。
-    investor 视角下事件影响高于市场影响时，核心轴只取两者均值（无价格传导的大事减半计入），且涉华加成只给 market_impact ≥ 2.5 的事件。
+    investor 视角下事件影响高于市场影响时，普通事件核心轴只取两者均值；impact ≥ 3.8 且 materiality ≥ 3.5
+    的重大落地事件保留 max(impact, market)。涉华加成给有市场传导的事件，也给高实质重大涉华政治/外交事件。
     """
-    impact = float(dims.get("impact", 3.0))
+    event_impact = float(dims.get("impact", 3.0))
+    impact = event_impact
     materiality = float(dims.get("materiality", 3.0))
     durability = float(dims.get("durability", 3.0))
     market = float(dims.get("market_impact", dims.get("market", 3.0)))
-    if _lens(lens) == "investor" and impact > market:
+    major_landed = event_impact >= 3.8 and materiality >= 3.5
+    if _lens(lens) == "investor" and impact > market and not major_landed:
         impact = (impact + market) / 2
     eff_impact = max(1.0, min(5.0, max(impact, market) + 0.08 * max(0.0, min(impact, market) - 2.5)))
     raw = 0.45 * eff_impact + 0.30 * durability + 0.25 * materiality
     base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(materiality)
     if china_lens(lens):
-        # investor 视角：立场已写进提示词，涉华加成只给有市场传导的事件，避免无传导的国内小事压过国外市场大事
-        if china_relevance >= 0.60 and materiality >= 2.6 and (_lens(lens) != "investor" or market >= 2.5):
+        # investor 视角：市场传导或高实质重大涉华政治/外交事件可加成；低影响国内小事仍受市场门槛约束
+        major_china_event = china_relevance >= 0.70 and materiality >= 3.2 and event_impact >= 3.6
+        investor_gate = market >= 2.5 or major_china_event
+        if china_relevance >= 0.60 and materiality >= 2.6 and (_lens(lens) != "investor" or investor_gate):
             base += 8.0 * ((china_relevance - 0.60) / 0.40)
     elif china_relevance >= 0.70 and materiality >= 3.0:
         base += 4.0 * ((china_relevance - 0.70) / 0.30)
@@ -343,7 +349,9 @@ class JevClient:
         questions = {
             "is_real_news": {"type": "noul", "instructions": (
                 "Is this a genuine hard news event (geopolitics, policy, macro economy, financial market, "
-                "major tech/science, disaster) rather than opinion/commentary, sports, celebrity, PR, or trivial local crime?")},
+                "major tech/science, disaster) rather than opinion/commentary, sports, celebrity, PR, or trivial local crime? "
+                "Treat ceremonial or promotional state-media roundups lacking a concrete new decision, date, figure, "
+                "or named action as PR rather than genuine hard news.")},
             "china_relevance": {"type": "noul", "instructions": (
                 "Is this event directly relevant to China, Chinese markets/A-shares, Chinese policy, or major Chinese companies?")},
         }
