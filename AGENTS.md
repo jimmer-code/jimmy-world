@@ -10,7 +10,7 @@
 | 涨跌方向 / 交易时段 / 北京时间 / 派生事实 | `pipeline/jworld/layers/basis.py`、`layers/facts.py` | **零网络、零 LLM**；严禁交给模型推理 |
 | 新闻抓取 / 滚动库 / 聚类 / Jev 盲评 | `pipeline/jworld/news.py`、`news_store.py`、`cluster.py`、`jev.py` | 共享工具放 `kit.py`；`test_jev_cluster.py` |
 | 排序 / 写稿 / 去重 / 综合 / 翻译 | `pipeline/jworld/stories/{rank,write,dedupe,synthesize,translate,context,prompts}.py` | `stories/` 固定 8 文件且各 ≤ 450 行；不 import `layers` |
-| 契约校验 / 防幻觉规范化 / 13 条事实闸门 | `pipeline/jworld/validation/{schema,normalizers,rules,gate}.py` | 规则以 `Rule(id, scope, check)` 注册到 `RULES`；`validate.py` 仅作薄门面（≤120 行、零 `def/class`） |
+| 契约校验 / 防幻觉规范化 / 14 条事实闸门 | `pipeline/jworld/validation/{schema,normalizers,rules,gate}.py` | 规则以 `Rule(id, scope, check)` 注册到 `RULES`；`validate.py` 仅作薄门面（≤120 行、零 `def/class`） |
 | 归档 / 索引 / RSS / `llms.txt` / 导语 | `pipeline/jworld/edition.py`、`syndication.py`、`data_notes.py` | `atomic_write_json` 必须 `0o644`；`test_edition.py` |
 | 双快轨常驻采集器（日程 / 实时大盘） | `pipeline/jworld/calendar_live.py`、`market_live.py` | **纯标准库单文件**，禁 import `jworld.*`；仅慢轨单向复用快轨 |
 | 前端地图 / 布局 / 专题 / 表面质感 | `web/js/map.js`、`web/js/map/{projection,camera,layout,surface,tooltip,themes/*}.js` | `layout.js` 零 DOM/`d3`；仅用 `d3-geo.min.js` 导出符号 |
@@ -24,7 +24,7 @@
 [上游] panel.kangupiao.cn (live/panel) + news.acity.me/world-feed.json + 免费公开源
    ├── 慢轨（InstaBox cron，每天 7 档：00/06/09/12/15/18/21）
    │     news.py + layers/ (并发抓取 → basis/facts) → cluster/jev → stories/ (rank→write→dedupe→synthesize)
-   │     → data_notes.py → validation/ (schema + normalizers + 13条规则闸门) → edition.py (+ syndication.py)
+   │     → data_notes.py → validation/ (schema + normalizers + 14条规则闸门) → edition.py (+ syndication.py)
    │     → 同步 editions/ + latest.json + index.json + feed.xml + llms.txt → 首尔 /var/www/world/data/
    ├── 快轨（首尔常驻 systemd，纯标准库单文件，零 LLM）
    │     calendar_live.py → /var/www/world/data/calendar-live.json（慢轨 layers/calendar.py 单向复用）
