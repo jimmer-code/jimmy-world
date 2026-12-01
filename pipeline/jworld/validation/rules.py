@@ -74,6 +74,9 @@ _WORDING_RE = re.compile(
     r"重磅(?!\s*(?:炸弹|弹头|炮弹))|炸裂|引爆(?:市场|全球)|史诗级|震动全球|掀翻市场|"
     r"引发(?:市场)?广泛关注|引发市场高度关注|值得高度关注|令人瞩目|堪称历史性")
 _WORDING_LITERAL_RE = re.compile(r"(?:管道|锅炉|轮胎|水管|血管|玻璃|冰面|岩石|山体|电缆|气球)[^。；，]{0,4}炸裂")
+# 14. 相对时间换个版次就失效：前后 12 字内写了具体日期才放过；「较昨日」是数据对比口径，不算
+_RELATIVE_TIME = re.compile(r"(?<!较)(?:明[天日]|昨[日天]|前一天|下周(?!期)|下个月|约两周|不到两周|本周[一二三四五六日天])")
+_ABS_DATE = re.compile(r"\d{1,2}\s*月\s*\d{1,2}\s*日|\d{4}\s*年\s*\d{1,2}\s*月")
 # 数字溯源：千分位逗号、% 与亿 / 万量级都按同一入口解析
 _GROUND_NUM_RE = re.compile(
     r"(?<![\d.])(?P<num>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![\d.])"
@@ -287,6 +290,11 @@ _check_wording = _regex_rule(
     "wording", "always", _WORDING_RE, lambda m, f: f"标题党或 AI 套话「{m.group(0)}」",
     exempt=lambda s, m, f: _literal_blast(s, m))
 
+_check_relative_time = _regex_rule(
+    "relative_time", "always", _RELATIVE_TIME,
+    lambda m, f: f"相对时间「{m.group(0)}」换个版次就失效：改成具体北京日期（如「12月2日」），推不出准确日期就删掉这一说法",
+    exempt=lambda s, m, f: bool(_ABS_DATE.search(s[max(0, m.start() - 12): m.end() + 12])))
+
 
 # ---------------------------------------------------------------- 数字溯源
 def _grounding_exempt(text: str, match: re.Match) -> bool:
@@ -394,7 +402,7 @@ RULES: tuple[Rule, ...] = tuple(Rule(ident, scope, check) for ident, scope, chec
     ("index_basis", "always", _check_index_basis), ("cap_basis", "always", _check_cap_basis),
     ("streak_basis", "always", _check_streak_basis), ("meta", "always", _check_meta),
     ("english", "always", _check_english), ("wording", "always", _check_wording),
-    ("grounding", "always", _check_grounding),
+    ("grounding", "always", _check_grounding), ("relative_time", "always", _check_relative_time),
 ))
 
 # 「当日盘面」类检查：标题所属事件本身是旧闻（正文写上周 / 此前，或发布早于当期交易日）时不对标题套用

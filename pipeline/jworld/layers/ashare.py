@@ -18,6 +18,7 @@ _EAST_BREADTH_URL = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=5000&
 _XGB_URL = ("https://flash-api.xuangubao.cn/api/market_indicator/line?"
             "fields=rise_count,fall_count,flat_count,limit_up_count,limit_down_count")
 _EAST_HEADERS = {"Referer": "https://quote.eastmoney.com/"}
+_SINA_NON_INDUSTRY = frozenset({"次新股", "ST板块", "B股", "AB股"})   # 新浪行业表里的股票分类桶，不是行业
 
 
 def _loads(raw, encoding: str = "utf-8") -> dict:
@@ -44,7 +45,8 @@ def _sina_sector_rows(raw: bytes | str) -> list[dict]:
     out = []
     for val in json.loads(text[start:end + 1]).values():
         parts = str(val).split(",")
-        if len(parts) < 6 or not parts[1].strip() or _number(parts[5]) is None: continue
+        if len(parts) < 6 or not parts[1].strip() or parts[1].strip() in _SINA_NON_INDUSTRY \
+                or _number(parts[5]) is None: continue
         lead_pct = _number(parts[9]) if len(parts) > 9 else None
         out.append({"name": parts[1].strip(), "change_pct": round(_number(parts[5]), 2),
                     "lead_stock": parts[12].strip() if len(parts) > 12 else "",
