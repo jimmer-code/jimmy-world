@@ -111,6 +111,28 @@ def test_past_brief_with_beijing_time_prefix_keeps_exemption():
     assert doc["stories"][0]["brief"] == brief
 
 
+def test_volume_gate_allows_accurate_past_contrast_clauses():
+    cases = (
+        ("down", "两市成交缩量，上周曾持续放量。"),
+        ("down", "上周两市持续放量。"),
+        ("up", "两市小幅放量，上周曾连续缩量。"),
+        ("up", "今日两市明显放量，此前一周持续缩量。"),
+    )
+    for state, brief in cases:
+        doc = {
+            "generated": "2026-12-01T10:00:00Z",
+            "data": {
+                "ashare": {"trade_date": "2026-12-01", "session": "closed"},
+                "derived_facts": {"ashare_volume_trend": {"state": state, "text": "量能事实"}},
+            },
+            "stories": [{"id": 0, "title": "A股收盘表现", "brief": brief, "published_at": "2026-12-01T08:00:00Z"}],
+            "stats": {},
+        }
+        rep = gate.apply_fact_gate(doc, client=None)
+        assert rep["found"] == 0, (state, brief)
+        assert doc["stories"][0]["brief"] == brief
+
+
 def test_past_story_brief_skips_same_day_checks_but_current_brief_does_not():
     past_text = "11月30日两市成交放大，量能明显放大。"
     past = _oil_doc(brief=past_text)

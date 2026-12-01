@@ -237,7 +237,7 @@ def _text_has_prior_date(text: str, ref: date) -> bool:
 
 
 def _story_is_past(story: dict, doc: dict, *, for_brief: bool = False) -> bool:
-    """事件本身是旧闻：标题/正文带过去时间或早于本版北京日期，或最新报道距本版超 24 小时。
+    """事件本身是旧闻：标题（非 brief 模式下含正文）带过去时间、文本带早于本版北京日期、或最新报道早于交易日/超 24 小时。
 
     对 brief 豁免当日盘面检查时，仅当正文显式写出「今日/今天」才强制不豁免；「北京时间」属通用时间前缀，不取消旧闻豁免。
     """

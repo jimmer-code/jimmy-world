@@ -26,7 +26,7 @@ _VOL_CTX = re.compile(r"成交|两市|A股|沪深|沪指|上证|创业板|大盘
 _VOL_CLAIM = re.compile(r"放量|缩量|成交放大|成交萎缩|量能放大|量能萎缩")
 _TEAM_WORD = re.compile(r"国家队|中央汇金|汇金|平准基金|护盘资金")
 _TEAM_ACT = re.compile(r"进场|入场|托底|护盘|买入|增持|出手|救市|上班")
-_PAST_MARK = re.compile(r"上周|上个?月|(?<![较比])昨[日天]|(?<![较比目前当提])前[日天]|此前|去年")   # 明确指向过去的句子不算当日断言；避开「较/比昨日」「目前天」
+_PAST_MARK = re.compile(r"上周|上个?月|(?<![较比])昨[日天]|(?<![较比目前当提之日])前[日天]|(?<![较比])此前|去年")   # 明确指向过去的句子不算当日断言；避开「较/比昨日」「较此前」「目前天」
 _CN_DATE_RE = re.compile(r"(?<!\d)(?:(?P<year>\d{4})\s*年\s*)?(?P<month>\d{1,2})\s*月(?:(?P<day>\d{1,2})\s*日)?")
 _HISTORICAL_BASIS_MARK = re.compile(r"结算|收官|上日|隔夜|月度|当月|全月")
 _NON_PAST_DATE_TAIL = re.compile(r"^\s*(?:合约|期货|交割|到期|起|开始|生效|施行|以来|至今)")
@@ -173,20 +173,21 @@ def _volume_fits(match: re.Match, facts: dict) -> bool:
     """「放量」要求 state=up、「缩量」要求 state=down；unknown / flat 都不许下判断。"""
     return facts["volume"] == ("up" if "放" in match.group(0) else "down")
 
+def _volume_past_clause(sent: str, match: re.Match, facts: dict) -> bool:
+    clause = _clause_of(sent, match)
+    return bool(_PAST_MARK.search(clause) or _clause_has_prior_date(clause, facts.get("ref_date") if isinstance(facts.get("ref_date"), date) else None))
 
 _check_volume = _regex_rule(
     "volume", "same_day", _VOL_CLAIM,
     lambda m, f: f"「{m.group(0)}」与两市量能事实不符（state={f['volume']}）",
     guard=lambda s, f: f.get("volume") is not None and bool(_VOL_CTX.search(s)),
-    exempt=lambda s, m, f: _negated(s, m) or _volume_fits(m, f))
-
+    exempt=lambda s, m, f: _negated(s, m) or _volume_fits(m, f) or _volume_past_clause(s, m, f))
 _check_team = _regex_rule(
     "team", "same_day", _TEAM_ACT,
     lambda m, f: f"国家队当日「{m.group(0)}」断言与事实不符（state={f['team']}）",
     guard=lambda s, f: f.get("team") in ("off", "unknown")
     and bool(_TEAM_WORD.search(s)) and not _PAST_MARK.search(s),
     exempt=lambda s, m, f: _negated(s, m))
-
 _check_inversion = _regex_rule(
     "inversion", "always", _INVERTED,
     lambda m, f: f"倒挂断言与美债曲线不符（near_inverted={f.get('near_inverted')}）",
