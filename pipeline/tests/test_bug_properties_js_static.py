@@ -759,7 +759,7 @@ run("p96", "#96", 120, (c) => {
 });
 
 /* =======================================================================
- * #97 美联储概率条：5 档合计 100 时条形仍能加总，且每行都 ≥0.5% / 共识 / 尾部
+ * #97 美联储概率条：非共识情景 + 主区共识合计 100，尾部仍合并
  * ===================================================================== */
 const mkFedBase = (meeting, extra = {}) => ({
   current: { low: 4.0, high: 4.25 },
@@ -791,31 +791,29 @@ run("p97", "#97", 80, (c) => {
   const html = fed.fedCard(ed);
   c.input = { probs, consIdx };
   ok(html, "有完整 fed_rates 却没出卡");
-  const rows = [...html.matchAll(/<li( class="is-main")?>([\s\S]*?)<\/li>/g)].map((m) => {
-    const body = m[2];
+  const rows = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => {
+    const body = m[1];
     return {
-      main: Boolean(m[1]),
       label: (/<span class="fb-l">([^<]*)<\/span>/.exec(body) || [])[1],
       prob: Number((/<span class="fb-p num">([\d.]+)%<\/span>/.exec(body) || [])[1]),
       width: Number((/<i style="width:([\d.]+)%"><\/i>/.exec(body) || [])[1]),
     };
   });
-  ok(rows.length >= 1, "没有概率条");
-  const sum = rows.reduce((t, r) => t + (Number.isFinite(r.prob) ? r.prob : 0), 0);
-  ok(Math.abs(sum - 100) < 0.5, `概率条合计 ${sum.toFixed(2)}% 偏离 100`);
+  const sum = rows.reduce((t, r) => t + (Number.isFinite(r.prob) ? r.prob : 0), probs[consIdx]);
+  ok(Math.abs(sum - 100) < 0.5, `概率条加主区共识合计 ${sum.toFixed(2)}% 偏离 100`);
 
-  const keptIdx = probs.map((p, i) => (p >= 0.5 || i === consIdx ? i : -1)).filter((i) => i >= 0);
-  const dropped = probs.map((p, i) => (p >= 0.5 || i === consIdx ? -1 : i)).filter((i) => i >= 0);
+  const keptIdx = probs.map((p, i) => (p >= 0.5 && i !== consIdx ? i : -1)).filter((i) => i >= 0);
+  const dropped = probs.map((p, i) => (p < 0.5 && i !== consIdx ? i : -1)).filter((i) => i >= 0);
   const tailSum = dropped.reduce((t, i) => t + probs[i], 0);
   const wantCount = keptIdx.length + (tailSum >= 0.05 ? 1 : 0);
   ok(rows.length === wantCount, `条形行数 ${rows.length} != ${wantCount}`);
-  ok(rows.filter((r) => r.main).length === 1, "共识行必须且只能有一个");
+  ok(!rows.some((r) => r.label === labels[consIdx]), "共识情景仍在概率条重复");
   for (const r of rows) {
     ok(r.width >= 0 && r.width <= 100, `条宽越界：${r.width}`);
     ok(r.prob >= 0, "负概率");
     const isKept = keptIdx.some((i) => labels[i] === r.label);
     const isTail = tailSum >= 0.05 && Math.abs(r.prob - tailSum) < 0.051 && !isKept;
-    ok(r.prob >= 0.5 || isTail || r.main, `行 ${r.label}(${r.prob}%) 既不是 ≥0.5% 也不是共识/尾部`);
+    ok(r.prob >= 0.5 || isTail, `行 ${r.label}(${r.prob}%) 既不是 ≥0.5% 也不是尾部`);
   }
 });
 

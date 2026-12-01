@@ -310,5 +310,5 @@ console.log(JSON.stringify({ bars, tail: html.includes("降息（各档合计）
                          capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
-    assert out["bars"] == [94.2, 3.4, 2.0, 0.3] and out["tail"] and out["path"]
+    assert out["bars"] == [3.4, 2.0, 0.3] and out["tail"] and out["path"]
     assert out["meta"] == "2026年9月发布 · 18 位官员 · 2028 年、2029 年各 17 位给出预测"

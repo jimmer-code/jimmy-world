@@ -136,7 +136,8 @@ def _calendar_note(data: dict, edition_type: str) -> str:
         low, high = _num(current.get("low")), _num(current.get("high"))
         cur = f"现行 {low:.2f}%–{high:.2f}%，" if low is not None and high is not None else ""
         when = _bj_label(meeting.get("time_bj"))
-        parts.append(f"美联储利率预期：{cur}{when + ' ' if when else ''}决议的市场主流预期为{consensus['label']}（概率 {consensus['prob']:.1f}%）")
+        source = fed.get("source_label") or "Polymarket"
+        parts.append(f"美联储利率预期：{cur}{when + ' ' if when else ''}决议的市场主流预期为{consensus['label']}（{source} 概率 {consensus['prob']:.1f}%）")
     return ("日程（北京时间）：" + _join(parts)) if any(parts) else ""
 
 def _fx_note(data: dict) -> str:
