@@ -101,12 +101,53 @@ _MEDIA_CHANNEL_RE = re.compile(r"\s*[（(](?:中文|英文|EN|CN)[）)]\s*$", re
 _MEDIA_SPLIT_RE = re.compile(r"\s*[·・]\s*")
 _LATIN_WORD_RE = re.compile(r"[a-z0-9]{2,}")
 
+# 规范化媒体键 → 母集团键：同一母集团的不同频道/平台只算 1 家独立媒体
+MEDIA_GROUP_ALIASES = {
+    "央视新闻": "cmg",
+    "央视": "cmg",
+    "cctv": "cmg",
+    "cgtn": "cmg",
+    "央广网": "cmg",
+    "中央广电总台": "cmg",
+    "中央广播电视总台": "cmg",
+    "新华社": "xinhua",
+    "新华网": "xinhua",
+    "新华通讯社": "xinhua",
+    "xinhua": "xinhua",
+    "人民日报": "peoplesdaily",
+    "人民网": "peoplesdaily",
+    "环球时报": "peoplesdaily",
+    "peoplesdaily": "peoplesdaily",
+    "globaltimes": "peoplesdaily",
+}
+_MEDIA_GROUP_ALIAS_KEYS = sorted(MEDIA_GROUP_ALIASES, key=len, reverse=True)
+
+# 中国官方通讯/广播体系在阵营层面视为一个 bloc；不在表内的商业/国际媒体按自身媒体键独立计
+SOURCE_BLOCS = {
+    "cmg": "cn_state",
+    "xinhua": "cn_state",
+    "peoplesdaily": "cn_state",
+    "中国新闻网": "cn_state",
+    "中新网": "cn_state",
+    "chinanews": "cn_state",
+}
+
+
+def _media_group_key(key: str) -> str:
+    if key in MEDIA_GROUP_ALIASES:
+        return MEDIA_GROUP_ALIASES[key]
+    for alias in _MEDIA_GROUP_ALIAS_KEYS:
+        if key.startswith(alias):
+            return MEDIA_GROUP_ALIASES[alias]
+    return key
+
 
 @functools.lru_cache(maxsize=8192)
 def _media_key_cached(name: str) -> str:
     clean = _MEDIA_CHANNEL_RE.sub("", name).strip()
     clean = _MEDIA_SPLIT_RE.split(clean, maxsplit=1)[0]  # 同一媒体的不同频道算一家
-    return re.sub(r"[^\w\u4e00-\u9fff]+", "", clean).lower() or clean.lower()
+    key = re.sub(r"[^\w\u4e00-\u9fff]+", "", clean).lower() or clean.lower()
+    return _media_group_key(key)
 
 
 def _media_key(name) -> str:
@@ -145,17 +186,21 @@ def _norm_grams(norm: str) -> frozenset[str]:
     return bigrams(norm)
 
 
+def _entry_media_key(entry: dict) -> tuple[str, str]:
+    if not isinstance(entry, dict):
+        return "", ""
+    raw_name = entry.get("source") if entry.get("source") is not None else entry.get("name")
+    return _media_key(raw_name), str(raw_name or "")
+
+
 def count_independent_sources(entries: Sequence[dict]) -> int:
-    """计算独立媒体数：不同媒体逐字/近逐字转载同一通讯社通稿只计 1 个独立信源。
+    """计算独立媒体数：同母集团只计 1 家；不同媒体逐字/近逐字转载同一通讯社通稿只计 1 个独立信源。
 
     同时兼容原始素材（`source` / `title_en` / `title`）与 story.sources（`name` / `title`）。
     """
     media_articles: dict[str, list[str]] = {}
     for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        raw_name = entry.get("source") if entry.get("source") is not None else entry.get("name")
-        media = _media_key(raw_name)
+        media, raw_name = _entry_media_key(entry)
         if not media:
             continue
         media_articles.setdefault(media, []).append(_wire_title_norm(entry.get("title_en") or entry.get("title") or "", raw_name))
@@ -191,6 +236,25 @@ def count_independent_sources(entries: Sequence[dict]) -> int:
     shared = {gid for gid, media in enumerate(group_media) if len(media) >= 2}
     original_media = {m for m, cls in media_classes.items() if any(c not in shared for c in cls)}
     return len(original_media) + sum(1 for gid in shared if not (group_media[gid] & original_media))
+
+
+def _source_bloc_keys(entries: Sequence[dict]) -> set[str]:
+    keys = set()
+    for entry in entries:
+        media, _ = _entry_media_key(entry)
+        if media:
+            keys.add(SOURCE_BLOCS.get(media, f"independent:{media}"))
+    return keys
+
+
+def count_source_blocs(entries: Sequence[dict]) -> int:
+    """统计来源阵营数：中国官方通讯/广播体系合并为一个 bloc，其他媒体按自身集团键计。"""
+    return len(_source_bloc_keys(entries))
+
+
+def is_single_state_bloc(entries: Sequence[dict]) -> bool:
+    """全部可见来源都只属于中国官方通讯/广播体系时为真；空来源列表为假。"""
+    return _source_bloc_keys(entries) == {"cn_state"}
 
 
 def _title_tokens(title: str) -> frozenset[str]:

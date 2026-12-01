@@ -571,14 +571,14 @@ def test_china_lens_raises_domestic_bonus_only_when_enabled():
     assert not jev_mod.china_lens() and jev_mod.config.JEV_LENS == "global"  # 默认不开
 
 
-def test_investor_lens_discounts_events_without_price_transmission(monkeypatch):
-    # 载人航天交接一类：事件影响高、市场传导低
+def test_investor_lens_preserves_major_events_without_price_transmission(monkeypatch):
+    # 高实质政治/外交大事：事件影响高、市场传导低，但 PR-4 后不再折半
     symbolic = {"impact": 4.2, "materiality": 4.0, "durability": 3.6, "market_impact": 1.8}
     # A 股指数单日大涨一类：市场传导高
     rally = {"impact": 3.4, "materiality": 4.4, "durability": 3.0, "market_impact": 4.3}
     china = [jev_mod.weighted_importance(d, china_relevance=1.0, lens="china") for d in (symbolic, rally)]
     inv = [jev_mod.weighted_importance(d, china_relevance=1.0, lens="investor") for d in (symbolic, rally)]
-    assert inv[0] < china[0] and inv[1] == china[1]  # 只压无传导的大事，市场事件不变
+    assert inv[0] == china[0] and inv[1] == china[1]  # 高实质大事与市场事件都不压
     assert jev_mod.china_lens("investor")  # 涉华加成同 china 视角
     # 但 investor 视角下无市场传导的国内事件不加成（广电总局通报一类：market 1.91）
     notice = {"impact": 2.38, "materiality": 3.94, "durability": 2.88, "market_impact": 1.91}

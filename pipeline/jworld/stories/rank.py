@@ -12,7 +12,7 @@ from .. import jev as jev_mod
 from ..cluster import _media_key, count_independent_sources
 from .context import (
     CJK, _BJ, StoryMetaStore, _is_num, _log, _parse_iso, _seconds,
-    char_set, default_store, is_analysis_story, jaccard, norm_text,
+    char_set, default_store, is_analysis_story, is_top_eligible_source_mix, jaccard, norm_text,
 )
 
 
@@ -337,9 +337,9 @@ def _fill(chosen: list[dict], pool, n: int, take, accept=None) -> None:
 def pick_top(
     stories: Sequence[dict], n: int = 5, store: StoryMetaStore | None = None
 ) -> list[int]:
-    """今日大事：严格按 scores.importance（无则退回 imp）从高到低取 n 件。
+    """今日大事：按 scores.importance（无则退回 imp）与来源阵营资格取 n 件。
 
-    硬约束：① 优先多源（sources_unique>=2，缺该字段时退回 n>=2，单源仅在全版不足时补位）；
+    硬约束：① 优先多源（sources_unique>=2，缺该字段时退回 n>=2，单源仅在全版不足时补位），纯单一官方阵营仪式稿让位跨阵营多源；
     ② 同一 thread 最多占 1 席（pinned=True 优先），同主线多条多源事件先选高覆盖一手主新闻代表该主线；
     ③ 落盘顺序按 importance 单调不增；④ 国内大事保底一席（config.DOMESTIC_SLOT_MIN）。
     """
@@ -376,7 +376,7 @@ def pick_top(
         best = max((m for m in members if not is_analysis_story(m, store)), key=_importance_of, default=lead)
         lead = best if _importance_of(best) - _importance_of(lead) >= config.THREAD_LEAD_IMP_GAP else lead  # 起因政策明显更重要时不被热度/媒体数更高的行情结果抢走
         multi_candidates.append((max(_importance_of(m) for m in members), lead))
-    multi_candidates.sort(key=lambda pair: (-pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
+    multi_candidates.sort(key=lambda pair: (not is_top_eligible_source_mix(pair[1]), -pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
     _fill(chosen, [story for _, story in multi_candidates], n, take)
 
     # 全版多源不足时单源补位（被反转的旧走势不补位）
