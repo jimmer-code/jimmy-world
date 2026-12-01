@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from jworld import cluster, jev
 from jworld.jev import JevClient, SCORE_DIMS
-from jworld.news_store import merge_store
+from jworld.news_store import extract_keep_terms, merge_store
 from jworld.stories import pick_top
 from jworld.stories.context import is_top_eligible_source_mix
 
@@ -189,3 +189,17 @@ def test_merge_store_keep_terms_extend_major_threads_to_72_hours(tmp_path):
 
     expired = merge_store([], now=final + timedelta(hours=25), path=path, keep_terms=terms)
     assert expired == []
+
+
+def test_extract_keep_terms_reads_threads_and_high_imp_stories():
+    prev = {
+        "threads": [{"id": "tw-vote", "name": "台湾地方选举"}],
+        "stories": [
+            {"id": 0, "imp": 8, "title": "台湾县市长选举揭晓"},
+            {"id": 1, "imp": 6, "title": "普通行业消息"},
+        ],
+    }
+    terms = extract_keep_terms(prev)
+    assert "台湾地方选举" in terms
+    assert "台湾县市长选举揭晓" in terms
+    assert "普通行业消息" not in terms

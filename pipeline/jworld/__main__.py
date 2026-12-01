@@ -8,7 +8,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, edition as edition_mod, layers, news, stories, validate
+from . import config, edition as edition_mod, layers, news, news_store, stories, validate
 from .geo import Geo
 from .kit import log
 from .llm import LLMClient, prune_cache_dir
@@ -41,8 +41,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     log(f"上一版：{prev.get('id') if prev else '无'}")
 
     # 新闻和数据层互不依赖，并发抓
+    keep_terms = news_store.extract_keep_terms(prev)
     with cf.ThreadPoolExecutor(max_workers=2) as pool:
-        news_future = pool.submit(news.fetch_all)
+        news_future = pool.submit(news.fetch_all, keep_terms=keep_terms)
         layer_future = pool.submit(layers.fetch_layers, prev_data=(prev or {}).get("data"))
         news_result = news_future.result()
         layer_data = layer_future.result()

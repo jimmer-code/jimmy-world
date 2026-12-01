@@ -351,7 +351,7 @@ def dedupe(items: list[dict]) -> list[dict]:
     return out
 
 
-def fetch_all(feeds_path: str | None = None) -> dict:
+def fetch_all(feeds_path: str | None = None, keep_terms=None) -> dict:
     """RSS + 中文稿；任何一边失败都不影响另一边。"""
     started = datetime.now(timezone.utc)
     rss = fetch_rss(load_feeds(feeds_path))
@@ -367,7 +367,7 @@ def fetch_all(feeds_path: str | None = None) -> dict:
         log(f"  news: news.acity.me 失败 {zh_error}")
     items = dedupe(items)
     # 国内源只给最新一页：把上几轮抓到、本轮已滚出源但仍在窗口内的标题合并回来
-    carried = [annotate(item) for item in merge_store(items)]
+    carried = [annotate(item) for item in merge_store(items, keep_terms=keep_terms)]
     items = dedupe(items + carried)
     log(f"  news: RSS {rss['feeds_ok']}/{rss['feeds_total']} 源，标题 {len(rss['items'])} 条，"
         f"滚动库补回 {len(carried)} 条，去重后共 {len(items)} 条，"
