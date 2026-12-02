@@ -1,5 +1,4 @@
-// 圣诞页头小饰与首屏以下装饰：品牌圣诞帽、圣诞倒计时、区块小插画、四种稀疏卡片装扮。
-import { daysUntilChristmas } from "./schedule.js";
+// 圣诞页头小饰与首屏以下装饰：品牌圣诞帽、区块小插画、四种稀疏卡片装扮。
 import { rng } from "./scene.js";
 
 const SECTION_ICONS = {
@@ -29,15 +28,6 @@ export function mountHeaderAccents() {
       `<g transform="rotate(-16 12 4)"><path class="xm-hat" d="M6.2 5.2C6.6 1.6 9.6-.9 13.4-.9c3 0 5.4 1.7 6.9 4.4l-2 1C17.3 3.1 16.2 2.2 15 1.9c1 1.1 1.6 2.2 1.8 3.3z"/><rect class="xm-trim" x="5" y="4.3" width="13" height="2.8" rx="1.4"/><circle class="xm-trim" cx="20.1" cy="4" r="1.6"/></g>`
     );
   }
-  const days = daysUntilChristmas();
-  const badge = document.getElementById("editionBadge");
-  if (days == null || !badge || document.querySelector(".xm-count")) return;
-  const tree = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2 16.2 10h-2.4l3.7 5h-2.8l3.3 4.5H6l3.3-4.5H6.5l3.7-5H7.8z"/><path d="M12 19.5V22"/><path d="M12 1.2l.55 1.1 1.2.18-.87.85.2 1.2L12 3.97l-1.08.56.2-1.2-.87-.85 1.2-.18z" fill="currentColor" stroke-width="0.6"/></svg>`;
-  const html = days === 0 ? "圣诞快乐" : days === 1 ? "平安夜" : `<span class="xm-long">距圣诞</span><b class="num">${days}</b>天`;
-  const chip = document.createElement("span");
-  chip.className = "xm-count";
-  chip.innerHTML = tree + html;
-  badge.after(chip);
 }
 
 function driftPath(w, side, rand) {

@@ -42,17 +42,10 @@ html[data-season="xmas"][data-theme="dark"] {
   --xm-wire: rgba(210, 184, 130, 0.26);
 }
 
-/* 顶栏：圣诞倒计时 + 戴圣诞帽的地球标 */
-[data-season="xmas"] .xm-count {
-  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; white-space: nowrap;
-  font-size: var(--fs-xs); font-weight: 600; color: var(--accent-ink); background: var(--accent-soft);
-}
-[data-season="xmas"] .xm-count svg { flex: none; }
-[data-season="xmas"] .xm-count .num { font-size: 12.5px; }
+/* 顶栏：戴圣诞帽的地球标 */
 [data-season="xmas"] .brand-mark { overflow: visible; }
 [data-season="xmas"] .brand-mark .xm-hat { fill: var(--xm-berry); stroke: none; }
 [data-season="xmas"] .brand-mark .xm-trim { fill: #fff; stroke: rgba(0, 0, 0, 0.18); stroke-width: 0.5; }
-@media (max-width: 599px) { [data-season="xmas"] .xm-count { display: none; } }
 
 /* 卡片悬停极轻暖金边 */
 @media (hover: hover) {
@@ -79,6 +72,7 @@ html[data-season="xmas"][data-theme="dark"] {
   color: var(--xm-gold); opacity: 0.36; line-height: 0;
   transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
 }
+[data-season="xmas"] .t-fed.xm-foil .fed-foot { padding-right: 22px; }
 [data-season="xmas"] .xm-foil:hover .xm-foil-mark { opacity: 0.72; transform: rotate(15deg) scale(1.08); }
 
 /* 卡片样式 2：檐角半幅薄雪 */
