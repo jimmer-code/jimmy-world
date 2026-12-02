@@ -255,7 +255,7 @@ function renderAll() {
   // 顶栏 + 首屏控件在 map.mount 前一次性落定，避免首屏重复 drawScene 与多次回流
   syncIndexUi(); $("editionBadge").hidden = true;
   $("edTime").innerHTML = p ? `<span class="upd-full"><span class="num">${p.hh}:${p.mm}</span> 更新</span><span class="upd-short num">${p.hh}:${p.mm}</span>` : "";
-  renderHeadline($("headline"), lensHeadline(ed, state.lens)); $("mapSkeleton").hidden = true;
+  renderHeadline($("headline"), lensHeadline(ed, state.lens)); $("mapSkeleton").hidden = true; document.documentElement.classList.add("jw-hydrated");
   if (!state.geo && state.countries) state.geo = makeGeo(state.countries);
   setPulse(renderPulse(ed, state.geo)); renderModes(); renderRegions(); $("mapCap").hidden = true; $("mapCap").innerHTML = ""; renderLegend();
   fitStage(); map.mount(ed, state.countries, { isLatest: !state.keepE, top: state.ctx.top, lens: state.lens }); renderView();

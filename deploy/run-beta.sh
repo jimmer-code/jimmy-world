@@ -15,14 +15,18 @@ flock -n 9 || { echo "=== beta skipped: previous run still active ==="; exit 0; 
 
 set -a; . "$PROD_ENV"; set +a
 echo "=== world-beta $(date -u +%FT%TZ) start ==="
-mkdir -p "$OUT/editions"
+mkdir -p "$OUT/editions" "$OUT/seo"
 rsync -az "$TENCENT_HOST:$REMOTE/editions/" "$OUT/editions/" || true
 rsync -az "$TENCENT_HOST:$REMOTE/index.json" "$OUT/index.json" || true
+rsync -az "$TENCENT_HOST:/var/www/world-beta/index.tpl.html" "$OUT/seo/index.tpl.html" || true
 
 cd "$ROOT/app/pipeline"
 .venv/bin/python -m jworld run --out "$OUT" "$@"
 .venv/bin/python -m jworld validate "$OUT/latest.json"
+.venv/bin/python -m jworld seo --out "$OUT" --site-url "https://world-beta.acity.me" \
+  --template "$OUT/seo/index.tpl.html" --home-out "$OUT/seo/home.html"
 
 precompress_edition "$OUT"
 sync_edition "$OUT" "$TENCENT_HOST" "$REMOTE"
+sync_home_html "$OUT" "$TENCENT_HOST" /var/www/world-beta
 echo "=== world-beta $(date -u +%FT%TZ) done ==="

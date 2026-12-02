@@ -10,7 +10,6 @@ world.acity.me {
     }
 
     header {
-        X-Robots-Tag "noindex, nofollow"
         X-Content-Type-Options "nosniff"
         -Server
     }
@@ -18,6 +17,34 @@ world.acity.me {
     @healthz path /healthz
     handle @healthz {
         respond "ok" 200
+    }
+
+    # 静态发现文件与常青结构化专题页（存放在 data/seo/，不受前端 publish --delete 影响）
+    @seo_root path /robots.txt /sitemap.xml /llms.txt
+    handle @seo_root {
+        root * /var/www/world/data/seo
+        header Cache-Control "no-cache"
+        file_server {
+            precompressed zstd br gzip
+        }
+    }
+
+    @seo_live path /data/shipping /data/shipping/* /data/fed /data/fed/* /data/calendar /data/calendar/* /data/ashare /data/ashare/* /topics /topics/*
+    handle @seo_live {
+        root * /var/www/world/data/seo
+        header Cache-Control "no-cache"
+        file_server {
+            precompressed zstd br gzip
+        }
+    }
+
+    @seo_editions path /editions /editions/*
+    handle @seo_editions {
+        root * /var/www/world/data/seo
+        header Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+        file_server {
+            precompressed zstd br gzip
+        }
     }
 
     # 第 1 层（严格不可变）：内容指纹静态资源（JS/CSS/d3-geo/字体/countries），一年强缓存，零网络请求
@@ -59,6 +86,33 @@ world-beta.acity.me {
     @healthz path /healthz
     handle @healthz {
         respond "ok" 200
+    }
+
+    @seo_root path /robots.txt /sitemap.xml /llms.txt
+    handle @seo_root {
+        root * /var/www/world-beta/data/seo
+        header Cache-Control "no-cache"
+        file_server {
+            precompressed zstd br gzip
+        }
+    }
+
+    @seo_live path /data/shipping /data/shipping/* /data/fed /data/fed/* /data/calendar /data/calendar/* /data/ashare /data/ashare/* /topics /topics/*
+    handle @seo_live {
+        root * /var/www/world-beta/data/seo
+        header Cache-Control "no-cache"
+        file_server {
+            precompressed zstd br gzip
+        }
+    }
+
+    @seo_editions path /editions /editions/*
+    handle @seo_editions {
+        root * /var/www/world-beta/data/seo
+        header Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+        file_server {
+            precompressed zstd br gzip
+        }
     }
 
     @immutable path /assets/*

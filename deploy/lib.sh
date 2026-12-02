@@ -16,9 +16,9 @@ precompress() {
   fi
 }
 
-# 预压缩一版数据：latest/index/feed/llms 每次都重做，历史版次只在缺 .gz 时补
+# 预压缩一版数据：latest/index/feed/llms 每次都重做，历史版次与 seo 静态页按 mtime 增量补
 precompress_edition() {
-  local out="$1" ef
+  local out="$1" ef sf
   precompress "$out/latest.json"
   precompress "$out/index.json"
   precompress "$out/feed.xml"
@@ -27,6 +27,11 @@ precompress_edition() {
     [[ -f "$ef" ]] || continue
     [[ -f "${ef}.gz" && "${ef}.gz" -nt "$ef" ]] || precompress "$ef"
   done
+  if [[ -d "$out/seo" ]]; then
+    while IFS= read -r -d '' sf; do
+      [[ -f "${sf}.gz" && "${sf}.gz" -nt "$sf" ]] || precompress "$sf"
+    done < <(find "$out/seo" -type f \( -name '*.html' -o -name '*.xml' -o -name '*.txt' \) ! -name 'index.tpl.html' -print0)
+  fi
 }
 
 # 同步构建好的静态站产物（保留线上 data/ 目录）；在 macOS openrsync 上运行不传 GNU 专属 --chmod=D755,F644
@@ -35,13 +40,26 @@ sync_static() {
   rsync -az --delete --exclude data/ "$dist/" "$host:$remote/"
 }
 
-# 同步一版数据到静态站：顺序固定为先历史版次、后 latest/index（网页不会读到指向不存在文件的 index）
+# 同步一版数据到静态站：顺序固定为先历史版次、后 seo 静态页、最后 latest/index（网页不会读到指向不存在文件的 index）
 sync_edition() {
   local out="$1" host="$2" remote="$3"
   rsync -az --chmod=D755,F644 "$out/editions/" "$host:$remote/editions/"
+  if [[ -d "$out/seo" ]]; then
+    rsync -az --delete --exclude='/index.tpl.html' --exclude='/home.html*' --exclude='/index.html*' --chmod=D755,F644 "$out/seo/" "$host:$remote/seo/"
+  fi
   rsync -az --delete --include='latest.json' --include='latest.json.*' --include='index.json' --include='index.json.*' \
     --include='feed.xml' --include='feed.xml.*' --include='llms.txt' --include='llms.txt.*' \
     --exclude='*' --chmod=D755,F644 "$out/" "$host:$remote/"
+}
+
+# 将慢轨注入后的首页快照与预压缩副本同步到站点根目录
+sync_home_html() {
+  local out="$1" host="$2" site_root="$3"
+  [[ -f "$out/seo/home.html" ]] || return 0
+  cp -f "$out/seo/home.html" "$out/seo/index.html"
+  precompress "$out/seo/index.html"
+  rsync -az --include='index.html' --include='index.html.*' --exclude='*' --chmod=D755,F644 "$out/seo/" "$host:$site_root/"
+  rm -f "$out/seo/index.html" "$out/seo/index.html.gz" "$out/seo/index.html.zst" "$out/seo/index.html.br"
 }
 
 # 安装 systemd unit 并重启（unit 已 rsync 到 /tmp）

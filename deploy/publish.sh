@@ -31,10 +31,20 @@ verify_git_sha() {
   fi
 }
 
+inject_dist_home() {
+  local dist="$1" host="$2" remote="$3" site_url="$4" tmp_ed="$1/_latest.json"
+  if rsync -az "$host:$remote/data/latest.json" "$tmp_ed" 2>/dev/null && [[ -s "$tmp_ed" ]]; then
+    python3 pipeline/jworld/seo_pages.py inject-home --template "$dist/index.tpl.html" --edition "$tmp_ed" --out "$dist/index.html" --site-url "$site_url"
+    precompress "$dist/index.html"
+  fi
+  rm -f "$tmp_ed"
+}
+
 what=${1:-all}
 if [[ $what == web || $what == all ]]; then
   DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-dist.XXXXXX")
   python3 deploy/build_web.py --src web --out "$DIST"
+  inject_dist_home "$DIST" "$WEB_HOST" /var/www/world "https://world.acity.me"
   sync_static "$DIST" "$WEB_HOST" /var/www/world
   # 保留兼容路径 data/countries.json 及其预压缩副本
   DATA_TMP="$DIST/_data_compat"
@@ -64,7 +74,8 @@ fi
 if [[ $what == beta || $what == beta-web ]]; then
   DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-beta-dist.XXXXXX")
   python3 deploy/build_web.py --src web --out "$DIST"
-  ssh "$WEB_HOST" 'sudo mkdir -p /var/www/world-beta/data/editions && sudo chown -R ubuntu:ubuntu /var/www/world-beta'
+  ssh "$WEB_HOST" 'sudo mkdir -p /var/www/world-beta/data/editions /var/www/world-beta/data/seo && sudo chown -R ubuntu:ubuntu /var/www/world-beta'
+  inject_dist_home "$DIST" "$WEB_HOST" /var/www/world-beta "https://world-beta.acity.me"
   sync_static "$DIST" "$WEB_HOST" /var/www/world-beta
   DATA_TMP="$DIST/_data_compat"
   mkdir -p "$DATA_TMP"

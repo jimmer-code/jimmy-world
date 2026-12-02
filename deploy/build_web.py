@@ -227,6 +227,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
         )
         html = html.replace('src="js/main.js"', f'src="assets/{js_hashed}"')
     (out / "index.html").write_text(html, encoding="utf-8")
+    (out / "index.tpl.html").write_text(html, encoding="utf-8")
 
     # 8. 生成带构建版本与精确预缓存清单的 sw.js
     build_ver = short_hash(json.dumps(manifest, sort_keys=True).encode("utf-8"))

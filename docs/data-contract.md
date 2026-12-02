@@ -11,6 +11,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
 | `index.json` | 版次摘要数组（新在前，最多 210 项）：`[{id, generated, headline, stories}]` |
 | `feed.xml` | UTF-8 RSS 2.0：近 24h 要闻（`top` + `deep`，单版 ≤15，合并去重 `guid=event_key`，总 ≤60 条，`pubDate=first_seen`） |
 | `llms.txt` | 面向 Agent 的 Markdown 站点清单与本期摘要 |
+| `seo/` | 慢轨产出的静态发现文件与零 JS HTML 专题页：`robots.txt`、`sitemap.xml`、`llms.txt`、`data/{shipping,fed,calendar,ashare}/index.html`、`topics/<id>/index.html`、`editions/<YYYY-MM-DD>/index.html`（由 Caddy 映射到根路径）；首页 `index.html` 由 `seo_pages.py` 基于构建产物 `index.tpl.html` 幂等注入首屏摘要与 JSON-LD |
 | `calendar-live.json` / `market-live.json` | 首尔常驻双快轨侧挂文件（Caddy `no-cache`，`publish.sh` 不覆盖） |
 | `countries.json` | 静态国家边界（台湾已并入 `CHN` MultiPolygon，`web/` 自带） |
 

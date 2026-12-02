@@ -1615,3 +1615,6 @@ body[data-mtab="news"][data-mnews="feed"] #rail { display: flex; position: stati
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+.ssr-digest { max-width: 960px; margin: 24px auto; padding: 18px 20px; border: 1px solid var(--bd, #e5e5ea); border-radius: 12px; font-size: 14px; line-height: 1.7; }
+html.jw-hydrated .ssr-digest { display: none; }
