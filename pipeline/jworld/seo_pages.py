@@ -311,7 +311,7 @@ def render_daily_edition_page(ed: dict, day: str, site: str) -> str:
 def build_robots_txt(site_url: str = DEFAULT_SITE_URL) -> str:
     site = _site(site_url)
     return "\n".join([
-        "User-agent: *", "Allow: /", "Disallow: /assets/", "",
+        "User-agent: *", "Allow: /", "",
         "User-agent: Baiduspider", "Allow: /",
         "User-agent: Bytespider", "Allow: /",
         "User-agent: Sogou web spider", "Allow: /",
