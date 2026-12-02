@@ -171,6 +171,76 @@ def test_library_nav_and_calendar_focus():
     assert out["focus"] == [True, False, False, False]
 
 
+def test_briefing_layout_mode_truth_table():
+    out = run_node(
+        r"""
+        const b = await import(process.argv[1]);
+        const mode = (hasAshare, calCount, isWide) => b.briefingLayoutMode({ hasAshare, calCount, isWide });
+        console.log(JSON.stringify({
+          paired: mode(true, 4, true), moreRows: mode(true, 8, true),
+          sparse: mode(true, 3, true), noAshare: mode(false, 8, true),
+          narrow: mode(true, 8, false), missingCount: mode(true, undefined, true),
+        }));
+        """,
+        (WEB_JS / "barometer.js").as_uri(),
+    )
+    assert out == {
+        "paired": "paired", "moreRows": "paired",
+        "sparse": "stacked", "noAshare": "stacked", "narrow": "stacked", "missingCount": "stacked",
+    }
+
+
+def test_calendar_card_marks_rendered_row_count_and_pairing_pill():
+    out = run_node(
+        r"""
+        const b = await import(process.argv[1]);
+        const ed = { id: "2026-11-28-21", edition_type: "pm", data: { calendar: {
+          economic: [
+            { title: "CPI", country_zh: "美国", impact: "high", time_bj: "2026-11-28 21:30" },
+            { title: "初请失业金人数", country_zh: "美国", impact: "high", time_bj: "2026-11-28 21:30" },
+          ],
+          fed_speakers: [{ speaker: "Powell", topic: "FOMC press conference", time_bj: "2026-11-28 23:00" }],
+          earnings: [{ symbol: "NVDA", name: "英伟达", market_cap_b: 500, time_bj: "2026-11-29 05:00" }],
+        } } };
+        console.log(JSON.stringify({ html: b.calendarCard(ed) }));
+        """,
+        (WEB_JS / "barometer.js").as_uri(),
+    )
+    html = out["html"]
+    assert 'data-cal-count="4"' in html
+    assert '<span class="tl-pill cal-tl-pill">未来 · 待公布</span>' in html
+    assert html.count('class="cal-row') == 4
+
+
+def test_markets_tile_balanced_groups_and_dxy_dedupe_fallback():
+    out = run_node(
+        r"""
+        const b = await import(process.argv[1]); const ed = JSON.parse(process.argv[2]);
+        ed.data.markets.commodities = [
+          { id: "brent", name: "布伦特原油", price: 90, change_pct: 1, unit: "美元/桶" },
+          { id: "gold", name: "COMEX黄金", price: 4100, change_pct: 0.5, unit: "美元/盎司" },
+          { id: "silver", name: "白银", price: 44, change_pct: 1.2, unit: "美元/盎司" },
+        ];
+        ed.data.markets.crypto = [{ id: "btc", name: "比特币", price: 100000, change_pct: 2 }];
+        ed.data.markets.dxy = { name: "美元指数", price: 104.2, change_pct: -0.1 };
+        const noFx = JSON.parse(JSON.stringify(ed)); delete noFx.data.fx;
+        const html = b.renderBarometer(ed, null), plain = b.renderBarometer(noFx, null);
+        const tile = (s, id) => s.slice(s.indexOf(`id="${id}"`), s.indexOf("</article>", s.indexOf(`id="${id}"`)));
+        const markets = tile(html, "baro-markets"), fx = tile(html, "baro-fx"), fallback = tile(plain, "baro-markets");
+        console.log(JSON.stringify({
+          heads: [...markets.matchAll(/<h4>([^<]+)<\/h4>/g)].map((m) => m[1]),
+          marketsHasDxy: markets.includes("美元指数"), fxHasDxy: fx.includes("美元指数"), fallbackHasDxy: fallback.includes("美元指数"),
+          ashLower: b.ashareCard(ed).includes('class="ash-lower"'),
+        }));
+        """,
+        (WEB_JS / "barometer.js").as_uri(), json.dumps(ED),
+    )
+    assert out["heads"] == ["全球股市", "能源与大宗", "贵金属与加密"]
+    assert out["marketsHasDxy"] is False and out["fxHasDxy"] is True
+    assert out["fallbackHasDxy"] is True
+    assert out["ashLower"] is True
+
+
 def test_layout_numbered_cards_stay_clear():
     out = run_node(
         r"""

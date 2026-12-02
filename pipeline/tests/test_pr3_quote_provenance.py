@@ -244,8 +244,9 @@ def _render() -> dict:
 const baro = await import(process.argv[1]); const usm = await import(process.argv[2]);
 const ed = JSON.parse(process.argv[3]);
 const plain = JSON.parse(process.argv[3]); delete plain.data.markets.dxy.source; delete plain.data.markets.dxy.bj_time; delete plain.data.markets.dxy.prev_close;
+const noFx = JSON.parse(process.argv[3]); delete noFx.data.fx;
 console.log(JSON.stringify({ baro: baro.renderBarometer(ed, null), pulse: baro.renderPulse(ed, null),
-  plain: baro.renderBarometer(plain, null), usm: usm.usMacroCard(ed) }));'''
+  plain: baro.renderBarometer(plain, null), noFx: baro.renderBarometer(noFx, null), usm: usm.usMacroCard(ed) }));'''
     res = subprocess.run([NODE, "--input-type=module", "-e", script, (WEB_JS / "barometer.js").as_uri(),
                           (WEB_JS / "usmacro.js").as_uri(), json.dumps(ED, ensure_ascii=False)],
                          capture_output=True, text=True, timeout=30)
@@ -268,9 +269,12 @@ def test_frontend_cards_show_quote_provenance():
     assert f"<small>元/克 · 上金所{nb}Au99.99现货 · 12/1{nb}15:30</small>" in markets
     assert "<small>美元/盎司</small>" in markets  # 旧字段缺失时只剩单位
     dxy = f"新浪DINIW · 12/1{nb}18:00 · 昨收{nb}104.43"
-    assert f"<small>{dxy}</small>" in markets
+    assert f"<small>{dxy}</small>" not in markets  # fx 卡在旁边已展示 DXY，markets 不再相邻重复
+    assert "美元指数" not in markets
     fx = _tile(out["baro"], "baro-fx")
     assert f"美元指数<small>{dxy}</small>" in fx
+    no_fx_markets = _tile(out["noFx"], "baro-markets")
+    assert f"美元指数<small>{dxy}</small>" in no_fx_markets  # fx 缺失时 DXY 口径完整回落到 markets
     assert "美元指数</span>" in _tile(out["plain"], "baro-fx")  # 旧版次 DXY 无口径时不出空 small
     pills = re.findall(r'<span class="pl-k">([^<]*)</span>[\s\S]*?<span class="pl-s">([^<]*)</span>', out["pulse"])
     assert ("原油", "12/1 18:00 盘中") in pills and ("黄金", "12/1 15:30 收盘") in pills

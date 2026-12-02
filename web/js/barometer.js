@@ -141,12 +141,15 @@ export function ashareCard(ed, cover = null) { const a = ashOf(ed);
   const lagRows = indRows(a.laggards); const lagTitle = lagRows.length && lagRows.every((x) => (num(x.change_pct) ?? 0) > 0) ? "涨幅靠后" : "领跌行业";
   const ind = industryList(a.leaders, "领涨行业", "ind-up", { pad }) + industryList(a.laggards, lagTitle, "ind-down", { dropUpLead: true, pad }); const pol = (Array.isArray(a.policy_highlights) ? a.policy_highlights : []).filter((x) => x && x.title).slice(0, 4);
   if (!idx.length && !turn && !breadth && !ind && !pol.length && !nt) return ""; const pill = ashPill(a, ed);
+  const indHtml = ind ? `<div class="ash-ind">${ind}</div>` : "";
+  const polHtml = pol.length ? `<section class="ash-pol"><h4>${pm ? "今日政策与资金要点" : "政策与资金要点"}</h4><ul>${pol.map((x) =>
+      `<li><b>${esc(x.title)}</b>${x.impact ? `<p>${esc(x.impact)}</p>` : ""}</li>`).join("")}</ul></section>` : "";
+  const lower = indHtml || polHtml ? `<div class="ash-lower">${indHtml}${polHtml}</div>` : "";
   return `<article class="tile brief" id="baro-ashare"> <header class="tile-h"><h3>${cover ? "A 股复盘" : ashTitle(a, ed)}</h3>${pill ? `<span class="pill num">${esc(pill)}</span>` : ""}</header> <div class="ash-top${idx.length ? "" : " is-solo"}"> ${idx.length ? `<ul class="stocks">${idx.map(([zh, x]) => stockRow(zh, fmtNum(num(x.price), 2), x.change_pct)).join("")}</ul>` : ""} ${turn || breadth || nt ? `<div class="ash-stats">
         ${turn ? `<div class="ash-turn"><span class="ash-k">两市成交额</span><b class="ash-v"><span class="num">${turn.split(" ")[0]}</span><small>${turn.split(" ")[1] || ""}</small></b>${delta}</div>` : ""}
         ${nt}
         ${breadth}
-      </div>` : ""} </div> ${ind ? `<div class="ash-ind">${ind}</div>` : ""} ${pol.length ? `<section class="ash-pol"><h4>${pm ? "今日政策与资金要点" : "政策与资金要点"}</h4><ul>${pol.map((x) =>
-      `<li><b>${esc(x.title)}</b>${x.impact ? `<p>${esc(x.impact)}</p>` : ""}</li>`).join("")}</ul></section>` : ""} </article>`;
+      </div>` : ""} </div> ${lower} </article>`;
 }
 
 /* ---------- 今晚美股 / 全球日程 ---------- */
@@ -223,6 +226,9 @@ function calItems(ed) { const c = calOf(ed);
 // 晚报才叫「今晚美股」，且得真有美股相关条目（美国数据 / 美联储 / 美股财报）；只剩亚洲已公布数据时不冠这个名
 const usFocus = (it) => it.earn.length > 0 || it.fed.length > 0 || it.eco.some((x) => x.country === "美国" || x.country === "US");
 export const hasPmUsCalendar = (ed) => { const it = calItems(ed); return !!it && editionKind(ed) === "pm" && usFocus(it); };
+export function briefingLayoutMode({ hasAshare, calCount, isWide } = {}) {
+  return Boolean(isWide && hasAshare && calCount >= 4) ? "paired" : "stacked";
+}
 
 export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
   if (!it) return ""; const today = edDate(ed);
@@ -247,8 +253,8 @@ export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
     const sub = x.session_zh || badge ? `${badge}${x.session_zh ? `<i class="tag">${esc(x.session_zh)}</i>` : ""}` : "";
     return calRow(`${timeCell}${calMain(head, sub)} ${calRight(rel ? [["实际 EPS", x.eps_actual, "act"], ["预期 EPS", x.eps_forecast]] : [["市值", x.capT], ["预期 EPS", x.eps_forecast]])}`, null, rel);
   }); const body = calGroup("宏观经济数据", eco) + calGroup("美联储官员讲话与 FOMC", fed) + earnGroup(earn, live.earnOpen);
-  if (!body) return ""; const pm = editionKind(ed) === "pm" && usFocus(it);
-  return `<article class="tile brief" id="baro-calendar"> <header class="tile-h"><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${pm && it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header> <div class="cal">${body}</div> </article>`;
+  if (!body) return ""; const pm = editionKind(ed) === "pm" && usFocus(it); const rowCount = eco.length + fed.length + earn.length;
+  return `<article class="tile brief" id="baro-calendar" data-cal-count="${rowCount}"> <header class="tile-h"><span class="tl-pill cal-tl-pill">未来 · 待公布</span><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${pm && it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header> <div class="cal">${body}</div> </article>`;
 }
 
 // 日程卡与「美国经济速览」同栏上下排（.brief-col），与左边 A 股复盘等高、最后一张卡吃掉剩余高度
@@ -379,11 +385,24 @@ function tile(id, title, chip, body, { cls = "", sub = "", tools = "" } = {}) {
 // 「市场与商品」卡里全球股指的展示顺序：美股三只排前，其他按抓取顺序
 const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"]; const idxRank = (x) => { const i = IDX_RANK.indexOf(String(x?.id || "").toLowerCase()); return i < 0 ? IDX_RANK.length : i; };
 
-function marketsTile(m, today = "") { if (!m || typeof m !== "object") return "";
+function marketsTile(m, today = "", { hasFx = false } = {}) { if (!m || typeof m !== "object") return "";
   const q = (x, unit) => stockRow(x.name || x.id, fmtNum(x.price), x.change_pct, unit || ""); const groups = [];
-  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x, mkSub(x, today)))]); if (m.commodities?.length) groups.push(["能源与金属", m.commodities.map((x) => q(x, cmdSub(x)))]);
-  const usd = []; if (m.dxy && Number.isFinite(m.dxy.price)) usd.push(stockRow(m.dxy.name || "美元指数", fmtNum(m.dxy.price, 2), m.dxy.change_pct, dxySub(m.dxy)));
-  for (const c of m.crypto || []) usd.push(q(c, c.unit)); if (usd.length) groups.push(["美元与加密货币", usd]);
+  if (m.indices?.length) groups.push(["全球股市", [...m.indices].sort((a, b) => idxRank(a) - idxRank(b)).map((x) => q(x, mkSub(x, today)))]);
+  const precious = (x) => /gold|xau|silver|xag/i.test(String(x?.id || "")) || /黄金|沪金|白银/i.test(String(x?.name || ""));
+  const commodities = (m.commodities || []).filter(Boolean); const metals = commodities.filter(precious), energy = commodities.filter((x) => !precious(x));
+  const dxyRow = () => stockRow(m.dxy.name || "美元指数", fmtNum(num(m.dxy.price), 2), m.dxy.change_pct, dxySub(m.dxy));
+  const dxyInMarkets = !hasFx && m.dxy && Number.isFinite(num(m.dxy.price));
+  if (metals.length) {
+    if (energy.length) groups.push(["能源与大宗", energy.map((x) => q(x, cmdSub(x)))]);
+    const tail = [...metals.map((x) => q(x, cmdSub(x)))];
+    for (const c of m.crypto || []) tail.push(q(c, c.unit));
+    if (dxyInMarkets) tail.push(dxyRow());
+    if (tail.length) groups.push(["贵金属与加密", tail]);
+  } else {
+    if (energy.length) groups.push(["能源与金属", energy.map((x) => q(x, cmdSub(x)))]);
+    const usd = []; if (dxyInMarkets) usd.push(dxyRow());
+    for (const c of m.crypto || []) usd.push(q(c, c.unit)); if (usd.length) groups.push(["美元与加密货币", usd]);
+  }
   if (!groups.length) return "";
   const asof = m.asof ? `${fmtDay(m.asof)} ${fmtClock(m.asof)}` : "";
   return tile("baro-markets", "市场与商品", asof, `<div class="mk-groups">${groups.map(([t, rows]) => `<section><h4>${t}</h4><ul class="stocks">${rows.join("")}</ul></section>`).join("")}</div>`, { cls: "t-markets" });
@@ -475,9 +494,11 @@ export function watchShipsFit(el) { let w = -1;
 }
 
 export function renderBarometer(ed, geo) { const d = ed?.data || {};
+  const fxHtml = fxTile(d.fx, d.markets);
+  const hasFxDxy = Boolean(fxHtml && d.markets?.dxy && Number.isFinite(num(d.markets.dxy.price)));
   return [
-    marketsTile(d.markets, bjDateStr(ed?.generated)),
-    fxTile(d.fx, d.markets),
+    marketsTile(d.markets, bjDateStr(ed?.generated), { hasFx: hasFxDxy }),
+    fxHtml,
     shipsTile(ed),
     yieldsTile(ed),
     quakesTile(ed, geo),

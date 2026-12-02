@@ -723,11 +723,8 @@ input { caret-color: var(--accent); }
 .cal-row.is-done .cal-r span:not(.act) b { color: var(--ink-2); font-weight: 500; }
 .cal-link { display: inline-flex !important; align-items: center; gap: 4px; color: var(--accent-ink); font-size: var(--fs-sm); font-weight: 600; }
 
-/* 日程卡 + 美国经济速览同栏：整列与左边 A 股复盘等高，最后一张卡吃掉剩余高度 */
-.brief-col { grid-column: span 6; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.brief-col > .tile:last-child { flex: 1 1 auto; }
-
 .tl-pill { align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.cal-tl-pill { display: none; }
 .tl-pill.is-live { background: var(--accent-soft); color: var(--accent-ink); }
 .tl-pill.is-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .sec-sub { color: var(--ink-2); font-size: var(--fs-sm); }
@@ -769,7 +766,7 @@ input { caret-color: var(--accent); }
 /* 手机上保持两列：去掉小走势线，数值和前值照常显示 */
 @container (max-width: 420px) { .usm-sp { display: none; } .usm-c { padding: 10px; } .usm-v { font-size: 20px; } }
 .usm > li { display: flex; min-width: 0; }
-.usm-c { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--fill-2); color: var(--ink); transition: background-color 160ms, transform 160ms var(--ease-out); }
+.usm-c { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; gap: 3px; min-width: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--fill-2); color: var(--ink); transition: background-color 160ms, transform 160ms var(--ease-out); }
 .usm-c:active { transform: scale(0.985); }
 .usm-k { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); }
 .usm-k b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -795,6 +792,7 @@ input { caret-color: var(--accent); }
 .fed-body { display: grid; gap: 22px; margin-top: 16px; }
 @container (min-width: 820px) { .fed-body.has-dots { grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 32px; align-items: start; } }
 .fed-left { display: grid; gap: 16px; min-width: 0; }
+.fed-now, .fed-follow { display: grid; gap: 16px; min-width: 0; }
 .fed-hero { display: grid; gap: 6px; }
 .fed-hv { display: flex; align-items: baseline; gap: 12px; }
 .fed-hv b { font-size: clamp(24px, 2.8vw, 30px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
@@ -1243,6 +1241,164 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .ar-item:hover { transform: translateY(-1px); box-shadow: var(--shadow-float); }
 }
 
+/* ---------- 桌面下半页密度与自适应配对（<960px 手机 4-Tab 不进入这些规则） ---------- */
+@media (min-width: 960px) {
+  .sec { margin-top: 30px; }
+  .stage + .sec { margin-top: 20px; }
+  .sec-h { margin: 0 4px 10px; gap: 10px; }
+  .sec-h h2 { font-size: 24px; }
+  .tile { padding: 16px 18px 18px; border-radius: 18px; }
+
+  .ml-grid { gap: 12px; margin-top: 10px; }
+  .ml-mk { padding: 14px 16px; gap: 9px; }
+  .ml-spw .ml-sp { height: 64px; }
+  .ml-rows li { padding: 6px 0; }
+  .nt-bars { height: 50px; }
+
+  /* 五大资产：桌面改成等宽 KPI 条，表头只保留在 DOM 里供旧契约与测试使用 */
+  #baro-assets .ca { margin-top: 10px; }
+  #baro-assets .ca-head { display: none; }
+  #baro-assets .ca-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  #baro-assets .ca-list li + li { border-top: 0; }
+  #baro-assets .ca-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; height: 100%; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunk); }
+  #baro-assets .ca-a { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  #baro-assets .ca-a b { font-size: var(--fs-sm); }
+  #baro-assets .ca-a small { font-size: 11px; }
+  #baro-assets .ca-v { align-items: baseline; justify-content: space-between; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+  #baro-assets .ca-v > .num { font-size: clamp(14px, 1.2vw, 17px); font-weight: 700; letter-spacing: -0.02em; }
+  #baro-assets .ca-b { font-size: 11px; color: var(--ink-3); }
+  #baro-assets .ca-s { margin-top: auto; padding-top: 4px; border-top: 0.5px solid var(--line-2); font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.38; }
+  #baro-assets .ca-s:empty { display: none; }
+
+  /* 日程独占一区时降低卡内标题音量，并把组拆成双列；单组日程则让条目本身成双列 */
+  #sec-upcoming #baro-calendar > .tile-h h3 { font-size: var(--fs-md); color: var(--ink-2); font-weight: 600; }
+  #sec-upcoming #baro-calendar .cal { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+  #sec-upcoming #baro-calendar .cal:has(> .cal-g:only-child) { grid-template-columns: minmax(0, 1fr); }
+  #sec-upcoming #baro-calendar .cal:has(> .cal-g:only-child) .cal-g > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  #sec-upcoming #baro-calendar .cal:has(> .cal-g:only-child) .cal-g li:nth-child(2) .cal-row { border-top: 0; }
+
+  /* 资料库收敛成单行跳转条；960–1379px 保持 3 列避免截断 */
+  .sec-lib-nav { margin-top: 20px; padding-top: 14px; border-top: 0.5px solid var(--line); }
+  .sec-lib-nav .sec-h { display: none; }
+  .lib-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .lib-p { padding: 9px 11px; gap: 6px; border-radius: var(--r-sm); }
+  .lib-p b { font-size: var(--fs-sm); }
+  .lib-p .num { font-size: var(--fs-xs); }
+
+  #fedSec .usm { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .usm-c { padding: 9px 11px; gap: 2px; }
+  .usm-v { font-size: 20px; }
+  .usm-sp { width: 68px; height: 24px; }
+
+  .baro .mk-groups { margin-top: 10px; gap: 16px; }
+  .baro .stock { padding: 7px 4px; }
+  .baro .cny { margin-top: 10px; }
+  .baro .cny li { padding: 6px 0; }
+  .baro .cprow { padding: 7px 6px; }
+  .ccard { padding: 14px 16px 15px; gap: 6px; }
+
+  /* A 股无指数（被实时大盘覆盖）时，把涨跌条与统计数字压在同一行 */
+  #baro-ashare .ash-top { margin-top: 10px; gap: 14px; }
+  #baro-ashare .ash-top.is-solo .ash-stats { padding: 10px 14px; }
+  #baro-ashare .ash-top.is-solo .breadth { display: grid; grid-template-columns: minmax(160px, 1fr) auto; align-items: center; gap: 14px; }
+
+  /* A 股通栏时，领涨 / 领跌 / 政策要点摊成三列；配对到窄栏时容器宽度不足，自然不会启用 */
+  @container (min-width: 960px) {
+    #baro-ashare .ash-lower:has(.ash-ind):has(.ash-pol) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; margin-top: 14px; align-items: start; }
+    #baro-ashare .ash-lower:has(.ash-ind):has(.ash-pol) .ash-ind { display: contents; margin-top: 0; }
+    #baro-ashare .ash-lower:has(.ash-ind):has(.ash-pol) .ash-pol { margin-top: 0; padding-top: 0; padding-left: 18px; border-top: 0; border-left: 0.5px solid var(--line-2); }
+  }
+
+  /* 地震与灾害卡够宽时两列排，第二行仍保留分隔线、第一行右侧不重复顶线 */
+  @container (min-width: 580px) {
+    .baro .t-quakes .qks, .baro .t-quakes .dzs { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; margin-top: 8px; }
+    .baro .t-quakes .qks li:nth-child(2) .qkrow, .baro .t-quakes .dzs li:nth-child(2) .dzrow { border-top: 0; }
+    .baro .t-quakes .qkrow, .baro .t-quakes .dzrow { padding: 7px 4px; }
+  }
+}
+
+@media (min-width: 1200px) {
+  /* JS 只在「宽屏 + 有 A 股卡 + 日程 ≥4 行」时打 data-paired-cal；稀疏日程保留通栏堆叠 */
+  #briefing[data-paired-cal="1"] > #baro-ashare { grid-column: span 7; }
+  #briefing[data-paired-cal="1"] > #baro-calendar { grid-column: span 5; }
+  #briefing[data-paired-cal="1"] > #baro-calendar .cal-tl-pill { display: inline-flex; height: 20px; padding: 0 8px; font-size: 11px; }
+
+  #briefing[data-paired-cal="1"] > #baro-ashare .ash-ind { margin-top: 12px; gap: 18px; }
+  #briefing[data-paired-cal="1"] > #baro-ashare .ind li { padding: 6px 0; }
+  #briefing[data-paired-cal="1"] > #baro-ashare .ash-pol { margin-top: 12px; padding-top: 12px; }
+  #briefing[data-paired-cal="1"] > #baro-ashare .ash-pol ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+  #briefing[data-paired-cal="1"] > #baro-ashare .ash-pol b { font-size: var(--fs-sm); }
+  #briefing[data-paired-cal="1"] > #baro-ashare .ash-pol p { font-size: var(--fs-xs); line-height: 1.45; }
+
+  #briefing[data-paired-cal="1"] > #baro-calendar .cal { gap: 12px; margin-top: 10px; }
+  #briefing[data-paired-cal="1"] > #baro-calendar .cal-row { padding: 7px 0; gap: 8px; grid-template-columns: 48px minmax(0, 1fr) auto; }
+  #briefing[data-paired-cal="1"] > #baro-calendar .cal-h b { font-size: var(--fs-sm); }
+  #briefing[data-paired-cal="1"] > #baro-calendar .cal-r { gap: 10px; }
+
+  /* 美联储：点阵图与鹰鸽指数都在时采用 2×2 对齐网格（上：下次押注↔点阵图，下：后续路径↔鹰鸽指数），消除空悬与图被挤扁 */
+  #baro-fed .fed-body { margin-top: 12px; gap: 22px; }
+  #baro-fed .fed-body.has-dots { align-items: stretch; }
+  #baro-fed .fed-body.has-dots .fed-right { align-content: stretch; }
+  #baro-fed .fed-body.has-dots:not(:has(.fed-hd)) .fed-dots { display: flex; flex-direction: column; gap: 8px; }
+  #baro-fed .fed-body.has-dots:not(:has(.fed-hd)) .fd-wrap { flex: 1; display: flex; align-items: center; }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) {
+    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+    column-gap: 28px;
+    row-gap: 0;
+    align-items: stretch;
+  }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-left,
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-right { display: contents; }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-now {
+    grid-column: 1; grid-row: 1;
+    display: flex; flex-direction: column; gap: 11px;
+    padding-bottom: 16px;
+  }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-now .fed-scens { margin-top: auto; }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-dots {
+    grid-column: 2; grid-row: 1;
+    display: flex; flex-direction: column; gap: 8px;
+    padding-bottom: 16px;
+  }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-dots .fd-wrap { flex: 1; display: flex; align-items: center; }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-follow {
+    grid-column: 1; grid-row: 2;
+    display: flex; flex-direction: column; gap: 10px;
+    padding-top: 16px;
+    border-top: 0.5px solid var(--line-2);
+  }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-follow .fed-last { margin-top: auto; }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-hd {
+    grid-column: 2; grid-row: 2;
+    display: flex; flex-direction: column; gap: 8px;
+    padding-top: 16px;
+    border-top: 0.5px solid var(--line-2);
+  }
+  #baro-fed .fed-body.has-dots:has(.fed-dots):has(.fed-hd) .fed-hd .hd-note { margin-top: auto; }
+  #baro-fed .fed-left, #baro-fed .fed-now, #baro-fed .fed-follow { gap: 11px; }
+  #baro-fed .fed-path li { padding: 5px 0; }
+  #baro-fed .fd-wrap { padding: 10px 10px 6px; }
+  #baro-fed .fd-svg { width: 100%; height: auto; }
+  #baro-fed .hd-wrap { padding: 8px 10px 4px; }
+  #baro-fed .hd-svg { width: 100%; height: auto; }
+  #baro-fed .fed-foot { margin-top: 12px; padding-top: 10px; }
+}
+
+@media (min-width: 1280px) {
+  /* 主线卡按张数零孤儿铺满：5 张末行 6+6，4 张一排 3×4，2 张 6+6，1 张通栏 */
+  .threads .tile { padding: 15px 17px; gap: 8px; }
+  .thc-note { min-height: calc(1.55em * 3); line-height: 1.55; font-size: var(--fs-sm); }
+  .threads:has(> .tile:nth-child(5):last-child) > .tile:nth-child(4),
+  .threads:has(> .tile:nth-child(5):last-child) > .tile:nth-child(5) { grid-column: span 6; }
+  .threads:has(> .tile:nth-child(4):last-child) > .tile { grid-column: span 3; }
+  .threads:has(> .tile:nth-child(2):last-child) > .tile { grid-column: span 6; }
+  .threads:has(> .tile:only-child) > .tile { grid-column: span 12; }
+}
+
+@media (min-width: 1380px) {
+  .lib-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
 /* ---------- 响应式 ---------- */
 @media (max-width: 1279px) {
   .baro .t-markets { grid-column: span 12; }
@@ -1252,9 +1408,6 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .baro:has(.t-yields):has(.t-quakes) .t-ships { grid-row: auto; }
   .baro:has(.t-fx):has(.t-yields) .t-ships { grid-row: span 2; }
   .threads .tile { grid-column: span 6; }
-}
-@media (max-width: 1099px) {
-  .brief-grid .tile, .brief-grid .brief-col { grid-column: span 12; }
 }
 @media (max-width: 959px) {
   /* 手机端原生 App 式外壳：100dvh 固定框架 + 底部 4 格 Tab Bar；地球首屏不纵向滚动 */

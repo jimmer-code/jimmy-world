@@ -28,9 +28,9 @@ export function createLiveSync({ state, getEl, onCalendarUpdated, onMarketUpdate
     const fed = getEl("baro-fed");
     const fedHtml = fedCard(ed, opt); if (fed && fedHtml) fed.outerHTML = fedHtml;
     const market = marketTab(ed, { hasBriefing: !getEl("sec-briefing").hidden, live: opt });
-    if (market !== state.marketHtml) { state.marketHtml = market;
-      onCalendarUpdated?.();
-    }
+    const marketChanged = market !== state.marketHtml;
+    if (marketChanged) state.marketHtml = market;
+    onCalendarUpdated?.({ marketChanged });
   }
   async function fetchLive({ revalidate = true } = {}) { if (live.busy || !isLatest()) return;
     live.busy = true; const edId = state.ed.id;

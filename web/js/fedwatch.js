@@ -138,7 +138,7 @@ export function dotPlotHtml(dp, current) {
   const lo = Math.floor((Math.min(...vals) - 0.125) * 4) / 4;
   const hi = Math.ceil((Math.max(...vals) + 0.125) * 4) / 4;
   const span = Math.max(0.5, hi - lo);
-  const W = 560, H = 266, L = 46, R = 68, T = 16, B = 56;
+  const W = 680, H = 238, L = 44, R = 64, T = 12, B = 54;
   const plotW = W - L - R, plotH = H - T - B;
   const colW = plotW / cols.length;
   const X = (i) => L + colW * (i + 0.5);
@@ -169,8 +169,8 @@ export function dotPlotHtml(dp, current) {
       const rVal = num(rate), n = Math.max(0, Math.round(num(cnt) ?? 0));
       if (rVal == null || !n) return "";
       const y = Y(rVal).toFixed(1);
-      const dx = Math.min(8.6, (colW * 0.80) / Math.max(n, 1));
-      const r = n > 10 ? 3.1 : 3.8;
+      const dx = Math.min(9.6, (colW * 0.80) / Math.max(n, 1));
+      const r = n > 10 ? 3.2 : 4.0;
       const isMed = med != null && Math.abs(rVal - med) < 0.002;
       const band = `${(rVal - 0.125).toFixed(2)}%–${(rVal + 0.125).toFixed(2)}%`;
       const circles = Array.from({ length: n }, (_, k) => {
@@ -195,9 +195,9 @@ export function dotPlotHtml(dp, current) {
 
   const xAxis = cols.map((c, i) => {
     const cx = X(i).toFixed(1), med = num(c.median), prev = num(c.prev_median);
-    const sub = prev != null ? `<text class="fd-xp num" x="${cx}" y="${H - 6}">前 ${prev.toFixed(1)}%</text>` : "";
-    return `<text class="fd-xl" x="${cx}" y="${H - B + 18}">${esc(c.label || c.key)}</text>`
-      + (med != null ? `<text class="fd-xm num" x="${cx}" y="${H - B + 35}">${med.toFixed(2)}%</text>` : "") + sub;
+    const sub = prev != null ? `<text class="fd-xp num" x="${cx}" y="${H - 4}">前 ${prev.toFixed(1)}%</text>` : "";
+    return `<text class="fd-xl" x="${cx}" y="${H - B + 17}">${esc(c.label || c.key)}</text>`
+      + (med != null ? `<text class="fd-xm num" x="${cx}" y="${H - B + 33}">${med.toFixed(2)}%</text>` : "") + sub;
   }).join("");
 
   // 远期年份常有官员不填（如 2026 年 9 月：2028、2029 年各 17 点），点数不足的列单独注明，免得被当成漏画
@@ -243,7 +243,8 @@ export function fedCard(ed, live = {}) {
   const asofClock = fmtClock(fed.asof);
   const sourceStamp = asofClock ? `${source} · 北京时间 ${asofClock}` : source;
 
-  return `<article class="tile brief t-fed" id="baro-fed"> <header class="tile-h"><h3>美联储利率预期与 FOMC</h3>${curRange ? `<span class="pill num">现行 ${esc(curRange)}</span>` : ""} <span class="sub">下次决议 ${when ? `<span class="num">${esc(when)}</span>` : "—"}${until ? `<em>${esc(until)}</em>` : ""}${sepTag}</span></header> ${liveBanner(overlay)} <div class="fed-body${right ? " has-dots" : ""}"> <section class="fed-left"> <div class="fed-hero"> <div class="fed-hv"><b>${esc(cons.label)}</b><strong class="num">${pct(cons.prob)}</strong></div> <div class="fed-hs"><span class="fed-src">${esc(sourceStamp)}</span>${target ? `<span>${esc(target)}</span>` : ""}${delta ? `<span class="fed-dl num">${esc(delta)}</span>` : ""}</div> </div> ${barsHtml(meeting.outcomes, cons.key)} <div class="fed-scens">${scenarioCell("若高于预期（偏鹰）", scenarios.hawkish)}${scenarioCell("若低于预期（偏鸽）", scenarios.dovish)}</div> ${followPathHtml(fed.meetings, meeting.id)} ${lastRowHtml(fed.last_decision)} </section> ${right} </div> <footer class="fed-foot"> <span>市场预期：${esc(source)}${volume ? `（成交 ${esc(volume)}）` : ""}</span> ${kalshi?.label ? `<span>Kalshi：${esc(kalshi.label)} <span class="num">${pct(kalshi.prob)}</span></span> <span class="fed-spread">两家预测市场独立撮合，常见 1–3pp 价差</span>` : ""} <span class="fed-links"> <a href="${esc(polyUrl)}" target="_blank" rel="noopener noreferrer">Polymarket 利率看板${icon("external", 13)}</a> ${sepUrl ? `<a href="${esc(sepUrl)}" target="_blank" rel="noopener noreferrer">美联储 SEP 原文${icon("external", 13)}</a>` : ""} ${hawkDove && hd.url ? `<a href="${esc(hd.url)}" target="_blank" rel="noopener noreferrer">鹰鸽指数来源：${esc(hd.source_label || "宏观边际 MacroMargin")}${icon("external", 13)}</a>` : ""} </span> </footer> </article>`;
+  const follow = followPathHtml(fed.meetings, meeting.id) + lastRowHtml(fed.last_decision);
+  return `<article class="tile brief t-fed" id="baro-fed"> <header class="tile-h"><h3>美联储利率预期与 FOMC</h3>${curRange ? `<span class="pill num">现行 ${esc(curRange)}</span>` : ""} <span class="sub">下次决议 ${when ? `<span class="num">${esc(when)}</span>` : "—"}${until ? `<em>${esc(until)}</em>` : ""}${sepTag}</span></header> ${liveBanner(overlay)} <div class="fed-body${right ? " has-dots" : ""}"> <section class="fed-left"> <div class="fed-now"> <div class="fed-hero"> <div class="fed-hv"><b>${esc(cons.label)}</b><strong class="num">${pct(cons.prob)}</strong></div> <div class="fed-hs"><span class="fed-src">${esc(sourceStamp)}</span>${target ? `<span>${esc(target)}</span>` : ""}${delta ? `<span class="fed-dl num">${esc(delta)}</span>` : ""}</div> </div> ${barsHtml(meeting.outcomes, cons.key)} <div class="fed-scens">${scenarioCell("若高于预期（偏鹰）", scenarios.hawkish)}${scenarioCell("若低于预期（偏鸽）", scenarios.dovish)}</div> </div> ${follow ? `<div class="fed-follow">${follow}</div>` : ""} </section> ${right} </div> <footer class="fed-foot"> <span>市场预期：${esc(source)}${volume ? `（成交 ${esc(volume)}）` : ""}</span> ${kalshi?.label ? `<span>Kalshi：${esc(kalshi.label)} <span class="num">${pct(kalshi.prob)}</span></span> <span class="fed-spread">两家预测市场独立撮合，常见 1–3pp 价差</span>` : ""} <span class="fed-links"> <a href="${esc(polyUrl)}" target="_blank" rel="noopener noreferrer">Polymarket 利率看板${icon("external", 13)}</a> ${sepUrl ? `<a href="${esc(sepUrl)}" target="_blank" rel="noopener noreferrer">美联储 SEP 原文${icon("external", 13)}</a>` : ""} ${hawkDove && hd.url ? `<a href="${esc(hd.url)}" target="_blank" rel="noopener noreferrer">鹰鸽指数来源：${esc(hd.source_label || "宏观边际 MacroMargin")}${icon("external", 13)}</a>` : ""} </span> </footer> </article>`;
 }
 
 export function fedRailBlock(ed, live = {}) {

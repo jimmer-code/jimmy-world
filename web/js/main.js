@@ -7,7 +7,7 @@ import { MARKET_LIVE_URL } from "./marketlive.js";
 import { initTheme } from "./theme.js";
 import { createMap } from "./map.js";
 import { createPanels, TABS } from "./panels.js";
-import { renderPulse, renderBarometer, marketTab, fitShips, watchShipsFit, ashareCard, calendarCard, hasPmUsCalendar, libraryNav } from "./barometer.js";
+import { renderPulse, renderBarometer, marketTab, fitShips, watchShipsFit, ashareCard, calendarCard, hasPmUsCalendar, libraryNav, briefingLayoutMode } from "./barometer.js";
 import { fedCard } from "./fedwatch.js"; import { usMacroCard } from "./usmacro.js"; import { coreAssetsCard } from "./core-assets.js";
 import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
@@ -21,6 +21,7 @@ const $ = (id) => document.getElementById(id);
 const railEl = $("rail"), sheetEl = $("sheet"), sheetBody = $("sheetBody"), scrim = $("scrim");
 const readerEl = $("reader"), readerBody = $("readerBody"), readerScrim = $("readerScrim");
 const pulseWrap = $("pulseWrap"), pulseEl = $("pulse"), jumpPill = $("jumpPill"), archiveModal = $("archiveModal");
+const wideMq = matchMedia("(min-width: 1200px)");
 const countriesUrl = () => document.documentElement.dataset.countriesSrc || "data/countries.json";
 // 页脚来源：版次带 data.sources_used（本版真实生效的数据层）就照它列，旧版次回退 index.html 的静态清单
 const FOOT_SOURCES = $("footSources")?.textContent || "";
@@ -43,8 +44,8 @@ const drawer = createDrawer({
 }); drawer.bindResponsiveHandoff(); const { sortIds, linksOf, threadById, threadIds, threadArcs } = drawer;
 const liveSync = createLiveSync({
   state, getEl: $,
-  onCalendarUpdated: () => { if (state.view.kind === "tabs" && state.tab === "market") drawer.renderRail(); },
-  onMarketUpdated: () => mobileTabs.syncBar(),
+  onCalendarUpdated: ({ marketChanged = true } = {}) => { if (marketChanged && state.view.kind === "tabs" && state.tab === "market") drawer.renderRail(); syncBriefingLayout(); },
+  onMarketUpdated: () => { syncBriefingLayout(); mobileTabs.syncBar(); },
 });
 const mobileTabs = createMobileTabs({
   state, getEl: $, map, drawer,
@@ -173,6 +174,7 @@ function fitStage() {
   document.documentElement.style.setProperty("--stage-top", `${Math.round(top)}px`);
 }
 addEventListener("resize", () => { clearTimeout(fitStage.t); fitStage.t = setTimeout(() => { fitStage(); syncPulse(); }, 80); }); watchShipsFit($("baro"));
+wideMq.addEventListener("change", () => { syncBriefingLayout(); fitShips(); });
 // 脉搏条无缝横向滚动：按首组实际像素宽克隆足量副本并计算匀速时长（46px/s），避免任何尺寸出现空段或跳帧
 const PULSE_SPEED = 46; let lastPulseHtml = "";
 function makePulseClone(setEl) {
@@ -202,16 +204,31 @@ pulseEl.addEventListener("focusout", (e) => {
 function renderJump() {
   if (!jumpPill) return; const on = (id) => !$(id).hidden;
   const mkt = on("sec-briefing") ? "sec-briefing" : on("sec-baro") ? "sec-baro" : null;
+  const cal = $("baro-calendar"); const paired = cal?.parentElement === $("briefing") && on("sec-briefing");
+  const calJump = cal && (paired || on("sec-upcoming")) ? [paired ? "baro-calendar" : "sec-upcoming", "今晚盯什么", false] : null;
   const items = [
     ["top", `<span class="jp-i">${icon("arrowUp", 14)}</span>回顶`, true],
     ["rail", "要闻", false],
     ...(mkt ? [[mkt, "市场", false]] : []),
-    ...(on("sec-upcoming") ? [["sec-upcoming", "今晚盯什么", false]] : []),
+    ...(calJump ? [calJump] : []),
     ...(on("sec-library") ? [["sec-library", "资料库", false]] : []),
     ["sec-all", "全部", false],
   ];
   jumpPill.innerHTML = items.map(([id, label, act]) =>
     act ? `<button type="button" data-act="to-top">${label}</button>` : `<button type="button" data-jump="${id}">${label}</button>`).join("");
+}
+function syncBriefingLayout() {
+  const cal = $("baro-calendar"), ash = $("baro-ashare"), briefing = $("briefing"), upcoming = $("upcoming"), secUpcoming = $("sec-upcoming");
+  if (!briefing || !upcoming || !secUpcoming) return;
+  const mode = briefingLayoutMode({ hasAshare: !!ash, calCount: Number(cal?.dataset.calCount || 0), isWide: wideMq.matches });
+  if (mode === "paired" && cal) {
+    if (ash && cal.previousElementSibling !== ash) ash.insertAdjacentElement("afterend", cal);
+    briefing.dataset.pairedCal = "1"; secUpcoming.hidden = true;
+  } else {
+    delete briefing.dataset.pairedCal; if (cal && cal.parentElement !== upcoming) upcoming.appendChild(cal);
+    secUpcoming.hidden = !cal;
+  }
+  $("sec-briefing").hidden = !briefing.children.length; renderJump();
 }
 let pillOn = null;
 function pillCheck() {
@@ -259,7 +276,7 @@ function renderAll() {
     $("sec-briefing").hidden = !$("briefing").children.length; liveSync.syncNowPill();
     $("briefingTitle").textContent = editionKind(ed) === "pm" ? "今日收盘与盘面" : "今日市场";
     const cal = calendarCard(led, opt); $("upcoming").innerHTML = cal; $("sec-upcoming").hidden = !cal;
-    $("upcomingTitle").textContent = hasPmUsCalendar(led) ? "今晚和明天盯什么" : "今日全球与市场日程";
+    $("upcomingTitle").textContent = hasPmUsCalendar(led) ? "今晚和明天盯什么" : "今日全球与市场日程"; syncBriefingLayout();
     const fed = fedCard(led, opt) + usMacroCard(ed); $("fedSec").innerHTML = fed; $("sec-fed").hidden = !fed;
     panels.renderBelowFold(); const baro = renderBarometer(ed, map.geo() || state.geo);
     $("baro").innerHTML = baro; $("sec-baro").hidden = !baro; fitShips(); renderLibrary(); renderJump(); mobileTabs.syncBar(); syncPulse();

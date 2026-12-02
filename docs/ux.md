@@ -19,11 +19,12 @@
   - **桌面（≥960px）**：地球铺满舞台，右栏（`--rail-w`）悬浮玻璃面板（三页签：`要闻[世界大事/中国视角 · 前 5/前 10] / 市场 / 主线`），地球通过 `#map[data-inset="#rail"]` 扣除右栏宽度；首屏以下点击事件滑出宽阅读抽屉 `#reader`（锁滚动不改 `scrollY`），首屏内点选在右栏原位切换。
   - **手机（<960px）**：`100dvh` 底部 4 格 Tab Bar（`地球 / 要闻 / 市场 / 数据`），地球屏底带横向 `scroll-snap` 要闻联动卡（卡片上方一行 `世界大事/中国视角 · 前 5/前 10`，前 10 时圆点收紧为 `.gc-dots.is-dense`），「要闻」页同一套切换，全屏 `100dvh` 详情抽屉 `#sheet`（支持返回栈与下拉关闭）；画布直通 `touch-action: none` 无手势冲突。
 - **首屏以下三层时间轴**（顶部总述 + 脉搏条不变）：
-  1. **现在与最近收盘** `#sec-briefing`：时间轴胶囊 `#nowPill`（A 股或美股开盘 / 午休时为强调色「现在 · 进行中」，否则中性「现在与最近收盘」）→ 实时大盘 `#mkt-live` → 五大资产速览 `#baro-assets` → A 股复盘 `#baro-ashare`（保留 `cnCover` 去重）。
-  2. **未来 · 待公布** `#sec-upcoming`：日程卡 `#baro-calendar`；标题晚报且有美股条目时为「今晚和明天盯什么」（`hasPmUsCalendar`），否则「今日全球与市场日程」。
-  3. **资料库** `#sec-library`：细分隔线 + 跳转胶囊 `#libNav`（`libraryNav`，只列页面上真实存在的区块：地图专题 / 事件主线 / 美联储与点阵图 / 国债收益率 / 海上咽喉 / 全部要闻），其后依次为主线进展 `#sec-threads` → 美联储与美国经济 `#sec-fed`（`#baro-fed` 利率预期 + SEP 点阵图 + 鹰鸽指数、`#baro-usmacro`）→ 全球数据 `#sec-baro` → 全部要闻 `#sec-all`。
-  - 快跳药丸：`回顶 / 要闻 / 市场 / 今晚盯什么 / 资料库 / 全部`（区块隐藏则不出）。手机 4-Tab 不变：「市场」显示 `#sec-briefing + #sec-upcoming + #sec-fed`，「数据」显示 `#sec-baro`，`#sec-library` 手机隐藏；`tabForTarget` 用 `TARGET_TAB` 表登记归属。
-- **五大资产速览**（`core-assets.js`）：`CORE_ASSET_SPECS` 一张表登记 A 股 / 美股 / 港股 / 黄金 / 汇率的取数顺序；`buildCoreAssets(ed, liveDoc, nowMs)` 产出 `{id, label, name, value, delta, basis, summary, jump}`。A 股、美股优先新鲜快轨（盘中写「盘中」，否则「M/D 收盘」），黄金主行上金所现货（元/克）、要点写国际金 COMEX 期货（美元/盎司）且两者口径分开写明，汇率涨跌为 0 时口径注明「休市或持平」；要点只拼现成数字，零 LLM、零投资建议，五行都缺则整卡不出。桌面四列（资产 / 最新与涨跌 / 口径 / 盘面要点），<640px 叠成两行。
+  1. **现在与最近收盘** `#sec-briefing`：时间轴胶囊 `#nowPill`（A 股或美股开盘 / 午休时为强调色「现在 · 进行中」，否则中性「现在与最近收盘」）→ 实时大盘 `#mkt-live` → 五大资产速览 `#baro-assets` → A 股复盘 `#baro-ashare`（保留 `cnCover` 去重）。桌面 ≥1200px 且日程有效行数 ≥4 时，`briefingLayoutMode` 判为 `"paired"`，`main.js` 把 `#baro-calendar` 移到 `#baro-ashare` 后，两卡按 7+5 同排；否则保持 `"stacked"`，日程回到 `#sec-upcoming`。
+  2. **未来 · 待公布** `#sec-upcoming`：日程卡 `#baro-calendar`；标题晚报且有美股条目时为「今晚和明天盯什么」（`hasPmUsCalendar`），否则「今日全球与市场日程」。卡上始终带 `data-cal-count`（实际渲染行数）与默认隐藏的 `.cal-tl-pill`；被配对进 `#sec-briefing` 时胶囊显示，留在本区时隐藏以避免与区头重复。
+  3. **资料库** `#sec-library`：桌面收敛为细分隔线下的单行紧凑跳转条（960–1379px 三列、≥1380px 六列，`.sec-h` 仅桌面视觉隐藏），其后依次为主线进展 `#sec-threads`（桌面按 1/2/4/5 张零孤儿铺满）→ 美联储与美国经济 `#sec-fed`（`#baro-fed` 在点阵图与鹰鸽指数并存时 2×2 对齐网格、`#baro-usmacro` 桌面 5×2 顶对齐）→ 全球数据 `#sec-baro` → 全部要闻 `#sec-all`。
+  - 快跳药丸：`回顶 / 要闻 / 市场 / 今晚盯什么 / 资料库 / 全部`（区块隐藏则不出；日程配对时「今晚盯什么」直达 `#baro-calendar`，堆叠时直达 `#sec-upcoming`）。手机 4-Tab 不变：「市场」显示 `#sec-briefing + #sec-upcoming + #sec-fed`，「数据」显示 `#sec-baro`，`#sec-library` 手机隐藏；`tabForTarget` 用 `TARGET_TAB` 表登记归属。
+- **桌面下半页密度**：所有紧凑规则只作用于 ≥960px（配对与美联储 2×2 网格 ≥1200px、主线零孤儿 ≥1280px）：`.sec` 垂直节奏 30px、卡片 16–18px 内边距，A 股通栏下半区在容器够宽时拆成领涨 / 领跌 / 政策三列，堆叠日程双列成组，全球市场按「全球股市 / 能源与大宗 / 贵金属与加密」分组；`#baro-fx` 已展示美元指数时 `#baro-markets` 不重复，缺汇率卡时自动回落。
+- **五大资产速览**（`core-assets.js`）：`CORE_ASSET_SPECS` 一张表登记 A 股 / 美股 / 港股 / 黄金 / 汇率的取数顺序；`buildCoreAssets(ed, liveDoc, nowMs)` 产出 `{id, label, name, value, delta, basis, summary, jump}`。A 股、美股优先新鲜快轨（盘中写「盘中」，否则「M/D 收盘」），黄金主行上金所现货（元/克）、要点写国际金 COMEX 期货（美元/盎司）且两者口径分开写明，汇率涨跌为 0 时口径注明「休市或持平」；要点只拼现成数字，零 LLM、零投资建议，五行都缺则整卡不出。桌面是五列 KPI 条（`.ca-head` 保留在 DOM、仅视觉隐藏），<640px 叠成两行。
 
 ## 日程三态与快轨
 

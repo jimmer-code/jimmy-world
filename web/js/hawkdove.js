@@ -18,7 +18,7 @@ function trendSvg(history, decisions) {
     .map((r) => [Date.parse(`${r?.[0]}T00:00:00Z`), num(r?.[1])])
     .filter(([t, v]) => Number.isFinite(t) && v != null);
   if (pts.length < 2) return "";
-  const W = 560, H = 116, L = 34, R = 46, T = 8, B = 32;
+  const W = 680, H = 128, L = 28, R = 44, T = 8, B = 28;
   const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
   const vals = pts.map((p) => p[1]).concat(0);
   const step = Math.max(...vals) - Math.min(...vals) > 4 ? 2 : 1;
