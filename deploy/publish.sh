@@ -58,7 +58,7 @@ if [[ $what == web || $what == all ]]; then
 fi
 if [[ $what == caddy ]]; then
   rsync -az deploy/world.caddy "$WEB_HOST:/tmp/world.caddy"
-  ssh "$WEB_HOST" 'sudo install -m 644 /tmp/world.caddy /etc/caddy/world.caddy && rm -f /tmp/world.caddy && sudo touch /var/log/caddy/world.access.log && sudo chown caddy:caddy /var/log/caddy/world.access.log && sudo chmod 640 /var/log/caddy/world.access.log && sudo caddy validate --config /etc/caddy/Caddyfile && sudo caddy reload --config /etc/caddy/Caddyfile'
+  ssh "$WEB_HOST" 'sudo install -m 644 /tmp/world.caddy /etc/caddy/world.caddy && rm -f /tmp/world.caddy && sudo touch /var/log/caddy/world.access.log && sudo chown caddy:caddy /var/log/caddy/world.access.log && sudo chmod 640 /var/log/caddy/world.access.log && sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy'
   echo "caddy 已更新并重载"
 fi
 if [[ $what == pipeline || $what == all ]]; then
