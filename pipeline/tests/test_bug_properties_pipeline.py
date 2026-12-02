@@ -670,7 +670,7 @@ def test_bug43_pick_top_reserves_a_slot_for_a_strong_china_story(china_imp, othe
     store = StoryMetaStore()
     stories = [_story(i, imp) for i, imp in enumerate(others)]
     stories.append(_story(99, china_imp, iso3="CHN"))
-    top = pick_top(stories, n=5, store=store)
+    top = pick_top(stories, n=5, store=store, perspective="china")
     assert 99 in top
 
 

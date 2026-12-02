@@ -345,6 +345,10 @@ input { caret-color: var(--accent); }
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); }
 .rail-h { font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.02em; padding: 8px 8px 6px; }
 .rail-rank { margin: 2px 8px 8px; }
+/* 要闻视角（世界大事 / 中国视角）+ 条数（前 5 / 前 10）：同一行两枚紧凑分段，右栏与手机卡片流共用 */
+.lens-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.lens-bar .seg-sm > button { padding: 0 11px; }
+.lens-bar .seg-limit > button { padding: 0 10px; font-variant-numeric: tabular-nums; }
 
 /* 地区联动：选了地区后要闻页签顶部的筛选条（「亚洲 · 7 件」+ 回到全球） */
 .rail-region { display: flex; align-items: center; gap: 8px; margin: 4px 8px 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); font-size: var(--fs-sm); }
@@ -477,9 +481,9 @@ input { caret-color: var(--accent); }
 
 /* 极简评分条：收起一行（重要度 / 关注度），展开看四个维度 */
 .d-score { margin-top: 12px; border-radius: var(--r-md); background: var(--fill-2); }
-.d-score > summary { display: flex; align-items: center; gap: 14px; padding: 9px 12px; border-radius: var(--r-md); cursor: pointer; list-style: none; }
+.d-score > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 9px 12px; border-radius: var(--r-md); cursor: pointer; list-style: none; }
 .d-score > summary::-webkit-details-marker { display: none; }
-.ds-p { display: inline-flex; align-items: baseline; gap: 5px; }
+.ds-p { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .ds-p em { font-style: normal; font-size: var(--fs-xs); color: var(--ink-2); }
 .ds-p b { font-size: var(--fs-md); font-weight: 600; }
 .ds-u { font-family: var(--font-ui); font-size: 10px; font-weight: 400; color: var(--ink-3); }
@@ -1314,12 +1318,20 @@ body[data-mtab="globe"] .globe { position: relative; inset: auto; flex: 1; min-h
   .gc-more-h .num { font-size: var(--fs-sm); color: var(--ink-2); }
   .gc-more-s { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4; }
   .gc-more-cta { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); font-weight: 600; color: var(--accent-ink); }
+.gc-ctl { padding: 0 var(--gutter) 6px; }
+  .gc-ctl .seg { padding: 2px; }
+  .gc-ctl .seg-sm > button { height: 26px; padding: 0 10px; font-size: var(--fs-xs); }
 .gc-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 2px var(--gutter) 0; min-height: 26px; }
   .gc-ctx { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gc-dots { display: flex; align-items: center; justify-content: center; gap: 5px; }
 .gc-dot { position: relative; width: 6px; height: 6px; border-radius: 999px; background: var(--fill-hi); transition: width 220ms var(--ease-out), background-color 180ms var(--ease-out); }
   .gc-dot::after { content: ""; position: absolute; inset: -9px -7px; }
   .gc-dot[aria-current="true"] { width: 18px; background: var(--accent); }
+  /* 前 10 时圆点收紧：10 枚 + 当前长条在 375px 屏上不超过 ~95px */
+  .gc-dots.is-dense { gap: 4px; }
+  .gc-dots.is-dense .gc-dot { width: 5px; height: 5px; }
+  .gc-dots.is-dense .gc-dot::after { inset: -14px -2px; }
+  .gc-dots.is-dense .gc-dot[aria-current="true"] { width: 12px; }
 .gc-all-btn { justify-self: end; display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px; font-size: var(--fs-sm); font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
 
   /* Tab 2 · 要闻（顶部分段：要闻 / 主线；去套娃圆角外框） */

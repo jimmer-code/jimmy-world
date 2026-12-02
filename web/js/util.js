@@ -12,11 +12,11 @@ export const catOf = (c) => (CAT[c] ? c : "politics");
 export const ccls = (cat) => `cc-${cat === null ? "neutral" : catOf(cat)}`; // 模板用：class="cc-…" 带出整组类别色变量
 export const mapIso = (iso) => (iso === "TWN" || iso === "HKG" || iso === "MAC" ? "CHN" : iso); // 地图因素材把台港澳并入中国
 
-// 按「五件大事」名次优先、其次重要度排序；右栏榜单与全部要闻共用（scoreOf 供不同口径覆写）
+// 按当前榜单名次优先、其次重要度排序；右栏榜单与全部要闻共用（scoreOf 供不同口径覆写）
 export function sortIdsByRank(ids, byId, topRank, scoreOf = (s) => Number(s?.imp) || 0) { const rank = (id) => (topRank?.has(id) ? topRank.get(id) : 99);
   return [...ids].sort((a, b) => rank(a) - rank(b) || scoreOf(byId?.get(b)) - scoreOf(byId?.get(a)));
 }
-// 地图事件排序权重：五件大事名次越高越靠前，其余按编辑重要度
+// 地图事件排序权重：当前榜单名次越高越靠前，其余按编辑重要度
 export const prioByRank = (s, topRank) => (topRank?.has(s.id) ? 100 - topRank.get(s.id) : 0) + (Number(s.imp) || 0);
 
 export const REGIONS = [
@@ -116,11 +116,28 @@ export function sev(s) { const v = s?.severity;
   if (v === "normal") return null; const imp = num(s?.imp) ?? (num(s?.scores?.importance) != null ? num(s.scores.importance) / 10 : null);
   return imp != null && imp >= 7 ? { zh: "重点", cls: "high" } : null;
 }
-// 「最热关注」前 5 件：新版次 ed.hot 优先；旧版次按热度推算（无 scores 时即报道篇数），优先多人报道（n ≥ 2）的
-export function hotIds(ed) { const stories = (ed?.stories || []).filter((s) => s && s.id != null);
-  const have = new Set(stories.map((s) => s.id)); const given = (Array.isArray(ed?.hot) ? ed.hot : []).filter((id) => have.has(id)).slice(0, 5);
-  if (given.length) return given; const byHeat = (a, b) => heatScore(b) - heatScore(a) || (impScore(b) ?? 0) - (impScore(a) ?? 0);
-  const multi = stories.filter((s) => (num(s.n) ?? 0) >= 2); return (multi.length >= 5 ? multi : stories).slice().sort(byHeat).slice(0, 5).map((s) => s.id);
+// 要闻双视角：世界大事（默认）/ 中国视角。key 是版次里的排好序的榜单，旧版次没有时用 seed + rank 现场排：
+// 世界大事接旧 ed.top 再按重要度补齐；中国视角按 importance_china，旧版次退回「重要度 + 涉华 + 市场影响」的确定性代理分
+const chinaProxy = (s) => (impScore(s) ?? 0) + (s?.is_china ? 20 : 0) + 2 * (num(s?.scores?.market) ?? 0);
+export const LENS_SPEC = {
+  world: { zh: "世界大事", key: "top_world", seed: (ed) => ed?.top, rank: (s) => impScore(s) ?? 0, score: (s) => impScore(s) },
+  china: { zh: "中国视角", key: "top_china", seed: () => [], rank: (s) => num(s?.scores?.importance_china) ?? chinaProxy(s), score: (s) => num(s?.scores?.importance_china) ?? impScore(s) },
+};
+export const TOP_LIMITS = [5, 10];
+export const lensOf = (lens) => (LENS_SPEC[lens] ? lens : "world");
+export const topLimitOf = (n) => (TOP_LIMITS.includes(Number(n)) ? Number(n) : 5);
+export const lensScore = (s, lens = "world") => LENS_SPEC[lensOf(lens)].score(s);
+export const lensHeadline = (ed, lens = "world") => String((lensOf(lens) === "china" && ed?.headline_china) || ed?.headline || "");
+export function lensTopIds(ed, lens = "world", limit = 5) { const spec = LENS_SPEC[lensOf(lens)];
+  const stories = (ed?.stories || []).filter((s) => s && s.id != null); const have = new Set(stories.map((s) => s.id));
+  const valid = (ids) => (Array.isArray(ids) ? ids : []).filter((id) => have.has(id)); const given = valid(ed?.[spec.key]);
+  const ids = given.length ? given : [...valid(spec.seed(ed)), ...stories.slice().sort((a, b) => spec.rank(b) - spec.rank(a)).map((s) => s.id)];
+  return [...new Set(ids)].slice(0, topLimitOf(limit));
+}
+// 右栏 / 手机卡片共用的视角 + 条数切换（data-lens / data-top-limit 由 router.js 统一分发）
+export function lensControls(lens, limit, cls = "") { const btn = (attr, v, label, on) => `<button type="button" ${attr}="${v}" aria-pressed="${on}">${label}</button>`;
+  return `<div class="lens-bar${cls ? ` ${cls}` : ""}"><div class="seg seg-sm" role="group" aria-label="要闻视角">${Object.entries(LENS_SPEC).map(([id, s]) => btn("data-lens", id, s.zh, id === lens)).join("")}</div>`
+    + `<div class="seg seg-sm seg-limit" role="group" aria-label="显示条数">${TOP_LIMITS.map((n) => btn("data-top-limit", n, `前 ${n}`, n === limit)).join("")}</div></div>`;
 }
 
 export function oneSentence(text, max = 60) { const t = String(text ?? "").trim();

@@ -4,7 +4,7 @@
 //   3D 地球 = d3.geoOrthographic，平面图 = d3.geoNaturalEarth1；切换时用 geoProjectionMutator 把两种投影逐帧插值，地球平滑摊开成平面。
 // 画面：星空 / 球底投影 / 大气光晕 / 径向渐变海洋 / 经纬网 / 陆地与国界 / 晨昏线 / 球体明暗与边缘光，颜色全部读 CSS 变量（--g-*）。
 // 交互：拖拽旋转带惯性、滚轮与双指缩放（有阻尼和上下限）、闲置极缓自转、沿球面大圆飞行、悬停毛玻璃浮卡、点国家开该国事件列表。
-// 标记：只画正面可见的点并在球缘渐隐；五件大事编号图钉、同城聚合气泡、防碰撞标签、拱起的大圆关联弧线与光流、专题图层。
+// 标记：只画正面可见的点并在球缘渐隐；当前视角前 5 / 前 10 编号图钉、同城聚合气泡、防碰撞标签、拱起的大圆关联弧线与光流、专题图层。
 import { clamp, isDesktop, reducedMotion, CAT_KEYS, makeGeo, mapIso, REGION_BOX } from "./util.js"; import { buildLanes } from "./lanes.js";
 import { HOME, FLAT_LNG, ZOOM, NE_X, antisolar, makeStars, createProjection } from "./map/projection.js"; import { AUTO_SPEED, AUTO_IDLE, INERTIA_TAU, createCamera, dispatchRegion } from "./map/camera.js";
 import { createTooltip } from "./map/tooltip.js"; import { createThemes } from "./map/themes/index.js";
@@ -26,7 +26,7 @@ export function createMap({ el, on }) { const canvas = document.createElement("c
     autoHold: false, lastInteract: 0, autoOn: store.get(AUTO_KEY) ? store.get(AUTO_KEY) === "on" : !reducedMotion(), autoSpeed: 0, autoTimer: 0,
     raf: 0, settleTimer: 0, last: 0, lastDraw: 0, inView: true, pal: null, stars: makeStars(240), anti: antisolar(), nightRings: null,
     blocks: [], blocksAt: 0, dbgLayout: null, hits: [], pinPos: new Map(), tip: null, lastScroll: 0, textCache: new Map(),
-    ed: null, isLatest: true, stories: [], byId: new Map(), topRank: new Map(), feats: [], LAND: null, bboxes: [], storyIso: new Map(), threadIso: new Set(),
+    ed: null, isLatest: true, lens: "world", stories: [], byId: new Map(), topRank: new Map(), feats: [], LAND: null, bboxes: [], storyIso: new Map(), threadIso: new Set(),
     // countryMarks：[{iso, zh, n, lng, lat, region}]
     // cardIds：本帧画了标题卡的事件
     lanes: [], geo: null, mountedCountries: null, groupsCache: null, countryMarks: [], cardIds: new Set(), cardLayoutCache: null,
@@ -137,8 +137,8 @@ export function createMap({ el, on }) { const canvas = document.createElement("c
   setInterval(() => { rc.anti = antisolar(); rc.nightRings = null; invalidate(); }, 60e3);
 
   const api = {
-    mount(edition, countries, { isLatest = true } = {}) { rc.ed = edition; rc.isLatest = isLatest; const all = (edition.stories || []).filter((s) => s && s.id != null); rc.byId = new Map(all.map((s) => [s.id, s]));
-      rc.topRank = new Map((edition.top || []).filter((id) => rc.byId.has(id)).slice(0, 5).map((id, i) => [id, i])); rc.stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)); rc.storyIso = new Map();
+    mount(edition, countries, { isLatest = true, top = edition.top, lens = "world" } = {}) { rc.ed = edition; rc.isLatest = isLatest; rc.lens = lens; const all = (edition.stories || []).filter((s) => s && s.id != null); rc.byId = new Map(all.map((s) => [s.id, s]));
+      rc.topRank = new Map((top || []).filter((id) => rc.byId.has(id)).map((id, i) => [id, i])); rc.stories = all.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)); rc.storyIso = new Map();
       for (const s of all) { const iso = mapIso(s.iso3); if (iso) { if (!rc.storyIso.has(iso)) rc.storyIso.set(iso, []); rc.storyIso.get(iso).push(s.id); } }
       rc.lanes = (edition.data?.chokepoints || []).length ? buildLanes(edition.data.chokepoints) : []; rc.st.focusQ = null;
       if (countries !== rc.mountedCountries) { rc.feats = (countries?.features || []).filter((f) => f.properties?.iso);
@@ -149,6 +149,8 @@ export function createMap({ el, on }) { const canvas = document.createElement("c
       Object.assign(rc.v, rc.viewMode === "globe" ? { lng: HOME.lng, lat: HOME.lat, zoom: 1 } : { lng: FLAT_LNG, lat: 10, zoom: 1 }); rc.zoomTarget = 1; rc.lastInteract = performance.now() - AUTO_IDLE + 1400; rc.camera.scheduleAuto(1460); resize();
     },
     geo: () => rc.geo,
+    // 切换视角 / 前 5·前 10：只换编号与标题卡，不动镜头
+    setTop(ids, lens = rc.lens) { rc.lens = lens; rc.topRank = new Map((ids || []).filter((id) => rc.byId.has(id)).map((id, i) => [id, i])); rc.groupsCache = null; rc.cardLayoutCache = null; rc.tt.hideTip(true); invalidate(); },
     setMode(m) { rc.st.mode = m; rc.st.focusQ = null; rc.st.hoverIso = null; rc.groupsCache = null; rc.cardLayoutCache = null; rc.tt.hideTip(true); rc.blocksAt = 0; invalidate(); },
     // 地区状态以 main.js 为准：fly:false 也同步 rc.st.region（以前主线等处只改 main，地图留在旧地区）。
     // 不再对同地区短路：已放大或选中国家后再点同一地区（尤其「全球」）要能飞回该地区默认视角。

@@ -1,10 +1,12 @@
-// 手机地球首屏底部横向联动五件大事卡：原生 CSS Scroll Snap 滑轨 + 滑卡实时飞转地球 + 点卡直达全屏详情。
-import { CAT, REGION_ZH, ccls, catOf, esc, icon, isDesktop, oneSentence, scrollBehavior, impScore, usefulWhy } from "./util.js";
+// 手机地球首屏底部横向联动要闻卡（当前视角前 5 / 前 10）：原生 CSS Scroll Snap 滑轨 + 滑卡实时飞转地球 + 点卡直达全屏详情。
+import { CAT, REGION_ZH, ccls, catOf, esc, icon, isDesktop, oneSentence, scrollBehavior, usefulWhy, LENS_SPEC, lensOf, topLimitOf, lensScore, lensControls } from "./util.js";
 import { storyTimeHTML } from "./timefmt.js";
 
 // 纯函数：按当前主线 / 地区 / 全局状态产出卡片列表，供组件与 Node 回归测试共用。
-export function buildCardDeck({ ctx, region = "global", thread = null, sortIds, threadById, threadIds } = {}) {
-  if (!ctx?.stories?.length) return { label: "今日五件大事", items: [], total: 0, kind: "top" };
+// 全局取 ctx.top（main.js 已按视角与条数算好），topLimit 再兜一次上限。
+export function buildCardDeck({ ctx, region = "global", thread = null, lens = ctx?.lens, topLimit = ctx?.topLimit, sortIds, threadById, threadIds } = {}) {
+  const zh = LENS_SPEC[lensOf(lens)].zh, n = topLimitOf(topLimit);
+  if (!ctx?.stories?.length) return { label: zh, items: [], total: 0, kind: "top" };
   const { byId, top, stories } = ctx;
   if (thread && threadById && threadIds) {
     const th = threadById(thread);
@@ -25,15 +27,16 @@ export function buildCardDeck({ ctx, region = "global", thread = null, sortIds, 
     const ids = sortIds ? sortIds(inRg.map((s) => s.id)) : inRg.map((s) => s.id);
     return {
       label: `${rg}要闻`,
-      items: ids.slice(0, 5).map((id) => byId.get(id)).filter(Boolean),
+      items: ids.slice(0, n).map((id) => byId.get(id)).filter(Boolean),
       total: inRg.length,
       kind: "region",
     };
   }
-  const leadIds = top.length ? top : stories.slice(0, 5).map((s) => s.id);
+  const leadIds = top?.length ? top : stories.map((s) => s.id);
+  const items = leadIds.slice(0, n).map((id) => byId.get(id)).filter(Boolean);
   return {
-    label: "今日五件大事",
-    items: leadIds.map((id) => byId.get(id)).filter(Boolean),
+    label: `${zh}前 ${items.length}`,
+    items,
     total: stories.length,
     kind: "top",
   };
@@ -161,6 +164,8 @@ export function createMobileCards({ el, state, map, drawer, onOpenAll, onOpenThr
       ctx: state.ctx,
       region: state.region,
       thread: state.thread,
+      lens: state.lens,
+      topLimit: state.topLimit,
       sortIds: drawer.sortIds,
       threadById: drawer.threadById,
       threadIds: drawer.threadIds,
@@ -176,7 +181,7 @@ export function createMobileCards({ el, state, map, drawer, onOpenAll, onOpenThr
     const cardsHtml = items.map((s, i) => {
       const cat = CAT[catOf(s.cat)];
       const rank = isTop ? `<span class="gc-rank">${i + 1}</span>` : `<i class="dotc" aria-hidden="true"></i>`;
-      const lead = oneSentence(s.brief, 52); const imp = impScore(s); const why = usefulWhy(s.why);
+      const lead = oneSentence(s.brief, 52); const imp = lensScore(s, state.lens); const why = usefulWhy(s.why);
       return `<article class="gc-slide" role="group" aria-roledescription="slide" aria-label="第 ${i + 1} 件，共 ${items.length} 件" data-idx="${i}" data-story-id="${s.id}">
         <button type="button" class="gc-card ${ccls(s.cat)}" data-story="${s.id}">
           <span class="gc-top">${rank}<span class="gc-cat">${esc(cat)}</span>${imp != null ? `<span class="gc-imp num">重要度 ${(imp / 10).toFixed(1)}</span>` : ""}${s.place ? `<span class="gc-place">${esc(s.place)}</span>` : ""}${storyTimeHTML(s, { latestEdition: state.ctx.isLatest, className: "gc-time story-time num" })}<span class="gc-pos num">${i + 1} / ${items.length}</span></span>
@@ -200,10 +205,12 @@ export function createMobileCards({ el, state, map, drawer, onOpenAll, onOpenThr
       `<button type="button" class="gc-dot" data-gc-dot="${i}" aria-label="第 ${i + 1} 件：${esc(s.title)}" aria-current="${i === 0}"></button>`).join("");
 
     el.setAttribute("aria-label", label);
-    el.innerHTML = `<div class="gc-track" tabindex="0" role="group" aria-label="${esc(label)}卡片">${cardsHtml}${moreCard}</div>
+    // 视角 / 条数切换只在全局与地区卡片流出现；主线卡片流与它无关
+    const ctl = kind === "thread" ? "" : lensControls(state.lens, state.topLimit, "gc-ctl");
+    el.innerHTML = `${ctl}<div class="gc-track" tabindex="0" role="group" aria-label="${esc(label)}卡片">${cardsHtml}${moreCard}</div>
       <div class="gc-foot">
-        <span class="gc-ctx">${esc(label)}</span>
-        <nav class="gc-dots" aria-label="选择要闻卡片">${dotsHtml}</nav>
+        <span class="gc-ctx">${isTop ? "" : esc(label)}</span>
+        <nav class="gc-dots${items.length > 6 ? " is-dense" : ""}" aria-label="选择要闻卡片">${dotsHtml}</nav>
         <button type="button" class="gc-all-btn" data-gc-all="${kind === "thread" ? "threads" : "feed"}">全部 <span class="num">${total}</span>${icon("chevR", 14)}</button>
       </div>
       <p class="sr" role="status" aria-live="polite" data-gc-status></p>`;

@@ -233,7 +233,7 @@ def test_ensure_headline_rewrites_when_misaligned_with_top():
 
 def test_prompts_require_key_numbers_and_top_alignment():
     assert "20%" in stories.SYS_C
-    assert "五件大事候选" in stories.SYS_D
+    assert "世界大事候选" in stories.SYS_D and "中国视角候选" in stories.SYS_D
     assert "[分析/评论]" in stories.SYS_D
 
 

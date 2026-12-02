@@ -13,7 +13,7 @@ from ..llm import LLMClient, LLMError
 from ..validate import fact_view
 from .context import CJK, StoryMetaStore, _is_num, _log, default_store, is_analysis_story
 from .prompts import SYS_D, SYS_FILL, _FILL_FIELDS
-from .rank import _BJ, _by_rank, _is_multi_source, _parse_iso, norm_text, published_age_hours
+from .rank import _BJ, _by_rank, _is_multi_source, _parse_iso, norm_text, pick_top, published_age_hours
 
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -293,6 +293,9 @@ def ensure_headline(
     stories: Sequence[dict],
     top: Sequence[int] | None = None,
     layers: dict | None = None,
+    *,
+    label: str = "世界大事",
+    tag: str = "D-headline",
 ) -> str:
     headline = norm_text(headline)
     aligned = _headline_aligned_with_top(headline, stories, top)
@@ -312,13 +315,13 @@ def ensure_headline(
         fact_lines = (fact_view(layers).get("lines") or [])[:6]
         if fact_lines:
             facts = "\n已核实行情事实：\n" + "\n".join(f"- {t}" for t in fact_lines)
-    reason = "原标题提到的新闻不在本期五件大事里，请严格围绕下面五件大事与已核实行情重写" if not aligned else "请按字数要求改写"
+    reason = f"原标题提到的新闻不在本期{label}里，请严格围绕下面候选事件与已核实行情重写" if not aligned else "请按字数要求改写"
     try:
         doc = client.chat_json(
-            "你是中文编辑。把给定内容改写成 40-80 个汉字的本期世界与市场总述，"
-            "具体、直白、信息密度高，不要标题党；核心新闻事件必须出自给定的五件大事。只输出 JSON：{\"headline\":\"\"}",
+            f"你是中文编辑。把给定内容改写成 40-80 个汉字的本期{label}总述，"
+            "具体、直白、信息密度高，不要标题党；核心新闻事件必须出自给定候选事件。只输出 JSON：{\"headline\":\"\"}",
             f"原标题：{headline}\n改写要求：{reason}\n本期五件大事：\n{titles}{facts}",
-            "D-headline",
+            tag,
         )
         text = norm_text(str(doc.get("headline") or ""))
         if text:
@@ -326,7 +329,7 @@ def ensure_headline(
     except LLMError as exc:
         _log(f"  stories: 改写 headline 失败（{exc}）")
     headline = fit_headline(headline)
-    _log(f"  stories: headline {len(headline)} 字（对齐={aligned}）")
+    _log(f"  stories: {label} headline {len(headline)} 字（对齐={aligned}）")
     return headline
 
 
@@ -353,6 +356,7 @@ def _d_line(
     generated: str | None,
     *,
     top_candidate: bool | None = None,
+    china_candidate: bool = False,
     store: StoryMetaStore | None = None,
 ) -> str:
     """D 步每条事件：编号. [五件大事候选] [N家媒体/M篇] [北京时间] [新鲜度] [状态] 标题｜简介｜地点。
@@ -360,7 +364,9 @@ def _d_line(
     store = store or default_store()
     superseded = bool(store.get(story).superseded)
     is_top_cand = (rank <= 5 and not superseded) if top_candidate is None else top_candidate
-    tags = ["[五件大事候选]"] if is_top_cand else []
+    tags = ["[世界大事候选]"] if is_top_cand else []
+    if china_candidate and not superseded:
+        tags.append("[中国视角候选]")
     unique = int(story.get("sources_unique") or 0)
     total = int(story.get("n") or 0)
     if unique > 0:
@@ -391,19 +397,11 @@ def step_d(
 ) -> dict:
     store = store or default_store()
     ranked = _by_rank(stories)
-    top_cand_ids: set[int] = set()
-    for story in ranked:
-        if len(top_cand_ids) >= 5:
-            break
-        if _is_multi_source(story) and not store.get(story).superseded and not is_analysis_story(story, store):
-            top_cand_ids.add(story["id"])
-    for story in ranked:
-        if len(top_cand_ids) >= 5:
-            break
-        if story["id"] not in top_cand_ids and not store.get(story).superseded:
-            top_cand_ids.add(story["id"])
+    world_ids = set(pick_top(stories, n=5, store=store, perspective="world"))
+    china_ids = set(pick_top(stories, n=5, store=store, perspective="china"))
     lines = "\n".join(
-        _d_line(s, rank, prev, generated, top_candidate=(s["id"] in top_cand_ids), store=store)
+        _d_line(s, rank, prev, generated, top_candidate=(s["id"] in world_ids),
+                china_candidate=(s["id"] in china_ids), store=store)
         for rank, s in enumerate(ranked, 1)
     )
     context = previous_context(prev)

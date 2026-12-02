@@ -39,7 +39,7 @@ from .prompts import SYS_C, SYS_C_DEEP, SYS_CAUSE, SYS_D, SYS_FILL
 from .rank import (
     CJK, _BJ, _STALE_HOURS, _SUPERSEDED_FACTOR, _SUPERSEDED_RANK_PENALTY, _by_rank, _heat_of, _imp,
     _importance_of, _is_multi_source, _is_num, _media_key, _parse_iso, _published_factor,
-    _reindex_stories, _resort, _text_for_item, _uncapped_importance_of, apply_staleness_decay, char_set,
+    _reindex_stories, _resort, _score_of, _text_for_item, _uncapped_importance_of, apply_staleness_decay, char_set,
     cluster_and_rank, compute_heat, imp_from_importance, jaccard, norm_text, pick_hot, pick_top,
     published_age_hours,
 )
@@ -137,7 +137,7 @@ def build(
     edition: str,
     generated: str,
 ) -> dict:
-    """跑聚类→A 股线索→C→去重→D→终排，返回 {stories, links, threads, headline, top, data_notes, stats}。"""
+    """跑聚类→A 股线索→C→去重→D→终排，返回 {stories, links, threads, headline, headline_china, top, top_world, top_china, data_notes, stats}。"""
     store = StoryMetaStore()
     jev = JevClient()
 
@@ -200,31 +200,37 @@ def build(
     apply_staleness_decay(stories, generated, store=store)
     links, threads, prev_map = _reindex_stories(stories, links, threads, prev_map)
 
-    # 最终 deep 席位：多源优先的 importance 前 DEEP_STORIES 名
-    final_order = sorted(stories, key=lambda s: -_importance_of(s))
-    multi = [s for s in final_order if _is_multi_source(s)]
-    deep_final = {s["id"] for s in (multi + [s for s in final_order if not _is_multi_source(s)])[: config.DEEP_STORIES]}
+    top_world = pick_top(stories, n=config.TOP_EXPANDED_MAX, store=store, perspective="world")
+    top = top_world[:5]
+    top_china = pick_top(stories, n=config.TOP_EXPANDED_MAX, store=store, perspective="china")
+    hot = pick_hot(stories)
+    lead_ids = set(top) | set(top_china[:5])
+
+    # 最终 deep 席位：双视角前 5 必占深卡，其余按双视角高分与多源优先补足至 DEEP_STORIES
+    final_order = sorted(stories, key=lambda s: -max(_importance_of(s), _score_of(s, "china")))
+    extra = [s for s in final_order if s["id"] not in lead_ids]
+    multi = [s for s in extra if _is_multi_source(s)]
+    single = [s for s in extra if not _is_multi_source(s)]
+    deep_final = set(lead_ids) | {s["id"] for s in (multi + single)[: max(0, config.DEEP_STORIES - len(lead_ids))]}
     for story in stories:
         tier = "deep" if story["id"] in deep_final else "brief"
         if tier == "brief" and story.get("tier") == "deep":
             story["market_reaction"] = ""
             story["watch_next"] = ""
         story["tier"] = tier
-
-    top = pick_top(stories, store=store)
-    hot = pick_hot(stories)
-    for story in stories:  # 兜底：进 top 的事件一定是 deep
-        if story["id"] in top and story["tier"] != "deep":
-            story["tier"] = "deep"
     # 重排后新晋 deep / top、但卡片是按 brief 写的（两个深度字段都空）→ 定向补写，不留空壳等闸门降级
     hollow = [s for s in stories if s.get("tier") == "deep" and deep_fields_empty(s)]
     if hollow:
         filled = fill_deep_fields(client, [(s["id"], _story_block(s)) for s in hollow], layers, tag="D-fill")
         for story in hollow:
             _apply_fill(story, filled.get(story["id"], {}))
-    name_thread_causes(client, stories, top)  # 行情卡点明同主线的政策起因
+    name_thread_causes(client, stories, list(dict.fromkeys([*top, *top_china[:5]])))  # 行情卡点明同主线的政策起因
     apply_severity(stories)  # 语义化紧急程度，与 imp 解耦，urgent 每版封顶 3 件
     headline = ensure_headline(client, str(meta.get("headline") or ""), stories, top=top, layers=layers)
+    headline_china = ensure_headline(
+        client, str(meta.get("headline_china") or ""), stories, top=top_china[:5], layers=layers,
+        label="中国视角与市场", tag="D-headline-china",
+    )
     _log(
         f"  stories: D 步关联 {len(links)} 条、主线 {len(threads)} 条、"
         f"对上上一版 {len(prev_map)} 件（{_seconds(started)}）"
@@ -236,7 +242,10 @@ def build(
         "links": links,
         "threads": threads,
         "headline": headline,
+        "headline_china": headline_china,
         "top": top,
+        "top_world": top_world,
+        "top_china": top_china,
         "hot": hot,
         "data_notes": data_notes,
         "prev_map": prev_map,

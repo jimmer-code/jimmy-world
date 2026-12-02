@@ -27,7 +27,8 @@ FORBIDDEN_VALIDATION_DEPS = ("stories", "edition", "layers", "data_notes")
 FORBIDDEN_LAYERS_DEPS = ("stories", "edition", "validate", "validation", "data_notes")
 FORBIDDEN_STORIES_DEPS = ("layers",)
 FORBIDDEN_PURE_IMPORTS = ("urllib", "http", "requests", "httpx", "socket")
-FILE_LINE_CAP = 460
+VALIDATION_LINE_CAP = 460
+STORIES_LINE_CAP = 450
 FACADE_LINE_CAP = 120
 
 
@@ -144,9 +145,12 @@ def test_refactored_packages_file_size_caps():
         + sorted(LAYERS.glob("*.py"))
         + sorted(STORIES.glob("*.py"))
     )
+    story_files = sorted(STORIES.glob("*.py"))
+    assert len(story_files) == 8, "stories/ 固定为 8 个模块，不能靠新增文件逃避拆分"
     for path in targets:
         lines = _line_count(path)
-        assert lines <= FILE_LINE_CAP, f"{path} 有 {lines} 行，超过 {FILE_LINE_CAP} 行上限"
+        cap = STORIES_LINE_CAP if path.parent == STORIES else VALIDATION_LINE_CAP
+        assert lines <= cap, f"{path} 有 {lines} 行，超过 {cap} 行上限"
 
 
 def test_validate_facade_stays_thin():

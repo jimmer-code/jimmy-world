@@ -14,9 +14,10 @@
 
 - **顶栏（52px）**：品牌 + 版次徽章 + `‹ [日期 早/晚报] ›` 翻页与往期弹层 + 赞赏 + 更新日志 + 主题切换。面向观众只公开每日早报（09:00）、晚报（21:00）及当前最新一期（`util.publicEditions`）。
 - **首屏**：一句话总述 → 匀速跑马灯脉搏条（带日期/口径，黄金优先显示 `gold_cny` 上海黄金元/克，可暂停）→ 全宽地球舞台（3D `geoOrthographic` ↔ 平面 `geoNaturalEarth1` 900ms 变形，初始朝东经 105° 北纬 24°；专题：`要闻 / 航运 / 股市`）。
-  - **地球 ↔ 五件大事双向枢纽**：全球视图下五件大事的图钉与标题卡带 1–5 编号（图钉半径随重要度 8→10.5px，数字用 `--c-*-on`），与右栏 / 手机卡片流编号一致；地区与主线视图不编号。右栏悬停 → `map.hover(id)` 高亮地球；地球悬停 → `on.hover(id)` 给右栏同 `data-story` 卡加 `.is-hover`。五件大事卡直接显示「重要度 X.X」中性小胶囊（`impScore/10`）与一句「影响」（`usefulWhy(s.why)`，空或套话不出），手机 `.gc-card` 同步。
-  - **桌面（≥960px）**：地球铺满舞台，右栏（`--rail-w`）悬浮玻璃面板（三页签：`要闻[五件大事/最热关注] / 市场 / 主线`），地球通过 `#map[data-inset="#rail"]` 扣除右栏宽度；首屏以下点击事件滑出宽阅读抽屉 `#reader`（锁滚动不改 `scrollY`），首屏内点选在右栏原位切换。
-  - **手机（<960px）**：`100dvh` 底部 4 格 Tab Bar（`地球 / 要闻 / 市场 / 数据`），地球屏底带横向 `scroll-snap` 五件大事联动卡，全屏 `100dvh` 详情抽屉 `#sheet`（支持返回栈与下拉关闭）；画布直通 `touch-action: none` 无手势冲突。
+  - **双视角 + 前 5 / 前 10**：首页榜单分「世界大事」（默认，每次打开都回到它）与「中国视角」两个视角，`前 5 / 前 10` 记在 `localStorage["jworld.topLimit"]`。规则只登记在 `util.js` 的 `LENS_SPEC` 表：`lensTopIds(ed, lens, limit)` 取 `top_world` / `top_china`，旧版次世界大事接 `ed.top` 再按 `impScore` 补齐、中国视角按 `importance_china`（再旧则「重要度 + 涉华 + 市场影响」确定性代理分）；`lensHeadline` 中国视角取 `headline_china`，缺省回退 `headline`；`lensScore` 中国视角取 `importance_china`，缺省回退 `impScore`。
+  - **地球 ↔ 榜单双向枢纽**：全球视图下当前榜单的图钉带 1–N 编号，与右栏 / 手机卡片流编号一致；桌面标题卡最多 5 张（`layoutCards` 只排前 5），前 10 时 #6–#10 画成 7px 编号小图钉（前 5 图钉随重要度 8→10.5px，数字用 `--c-*-on`），同样可点、可悬停；地区与主线视图不编号。右栏悬停 → `map.hover(id)` 高亮地球；地球悬停 → `on.hover(id)` 给右栏同 `data-story` 卡加 `.is-hover`。榜单卡显示当前视角的「重要度 X.X」中性小胶囊（`lensScore/10`）与一句「影响」（`usefulWhy(s.why)`，空或套话不出），手机 `.gc-card` 同步；详情评分条有中国视角分时并列「世界重要度 / 中国视角重要度」。
+  - **桌面（≥960px）**：地球铺满舞台，右栏（`--rail-w`）悬浮玻璃面板（三页签：`要闻[世界大事/中国视角 · 前 5/前 10] / 市场 / 主线`），地球通过 `#map[data-inset="#rail"]` 扣除右栏宽度；首屏以下点击事件滑出宽阅读抽屉 `#reader`（锁滚动不改 `scrollY`），首屏内点选在右栏原位切换。
+  - **手机（<960px）**：`100dvh` 底部 4 格 Tab Bar（`地球 / 要闻 / 市场 / 数据`），地球屏底带横向 `scroll-snap` 要闻联动卡（卡片上方一行 `世界大事/中国视角 · 前 5/前 10`，前 10 时圆点收紧为 `.gc-dots.is-dense`），「要闻」页同一套切换，全屏 `100dvh` 详情抽屉 `#sheet`（支持返回栈与下拉关闭）；画布直通 `touch-action: none` 无手势冲突。
 - **首屏以下三层时间轴**（顶部总述 + 脉搏条不变）：
   1. **现在与最近收盘** `#sec-briefing`：时间轴胶囊 `#nowPill`（A 股或美股开盘 / 午休时为强调色「现在 · 进行中」，否则中性「现在与最近收盘」）→ 实时大盘 `#mkt-live` → 五大资产速览 `#baro-assets` → A 股复盘 `#baro-ashare`（保留 `cnCover` 去重）。
   2. **未来 · 待公布** `#sec-upcoming`：日程卡 `#baro-calendar`；标题晚报且有美股条目时为「今晚和明天盯什么」（`hasPmUsCalendar`），否则「今日全球与市场日程」。
@@ -36,6 +37,7 @@
 
 ## 跨模块与构建硬契约
 
+- **视角 / 条数联动**：`main.js` 持有 `state.lens` / `state.topLimit`；`[data-lens]` / `[data-top-limit]` 经 `router.js` 调 `setLens` / `setTopLimit`，只重算 `state.ctx.top` / `topRank`，再同步 `#headline`、`map.setTop(ids)`（不动镜头）、右栏（`.tcards[data-seq=lens]`）、全部要闻编号、手机卡片与 `#mapLegend`；详情上一件 / 下一件跟随当前 5 或 10 件榜单。分享海报仍用版次 `ed.top`。
 - **地区联动**：`main.js` 持有 `state.region`，双向通过 `document` 上 `jw:regionchange`（`{region, source}`）同步；`map.setRegion(id)` 幂等；「回到全球」统一走 `resetGlobal()`。
 - **触屏与自转**：平板长页触屏锁维护 `#stage[data-touch="passive|active"]` 并派发 `jw:touchmode`；`map.holdAuto(bool)` 在右栏详情期暂停自转。
 - **DOM / 状态约定**：`#stage[data-proj="globe|flat"]`、`#rail[data-pane="tabs|detail|list"]`、`body[data-reader="open"]`；`data-view` 专供视角切换按钮。
@@ -50,11 +52,11 @@
 | `archive.js` / `dialog.js` | 版次翻页与往期弹层；共享 `<dialog>` Safari light-dismiss 回退（供 `changelog / sponsor / share` 复用） |
 | `changelog.js` / `sponsor.js` / `share.js` | 更新日志弹层、支付宝赞赏弹层（懒加载图片）、1080px Canvas 分享海报与分享链接 |
 | `data-cache.js` / `live-sync.js` | 4 层缓存与 SWR 启动；双快轨轮询调度与往期隔离 |
-| `mobile-tabs.js` / `mobile-cards.js` | 手机 4-Tab 分页、总述首句展开、横向联动五件大事卡片流 |
+| `mobile-tabs.js` / `mobile-cards.js` | 手机 4-Tab 分页、总述首句展开、横向联动要闻卡片流（`buildCardDeck({ ctx, lens, topLimit })`） |
 | `map.js` / `map/{projection,camera,layout,surface,tooltip}.js` | 地球引擎门面、3D/平面投影插值、拖动惯性/飞行、零 DOM 纯几何布局（Liang–Barsky `segRect` + 束搜索）、地球表面质感、浮卡 |
 | `map/themes/{index,news,shipping,stocks}.js` / `lanes.js` | 三专题两阶段绘制（`news.js` 含布局帧缓存）与 9 条主航道定义 |
 | `panels.js` / `barometer.js` / `usmacro.js` / `fedwatch.js` | 右栏/主线/全部要闻、脉搏条与全球数据卡、日程标题口径（`hasPmUsCalendar`）与资料库胶囊（`libraryNav`）、美国经济速览、美联储利率预期与 SEP 点阵图 |
 | `core-assets.js` | 五大资产速览：`CORE_ASSET_SPECS` 声明表 + 纯函数 `buildCoreAssets` / `coreAssetsCard` / `marketOpenNow`（零 DOM） |
 | `hawkdove.js` | 官员鹰鸽指数（`data.fed_hawk_dove`）：嵌在利率预期卡右栏点阵图下方，读数 + 偏鹰/偏鸽徽章、−10~+10 刻度条、近一年走势（零轴上橙下蓝，▲加息 ▼降息）；鹰鸽配色固定橙/蓝不跟 `--accent`，底栏注明来源 |
 | `livecal.js` / `marketlive.js` | 双快轨纯函数合并、轮询计划、分时走势与收盘形态概要 |
-| `util.js` / `timefmt.js` / `theme.js` / `xmas/*` | 字典/图标/`makeGeo` BBox 索引/`publicEditions`、北京时间格式化、主题切换、圣诞皮肤（`XMAS_AUTO` 已开启） |
+| `util.js`（含 `LENS_SPEC` / `lensTopIds` / `lensHeadline` / `lensScore` / `lensControls`） / `timefmt.js` / `theme.js` / `xmas/*` | 字典/图标/`makeGeo` BBox 索引/`publicEditions`、北京时间格式化、主题切换、圣诞皮肤（`XMAS_AUTO` 已开启） |

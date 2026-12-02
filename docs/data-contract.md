@@ -26,8 +26,11 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
   "generated": "2026-11-30T07:00:09Z",        // UTC ISO
   "model": "deepseek-v4.1-flash",
   "stats": { "headlines": 1778, "feeds": 72, "stories": 30, "links": 27, "clusters": 1274, "jev_calls": 454, "deep_stories": 10, "ok_feeds": ["Reuters", "..."], "gate_violations": 0, "gate_fixed": 5, "git_sha": "abc1234" },
-  "headline": "40-80字本期世界与市场总述",
-  "top": [0, 1, 2, 3, 4],                     // 五件大事 story id（多源优先、非反转、每主线至多 1 席、涉华≥75保底1席）
+  "headline": "40-80字「世界大事」总述",
+  "headline_china": "40-80字「中国视角与市场」总述",  // 可选；与 top_china 前 5 对齐，过同一事实闸门
+  "top": [0, 1, 2, 3, 4],                     // 世界大事前 5，恒等于 top_world[:5]（多源优先、非反转、每主线至多1席；无国内保底）
+  "top_world": [0, 1, 2, 3, 4, 8, 9, 11, 13, 15], // 可选，最多10件，按 scores.importance 排序
+  "top_china": [6, 0, 3, 1, 2, 7, 8, 10, 12, 14],  // 可选，最多10件，按 scores.importance_china 排序；前5保留涉华≥75保底1席
   "hot": [3, 0, 5, 1, 2],                     // 热议榜 story id，按 scores.heat 降序
   "stories": [{
     "id": 0, "title": "≤20字中文", "brief": "核心事实", "why": "逻辑与影响", "market_reaction": "具体市场反应或空串", "watch_next": "后续催化或空串",
@@ -35,7 +38,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
     "cat": "economy",                         // conflict|politics|economy|tech|disaster|society|science
     "imp": 8,                                 // 1-10，由 scores.importance 单调不减映射
     "severity": "major",                      // urgent | major | normal（与 imp 解耦，见下文）
-    "scores": { "importance": 84.3, "heat": 91.2, "impact": 4.4, "materiality": 4.5, "durability": 4.0, "market": 4.6, "heat_trend": "up", "heat_delta_pct": 23.5 },
+    "scores": { "importance": 84.3, "importance_china": 76.8, "china_investor": 3.8, "heat": 91.2, "impact": 4.4, "materiality": 4.5, "durability": 4.0, "market": 4.6, "heat_trend": "up", "heat_delta_pct": 23.5 },
     "sources_unique": 5, "n": 19, "pinned": false, "is_china": true,
     "place": "城市，国家", "country": "中国", "iso3": "CHN", "lat": 39.9, "lng": 116.4, "region": "asia",
     "thread": "a-share-surge",                // threads[].id 或 null（单归属，同一事件不跨多主线）
@@ -90,7 +93,8 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
   - `fed_hawk_dove` 来自宏观边际 MacroMargin 公开 JSON（`ocmacro.com/data/fed-hawk-dove.json`，免注册、注明出处可免费引用）：`index` ∈ [−10, +10]，正鹰负鸽、与加息降息基点无关；`stance` 按 `index` 正负确定性给出；`change_since_meeting == round(index - last_meeting.index, 2)`；`history` 为近 365 天读数升序，`decisions` 为同期议息结果（`hold` 的 `bp=0`）。
 - **时间线、衰减与热度**：
   - `world-feed.json` 硬截断 `NEWS_HOURS + WORLD_FEED_GRACE_HOURS`；跨转折点反转簇对中较旧簇标 `superseded`，不进 `top`。
-  - 重要性按最新报道年龄衰减（>24h ×0.8，>36h ×0.6，基于不可变 `base_importance` 防跨版二次舍入漂移）。
+  - `scores.importance` 是世界大事主分；可选 `importance_china`（0-100）与 Jev 原子分 `china_investor`（1-5）构成中国视角。`top` 恒等于 `top_world[:5]`；`top_world` 不使用国内保底，`top_china` 前 5 保留 `DOMESTIC_SLOT_MIN` 国内保底。`pick_top(n=10)` 前 5 席每主线至多 1 席、第 6–10 席放宽至每主线至多 2 席，两段各自按对应视角分降序，前 5 严格等于 `pick_top(n=5)`。
+  - 重要性按最新报道年龄衰减（>24h ×0.8，>36h ×0.6，基于不可变 `base_importance` / `base_importance_china` 防跨版二次舍入漂移），同一目标折扣幂等作用于双分。
   - `status`：未对上上一版为 `new`；对上且 `published_at > prev.generated` 为 `developing`，否则 `ongoing`。
   - `heat_trend` 仅在两版 `ok_feeds` Jaccard 重叠 ≥50%（或过渡期信源数差 ≤40%）时比较，±15% 内为 `flat`，不可比时 `unknown` 且 `heat_delta_pct=null`。
 - **`severity` 分级**（`validation/normalizers.py`）：`urgent` 仅限 `cat ∈ {conflict,disaster,economy}` 且 `imp ≥ 8` 且命中本类高危信号（单字「核」不触发，每版 ≤3 件）；其余 `imp ≥ 7` 为 `major`，否则 `normal`。旧版缺 `severity` 时前端不推断 `urgent`。
@@ -98,7 +102,7 @@ pipeline 产出静态版次 JSON 与分发文件，web 纯静态读取，无后�
 
 ## 语义事实闸门（`pipeline/jworld/validation/`）
 
-输出前经 `normalizers.py`（补口径、同步成交额/涨跌家数、剥时钟、清冲突历史分句）+ `rules.py` 14 条注册规则（`volume / team / inversion / fx / natgas / oil / index_basis / cap_basis / streak_basis / meta / english / wording / grounding / relative_time`）+ `gate.py`（局部重写 → 删句降级 → 兜底重校验收敛，目标 `gate_violations == 0`）。过时事件的 `title` 与 `brief` 豁免 `SAME_DAY_CHECKS`（`volume / team / oil`）；`title` 或 `brief` 带早于本版北京日期的显式日期、过去时间标记，或 `published_at` 早于本版北京交易日（无 A 股交易日时为本版北京日期）即视为过时事件；范围含 `ashare.policy_highlights`。
+输出前经 `normalizers.py`（补口径、同步成交额/涨跌家数、剥时钟、清冲突历史分句）+ `rules.py` 14 条注册规则（`volume / team / inversion / fx / natgas / oil / index_basis / cap_basis / streak_basis / meta / english / wording / grounding / relative_time`）+ `gate.py`（局部重写 → 删句降级 → 兜底重校验收敛，目标 `gate_violations == 0`）。过时事件的 `title` 与 `brief` 豁免 `SAME_DAY_CHECKS`（`volume / team / oil`）；`title` 或 `brief` 带早于本版北京日期的显式日期、过去时间标记，或 `published_at` 早于本版北京交易日（无 A 股交易日时为本版北京日期）即视为过时事件；范围含 `ashare.policy_highlights`；`headline_china` 与 `headline` 走同一 grounding corpus。
 
 ## 日程快轨
 

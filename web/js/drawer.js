@@ -1,12 +1,12 @@
 // 右栏 / 宽阅读抽屉 / 手机底部抽屉：三容器详情栈、手势与响应式交接。
-import { isDesktop, reducedMotion, writeHash, sortIdsByRank } from "./util.js"; import { renderDetail, renderList } from "./detail.js";
+import { isDesktop, reducedMotion, writeHash, sortIdsByRank, lensScore } from "./util.js"; import { renderDetail, renderList } from "./detail.js";
 
 export function createDrawer({ state, map, panels, els, onThreadClear, onModeNews, onStoryStep }) { const { railEl, sheetEl, sheetBody, scrim, readerEl, readerBody, readerScrim, archiveModal } = els;
   const ctxFor = (host) => ({ ...state.ctx, host }); const linksOf = (id) => (state.ed.links || []).filter((l) => l.a === id || l.b === id).map((l) => [id, l.a === id ? l.b : l.a]);
   const threadById = (tid) => (state.ed.threads || []).find((t) => t.id === tid); const threadIds = (t) => (t?.story_ids || []).filter((id) => state.ctx.byId.has(id));
   /* ---------- 工具 ---------- */
-  function sortIds(ids) { const { byId, topRank } = state.ctx;
-    return sortIdsByRank(ids, byId, topRank);
+  function sortIds(ids) { const { byId, topRank, lens } = state.ctx;
+    return sortIdsByRank(ids, byId, topRank, (s) => lensScore(s, lens) ?? 0);
   }
   // 主线弧线：主线内部的关联；主线内没有关联时，从最重要的那件连到其余各件
   function threadArcs(ids) { const set = new Set(ids);

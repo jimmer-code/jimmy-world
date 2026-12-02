@@ -1,7 +1,7 @@
 // 右侧栏三个页签（要闻 / 市场 / 主线）、下方「主线进展」和「全部要闻」。
 // 全部要闻只在页面下方出现一次；它的地区跟随地球上的地区选择，不再单设地区筛选。
 // 故事和主线的点击（data-story / data-thread）由 main.js 统一处理；这里只管筛选控件。
-import { CAT, CAT_KEYS, REGION_ZH, esc, ccls, catOf, editionLabel, oneSentence, icon, impScore, heatScore, num, sortIdsByRank } from "./util.js";
+import { CAT, CAT_KEYS, REGION_ZH, esc, ccls, catOf, editionLabel, oneSentence, icon, impScore, heatScore, num, sortIdsByRank, lensScore, lensControls } from "./util.js";
 import { topCard, metaBits, heatBit } from "./detail.js";
 import { sortStoriesByLatest, storyTimeHTML } from "./timefmt.js";
 import { bindLightDismissFallback } from "./dialog.js";
@@ -22,7 +22,6 @@ function filterStories(stories, f) {
 export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) {
   let ctx = null;
   let sorted = [];
-  let rankView = "top"; // 要闻页签里的榜：top 五件大事 | hot 最热关注
   let region = "global"; // 地区联动：跟随地球上的地区选择，要闻榜单只列本区事件
   const catF = { china: false, cat: "all", region: "all", q: "", all: false, sort: "imp" };
 
@@ -40,29 +39,27 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
   }
 
   function topTab() {
-    const hot = rankView === "hot";
-    // 二级分段：五件大事（重要度）/ 最热关注（热度）；data-seq 让上一件 / 下一件跟随当前榜单
-    const seg = `<div class="seg seg-sm rail-rank" role="group" aria-label="要闻榜单"> <button type="button" data-rank="top" aria-pressed="${!hot}">五件大事</button> <button type="button" data-rank="hot" aria-pressed="${hot}">最热关注</button></div>`;
-    // 地区联动：地区不是 global 时栏顶出现筛选条，榜单只列该地区事件，不足 5 件有几件列几件
+    // 视角（世界大事 / 中国视角）+ 条数（前 5 / 前 10）；ctx.top 已按两者算好，data-seq 让上一件 / 下一件跟随当前榜单
+    const { lens, topLimit } = ctx; const seg = lensControls(lens, topLimit, "rail-rank");
+    // 地区联动：地区不是 global 时栏顶出现筛选条，榜单只列该地区事件，不足条数有几件列几件
     const rg = region !== "global" ? region : null;
     const rN = rg ? ctx.stories.filter((s) => s.region === rg).length : 0;
     const rbar = rg ? `<div class="rail-region"><span class="rr-i">${esc(REGION_ZH[rg] || rg)} · <b class="num">${rN} 件</b></span> <button type="button" class="rr-x" data-region="global">回到全球</button></div>` : "";
-    let tops = ((hot ? ctx.hot : ctx.top) || []).map((id) => ctx.byId.get(id)).filter(Boolean);
-    const key = hot ? (s) => (s.scores?.heat ?? s.n ?? 0) : (s) => (s.scores?.importance ?? (s.imp || 0) * 10);
+    let tops = ctx.top.map((id) => ctx.byId.get(id)).filter(Boolean);
+    const key = (s) => lensScore(s, lens) ?? 0;
     if (rg) {
-      // 本区事件按当前榜单口径重排取前 5：先按全局榜单顺序，再补本区其余事件（重要度 / 热度降序）
+      // 本区事件按当前视角重排取前 N：先按全局榜单顺序，再补本区其余事件（当前视角重要度降序）
       const inRg = tops.filter((s) => s.region === rg);
       const extra = ctx.stories.filter((s) => s.region === rg && !inRg.includes(s)).sort((a, b) => key(b) - key(a));
-      tops = [...inRg, ...extra].slice(0, 5);
+      tops = [...inRg, ...extra].slice(0, topLimit);
     }
     if (!tops.length) {
       return `${rbar}${seg}<p class="empty">${rg ? "这一地区今天没有大事" : "本期暂无要闻。"}</p>`;
     }
     const rest = (rg ? rN : ctx.stories.length) - tops.length;
-    // 其他要闻：前五之后按同一榜单口径续排的单行标题，桌面端只露出栏内放得下的整行，填满五件大事下方的留白
-    const more = (hot ? [...ctx.stories].sort((a, b) => key(b) - key(a)) : sorted)
-      .filter((s) => (!rg || s.region === rg) && !tops.includes(s)).slice(0, 12);
-    return `${rbar}${seg} <ol class="tcards" data-seq="${hot ? "hot" : "top"}">${tops.map((s, i) => topCard(s, i, { status: ctx.status, heat: hot, latestEdition: ctx.isLatest })).join("")}</ol> ${more.length ? `<ul class="rx" aria-label="其他要闻">${more.map((s) => `<li><button type="button" class="rx-i ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span>${storyTimeHTML(s, { latestEdition: ctx.isLatest, className: "rx-time story-time num" })}</button></li>`).join("")}</ul>` : ""} ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${rg ? rN : ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
+    // 其他要闻：榜单之后按同一视角续排的单行标题，桌面端只露出栏内放得下的整行，填满榜单下方的留白
+    const more = sorted.filter((s) => (!rg || s.region === rg) && !tops.includes(s)).slice(0, 12);
+    return `${rbar}${seg} <ol class="tcards" data-seq="${lens}">${tops.map((s, i) => topCard(s, i, { status: ctx.status, lens, latestEdition: ctx.isLatest })).join("")}</ol> ${more.length ? `<ul class="rx" aria-label="其他要闻">${more.map((s) => `<li><button type="button" class="rx-i ${ccls(s.cat)}" data-story="${s.id}"><i class="dotc" aria-hidden="true"></i><span>${esc(s.title)}</span>${storyTimeHTML(s, { latestEdition: ctx.isLatest, className: "rx-time story-time num" })}</button></li>`).join("")}</ul>` : ""} ${rest > 0 ? `<button type="button" class="rail-more" data-jump="sec-all"><span>全部要闻</span><span class="num">${rg ? rN : ctx.stories.length} 件</span>${icon("chevR", 16)}</button>` : ""}`;
   }
 
   function threadTab() {
@@ -128,7 +125,7 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
   }
 
   /* ---------- 全部要闻 ---------- */
-  // 当前视图顺序：按重要度＝topRank 在前再按 impScore；按最热＝heatScore 降序（同分按 n、再按 impScore）
+  // 当前视图顺序：按重要度＝当前视角 topRank 在前再按该视角重要度；按最热＝heatScore 降序（同分按 n、再按 impScore）
   function viewList() {
     if (catF.sort === "time") return sortStoriesByLatest(sorted);
     if (catF.sort !== "hot") return sorted;
@@ -176,12 +173,15 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
     catalogCountEl.textContent = `${catF.region !== "all" ? `${REGION_ZH[catF.region]} ` : ""}${n} 件`;
   }
 
+  function rerank() {
+    sorted = sortIdsByRank(ctx.stories.map((s) => s.id), ctx.byId, ctx.topRank, (s) => lensScore(s, ctx.lens) ?? 0)
+      .map((id) => ctx.byId.get(id)).filter(Boolean);
+  }
+
   return {
     setContext(c, { deferBelowFold = false } = {}) {
       ctx = c;
-      sorted = sortIdsByRank(c.stories.map((s) => s.id), c.byId, c.topRank, (s) => impScore(s) ?? 0)
-        .map((id) => c.byId.get(id)).filter(Boolean);
-      rankView = "top";
+      rerank();
       region = "global";
       Object.assign(catF, { china: false, cat: "all", region: "all", q: "", all: false, sort: "imp" });
       if (!deferBelowFold) {
@@ -195,9 +195,11 @@ export function createPanels({ threadsEl, modalEl, catalogEl, catalogCountEl }) 
       renderCatalog();
     },
     railTabs,
-    // 「要闻」页签里的双榜切换
-    setRank(v) {
-      rankView = v === "hot" ? "hot" : "top";
+    // 视角 / 条数切换后 ctx.top 已更新：重排「全部要闻」的重要度顺序与编号，保留读者的筛选
+    setRank() {
+      rerank();
+      const list = catalogEl.querySelector("#catList");
+      if (list) list.innerHTML = catalogList();
     },
     // 地球上选了地区，右栏榜单与全部要闻跟着只列该地区
     setRegion(id) {

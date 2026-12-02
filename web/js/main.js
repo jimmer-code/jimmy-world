@@ -1,6 +1,6 @@
 // 入口：加载数据，串起地球、抽屉控制器、下方 Bento、快轨与往期；全局点击走声明式路由。
 // 入口：加载数据，串起地球、右侧栏 / 手机抽屉、下方 Bento 各区；版次前后翻页与往期弹窗；维护 URL 状态。
-import { parseHash, editionSortKey, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, icon, hotIds, makeGeo } from "./util.js";
+import { parseHash, editionSortKey, bjParts, esc, statusMap, isDesktop, dateMD, REGIONS, REGION_ZH, reducedMotion, editionKind, icon, makeGeo, LENS_SPEC, lensOf, topLimitOf, lensTopIds, lensHeadline } from "./util.js";
 import { bootEdition, registerSW, trackUmami, yieldToMain } from "./data-cache.js";
 import { LIVE_URL } from "./livecal.js";
 import { MARKET_LIVE_URL } from "./marketlive.js";
@@ -24,8 +24,10 @@ const pulseWrap = $("pulseWrap"), pulseEl = $("pulse"), jumpPill = $("jumpPill")
 const countriesUrl = () => document.documentElement.dataset.countriesSrc || "data/countries.json";
 // 页脚来源：版次带 data.sources_used（本版真实生效的数据层）就照它列，旧版次回退 index.html 的静态清单
 const FOOT_SOURCES = $("footSources")?.textContent || "";
+const LIMIT_KEY = "jworld.topLimit"; const readLimit = () => { try { return topLimitOf(localStorage.getItem(LIMIT_KEY)); } catch { return 5; } };
 const state = {
-  index: [], countries: null, geo: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
+  // 视角每次打开都回到「世界大事」；前 5 / 前 10 是读者偏好，记在 localStorage
+  lens: "world", topLimit: readLimit(), index: [], countries: null, geo: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
   // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
   view: { kind: "tabs" }, stack: [], tab: "news", sel: null, seq: [], marketHtml: "", reader: { open: false, stash: null, trigger: null },
 }; initTheme(document.body); initChangelog({ getEl: $ }); initSponsor({ getEl: $ }); initShare({ getEl: $, state });
@@ -116,7 +118,7 @@ function renderLegend() {
   const lg = $("mapLegend"); const m = state.mode; let html = "";
   if (m === "news") {
     const steps = [1, 2, 3, 4, 5].map((i) => `<b style="background:var(--g-heat-${i})"></b>`).join("");
-    html = `<span class="grad"><em>新闻少</em><i>${steps}</i><em>多</em></span><span><i class="sw card"></i>今日五件大事 · 编号按重要度</span>`;
+    const n = state.topLimit; html = `<span class="grad"><em>新闻少</em><i>${steps}</i><em>多</em></span><span><i class="sw card"></i>${LENS_SPEC[state.lens].zh}前 ${n} · ${n > 5 && isDesktop() ? "前 5 标标题卡" : "编号按重要度"}</span>`;
   } else if (m === "ships") html = `<span><i class="sw lane"></i>主要航线与船流</span>${map.lanesBlocked() ? `<span><i class="sw lane blocked"></i>航线受阻</span>` : ""}<span><i class="sw dia up"></i>通航增加</span><span><i class="sw dia down"></i>通航减少</span>`;
   else if (m === "stocks") {
     const steps = ["down-4", "down-3", "down-2", "down-1", "up-1", "up-2", "up-3", "up-4"].map((k) => `<b style="background:var(--fx-${k})"></b>`).join("");
@@ -150,7 +152,17 @@ document.addEventListener("jw:regionchange", (e) => {
   setRegion(region, { fly: false, source: source || "map" });
 });
 
-bindRouter({ state, $, map, drawer, panels, mobileTabs, setMode, setRegion, setThread, resetGlobal, renderView, scrollToStage, pulseWrap });
+// 视角 / 条数联动契约：只重算 ctx.top / topRank，再同步总述、地球编号、右栏、手机卡片与图例；不动镜头和地区
+function applyTop() { const old = state.ctx.top; const top = lensTopIds(state.ed, state.lens, state.topLimit);
+  Object.assign(state.ctx, { lens: state.lens, topLimit: state.topLimit, top, topRank: new Map(top.map((id, i) => [id, i])) }); if (state.seq === old) state.seq = top;
+}
+function setTopView({ lens = state.lens, limit = state.topLimit } = {}) {
+  state.lens = lensOf(lens); state.topLimit = topLimitOf(limit); try { localStorage.setItem(LIMIT_KEY, String(state.topLimit)); } catch { /* 无痕模式不记 */ }
+  if (!state.ctx) return; applyTop(); renderHeadline($("headline"), lensHeadline(state.ed, state.lens)); fitStage(); map.setTop(state.ctx.top, state.lens); map.resize();
+  panels.setRank(); if (state.view.kind === "tabs") drawer.renderRail(); mobileTabs.renderCards(); renderLegend();
+}
+bindRouter({ state, $, map, drawer, panels, mobileTabs, setMode, setRegion, setThread, resetGlobal, renderView, scrollToStage, pulseWrap,
+  setLens: (lens) => setTopView({ lens }), setTopLimit: (limit) => setTopView({ limit }) });
 railEl.addEventListener("pointerover", (e) => {
   if (!isDesktop()) return; const b = e.target.closest("[data-story]"); map.hover(b ? Number(b.dataset.story) : null);
 }); railEl.addEventListener("pointerleave", () => map.hover(null));
@@ -218,18 +230,18 @@ function syncIndexUi() {
 }
 function renderAll() {
   const seq = ++renderSeq, ed = state.ed, stories = (ed.stories || []).filter((s) => s && s.id != null);
-  const byId = new Map(stories.map((s) => [s.id, s])), top = (ed.top || []).filter((id) => byId.has(id)).slice(0, 5), d = ed.data || {}, p = bjParts(ed.generated);
-  state.ctx = { stories, byId, top, topRank: new Map(top.map((id, i) => [id, i])), hot: hotIds(ed), links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed), isLatest: !state.keepE };
+  const byId = new Map(stories.map((s) => [s.id, s])), d = ed.data || {}, p = bjParts(ed.generated);
+  state.ctx = { stories, byId, top: [], links: ed.links || [], threads: (ed.threads || []).filter((t) => t && t.id), status: statusMap(ed), isLatest: !state.keepE }; applyTop();
   Object.assign(state, { mode: "news", region: "global", thread: null, view: { kind: "tabs" }, stack: [], sel: null, seq: [] });
   if (!TABS.some(([id]) => id === state.tab)) state.tab = "news";
 
   // 顶栏 + 首屏控件在 map.mount 前一次性落定，避免首屏重复 drawScene 与多次回流
   syncIndexUi(); $("editionBadge").hidden = true;
   $("edTime").innerHTML = p ? `<span class="upd-full"><span class="num">${p.hh}:${p.mm}</span> 更新</span><span class="upd-short num">${p.hh}:${p.mm}</span>` : "";
-  renderHeadline($("headline"), ed.headline); $("mapSkeleton").hidden = true;
+  renderHeadline($("headline"), lensHeadline(ed, state.lens)); $("mapSkeleton").hidden = true;
   if (!state.geo && state.countries) state.geo = makeGeo(state.countries);
   setPulse(renderPulse(ed, state.geo)); renderModes(); renderRegions(); $("mapCap").hidden = true; $("mapCap").innerHTML = ""; renderLegend();
-  fitStage(); map.mount(ed, state.countries, { isLatest: !state.keepE }); renderView();
+  fitStage(); map.mount(ed, state.countries, { isLatest: !state.keepE, top: state.ctx.top, lens: state.lens }); renderView();
 
   const hasBrief = !!(d.ashare || d.markets || d.fx || liveSync.marketLiveHtml());
   const hasBaro = !!(d.markets || d.fx || d.chokepoints?.length || d.yields || d.quakes?.length || d.disasters?.length);

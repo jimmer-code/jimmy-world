@@ -84,16 +84,17 @@ def test_domestic_slot_replaces_fifth_when_top_has_no_china_story():
     # 2026-11-27-18 的真实分数：A 股大涨 80.8 落在第五名 81.7 之后
     stories = [story(0, 96.6), story(1, 88.8, thread="mideast"), story(2, 86.9), story(3, 86.6, thread="eu"),
                story(6, 81.7, thread="ai"), story(7, 80.8, iso3="CHN", thread="ashare"), story(18, 67.1, iso3="CHN")]
-    assert pick_top(stories) == [0, 1, 2, 3, 7]
+    assert pick_top(stories, perspective="china") == [0, 1, 2, 3, 7]
+    assert pick_top(stories, perspective="world") == [0, 1, 2, 3, 6]  # 世界视角无国内保底
 
 
 def test_domestic_slot_respects_threshold_existing_china_and_threads():
     weak = [story(i, 90 - i) for i in range(5)] + [story(9, 74.0, iso3="CHN")]
-    assert pick_top(weak) == [0, 1, 2, 3, 4]  # 国内事件不到 75 分不保底
+    assert pick_top(weak, perspective="china") == [0, 1, 2, 3, 4]  # 国内事件不到 75 分不保底
     has_cn = [story(0, 95, iso3="CHN")] + [story(i, 90 - i) for i in range(1, 6)] + [story(9, 80, iso3="CHN")]
-    assert pick_top(has_cn) == [0, 1, 2, 3, 4]  # 前五已有国内事件不动
+    assert pick_top(has_cn, perspective="china") == [0, 1, 2, 3, 4]  # 前五已有国内事件不动
     clash = [story(i, 90 - i, thread=f"t{i}") for i in range(5)] + [story(9, 80, iso3="CHN", thread="t1"), story(8, 78, iso3="CHN")]
-    assert pick_top(clash) == [0, 1, 2, 3, 8]  # 同主线已占席位的国内事件跳过，换下一件
+    assert pick_top(clash, perspective="china") == [0, 1, 2, 3, 8]  # 同主线已占席位的国内事件跳过，换下一件
 
 
 class FakeCause:

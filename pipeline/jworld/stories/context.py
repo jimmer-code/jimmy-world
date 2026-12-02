@@ -241,6 +241,7 @@ _LEGACY_KEYS = {
     "superseded": "_superseded",
     "decay_applied": "_decay_applied",
     "uncapped_importance": "_uncapped_importance",
+    "uncapped_importance_china": "_uncapped_importance_china",
     "all_opinion": "_all_opinion",
 }
 
@@ -259,7 +260,9 @@ class StageMeta:
     superseded: bool = False
     decay_applied: float = 1.0
     base_importance: float | None = None
+    base_importance_china: float | None = None
     uncapped_importance: float | None = None
+    uncapped_importance_china: float | None = None
     all_opinion: bool = False
 
 
@@ -288,7 +291,7 @@ class StoryMetaStore:
             value = story.get(key)
             if value is None:
                 continue
-            if field in ("min_hours_ago", "uncapped_importance"):
+            if field in ("min_hours_ago", "uncapped_importance", "uncapped_importance_china"):
                 if _is_num(value):
                     setattr(meta, field, float(value))
             elif field == "decay_applied":

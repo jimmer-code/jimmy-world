@@ -330,14 +330,16 @@ def step_c(
         if any(cands[c].get("superseded") for c in group["cands"]):
             store.set(story, superseded=True)   # 被后续反转走势取代的旧簇：不进 top、不进大标题
         raw_imp = float(story["scores"].get("importance", 0))
+        raw_china = story["scores"].get("importance_china")
         all_opinion = bool(source_ids) and all(
             items[i].get("is_opinion") or is_opinion_title(items[i].get("title_en") or items[i].get("title"))
             for i in source_ids
         )
-        store.set(story, uncapped_importance=raw_imp, all_opinion=all_opinion)
+        store.set(story, uncapped_importance=raw_imp, uncapped_importance_china=float(raw_china) if _is_num(raw_china) else None, all_opinion=all_opinion)
         if story["sources_unique"] <= 1:
             cap = 45.0 if all_opinion else 56.0
             story["scores"]["importance"] = min(raw_imp, cap)
+            if _is_num(raw_china): story["scores"]["importance_china"] = round(min(float(raw_china), cap), 1)
         story["imp"] = imp_from_importance(story["scores"]["importance"])
         story["tier"] = "deep" if deep_ids is None or sid in deep_ids else "brief"
         if story["tier"] == "brief":

@@ -1,5 +1,5 @@
 // 手机端底部 4 格 Tab Bar 分页控制器（仅 <960px 生效；≥960px 桌面长页完全不变）。
-// 四格分页：地球（满屏 100dvh + 底部横向五件大事联动卡）/ 要闻（顶部分段：要闻 / 主线）/ 市场 / 数据。
+// 四格分页：地球（满屏 100dvh + 底部横向要闻联动卡，可切视角与前 5 / 前 10）/ 要闻（顶部分段：要闻 / 主线）/ 市场 / 数据。
 import { isDesktop, scrollBehavior, esc, icon } from "./util.js";
 import { createMobileCards } from "./mobile-cards.js";
 

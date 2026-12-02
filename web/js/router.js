@@ -1,7 +1,7 @@
 // 全局点击路由：data-act 优先，其次按声明式选择器规则分发；地图画布上的手势交给 map.js 自己处理。
 import { isDesktop, reducedMotion } from "./util.js"; import { FX_KEY, renderBarometer, fitShips } from "./barometer.js";
 
-export function bindRouter({ state, $, map, drawer, panels, mobileTabs, setMode, setRegion, setThread, resetGlobal, renderView, scrollToStage, pulseWrap }) {
+export function bindRouter({ state, $, map, drawer, panels, mobileTabs, setMode, setRegion, setThread, resetGlobal, renderView, scrollToStage, pulseWrap, setLens, setTopLimit }) {
   const stepStory = (dir) => { const p = drawer.seqPos(state.sel); if (p) drawer.openStory(state.seq[p.i + dir]); };
   const actions = { "touch-done": () => {}, // 地图触屏「完成」由 map.js 自己的监听处理，全局委托忽略
     back: () => drawer.back(),
@@ -15,7 +15,8 @@ export function bindRouter({ state, $, map, drawer, panels, mobileTabs, setMode,
     "to-top": () => window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" }),
   }; const rules = [
     ["[data-tab]", (el) => { state.tab = el.dataset.tab; drawer.renderRail(); }],
-    ["[data-rank]", (el) => { panels.setRank(el.dataset.rank); drawer.renderRail(); }],
+    ["[data-lens]", (el) => setLens(el.dataset.lens)],
+    ["[data-top-limit]", (el) => setTopLimit(el.dataset.topLimit)],
     ["[data-story]", (el) => {
       // 首屏以下点开（判定：触发元素不在 #stage 内）→ 宽抽屉 / 手机抽屉，页面不滚动
       const id = Number(el.dataset.story); const via = el.closest("#stage") ? "stage" : "page"; let seq = null; const tc = el.closest(".tcards, .rx");

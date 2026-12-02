@@ -149,30 +149,88 @@ def test_mobile_tabs_target_routing():
 
 
 def test_mobile_cards_deck_builder():
-    """手机地球首屏卡片流：全局取五件大事，地区取本区要闻，主线取主线事件。"""
+    """手机地球首屏卡片流：全局取当前视角前 N（ctx.top），地区取本区要闻，主线取主线事件。"""
     mod = WEB_JS / "mobile-cards.js"
     out = json.loads(run_node(
         """
         const m = await import(process.argv[1]);
-        const stories = [
-          { id: 1, title: "A", region: "asia" },
-          { id: 2, title: "B", region: "europe" },
-          { id: 3, title: "C", region: "asia" },
-        ];
-        const ctx = { stories, byId: new Map(stories.map((s) => [s.id, s])), top: [1, 2] };
+        const stories = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, title: `S${i + 1}`, region: i % 2 ? "europe" : "asia" }));
+        const byId = new Map(stories.map((s) => [s.id, s]));
+        const ctx = (top) => ({ stories, byId, top });
+        const top10 = [3, 1, 2, 4, 5, 6, 7, 8, 9, 10];
         const th = { id: "t1", name: "测试主线", story_ids: [3, 1] };
+        const ids = (d) => d.items.map((x) => x.id);
+        const world5 = m.buildCardDeck({ ctx: ctx(top10.slice(0, 5)), lens: "world", topLimit: 5 });
+        const world10 = m.buildCardDeck({ ctx: ctx(top10), lens: "world", topLimit: 10 });
+        const china10 = m.buildCardDeck({ ctx: ctx([12, 11, 1]), lens: "china", topLimit: 10 });
+        const capped = m.buildCardDeck({ ctx: ctx(top10), lens: "china", topLimit: 5 });
         console.log(JSON.stringify({
-          top: m.buildCardDeck({ ctx, region: "global" }),
-          asia: m.buildCardDeck({ ctx, region: "asia" }),
-          thread: m.buildCardDeck({ ctx, thread: "t1", threadById: () => th, threadIds: (x) => x.story_ids }),
+          world5: [world5.kind, world5.label, ids(world5)],
+          world10: [world10.label, ids(world10)],
+          china10: [china10.label, ids(china10)],
+          capped: [capped.label, ids(capped)],
+          bad: m.buildCardDeck({ ctx: ctx(top10), lens: "nope", topLimit: 7 }).label,
+          empty: m.buildCardDeck({ ctx: { stories: [], byId: new Map(), top: [] }, lens: "china" }),
+          asia10: ids(m.buildCardDeck({ ctx: ctx(top10), region: "asia", topLimit: 10 })),
+          asia5: ids(m.buildCardDeck({ ctx: ctx(top10), region: "asia", topLimit: 5 })),
+          thread: m.buildCardDeck({ ctx: ctx(top10), thread: "t1", threadById: () => th, threadIds: (x) => x.story_ids }),
         }));
         """,
         mod.as_uri(),
     ))
-    assert out["top"]["kind"] == "top" and [x["id"] for x in out["top"]["items"]] == [1, 2]
-    assert out["asia"]["kind"] == "region" and [x["id"] for x in out["asia"]["items"]] == [1, 3]
+    assert out["world5"] == ["top", "世界大事前 5", [3, 1, 2, 4, 5]]
+    assert out["world10"] == ["世界大事前 10", [3, 1, 2, 4, 5, 6, 7, 8, 9, 10]]
+    assert out["china10"] == ["中国视角前 3", [12, 11, 1]]
+    assert out["capped"] == ["中国视角前 5", [3, 1, 2, 4, 5]]
+    assert out["bad"] == "世界大事前 5"
+    assert out["empty"] == {"label": "中国视角", "items": [], "total": 0, "kind": "top"}
+    assert out["asia10"] == [1, 3, 5, 7, 9, 11] and out["asia5"] == [1, 3, 5, 7, 9]
     assert out["thread"]["kind"] == "thread" and out["thread"]["label"] == "测试主线"
     assert [x["id"] for x in out["thread"]["items"]] == [3, 1]
+
+
+def test_lens_domain_helpers():
+    """双视角领域模型：新版次直接用 top_world / top_china；旧版次世界大事接 ed.top 再按重要度补齐，中国视角按确定性代理分排。"""
+    out = json.loads(run_node(
+        """
+        const m = await import(process.argv[1]);
+        const mk = (id, imp, extra = {}) => ({ id, title: `S${id}`, scores: { importance: imp, ...(extra.scores || {}) }, ...extra, scores: { importance: imp, ...(extra.scores || {}) } });
+        const stories = Array.from({ length: 12 }, (_, i) => mk(i + 1, 90 - i * 3, { scores: { importance_china: 40 + i * 4 } }));
+        const dual = {
+          headline: "世界总述", headline_china: "中国总述", top: [1, 2, 3, 4, 5],
+          top_world: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], top_china: [12, 11, 10, 99, 9, 8, 7, 6, 5, 4, 12],
+          stories,
+        };
+        const legacyStories = [
+          mk(1, 80), mk(2, 85), mk(3, 60, { is_china: true }), mk(4, 70), mk(5, 50, { is_china: true, scores: { market: 5 } }),
+          mk(6, 75), mk(7, 40), { id: 8, title: "无分", imp: 9 },
+        ];
+        const legacy = { headline: "旧总述", top: [2, 1, 99, 6], stories: legacyStories };
+        console.log(JSON.stringify({
+          w5: m.lensTopIds(dual, "world", 5), w10: m.lensTopIds(dual, "world", 10),
+          c5: m.lensTopIds(dual, "china", 5), c10: m.lensTopIds(dual, "china", 10),
+          dflt: m.lensTopIds(dual), badLens: m.lensTopIds(dual, "mars", 10), badLimit: m.lensTopIds(dual, "world", 7),
+          lw5: m.lensTopIds(legacy, "world", 5), lw10: m.lensTopIds(legacy, "world", 10),
+          lc5: m.lensTopIds(legacy, "china", 5), lc10: m.lensTopIds(legacy, "china", 10),
+          none: m.lensTopIds(null, "china", 10),
+          hW: m.lensHeadline(dual, "world"), hC: m.lensHeadline(dual, "china"), hLegacyC: m.lensHeadline(legacy, "china"), hNull: m.lensHeadline(null, "china"),
+          sW: m.lensScore(stories[0], "world"), sC: m.lensScore(stories[0], "china"), sDefault: m.lensScore(stories[0]),
+          sLegacyC: m.lensScore(legacyStories[0], "china"), sImpOnly: m.lensScore(legacyStories[7], "china"), sNone: m.lensScore({ id: 9 }, "china"),
+        }));
+        """,
+        (WEB_JS / "util.js").as_uri(),
+    ))
+    assert out["w5"] == [1, 2, 3, 4, 5] and out["w10"] == list(range(1, 11))
+    assert out["c5"] == [12, 11, 10, 9, 8] and out["c10"] == [12, 11, 10, 9, 8, 7, 6, 5, 4]  # 去掉无效 id 与重复 id
+    assert out["dflt"] == out["w5"] and out["badLens"] == out["w10"] and out["badLimit"] == out["w5"]
+    assert out["lw5"] == [2, 1, 6, 8, 4]  # 旧 ed.top 在前（剔除 99），再按重要度补（8 号只有 imp=9 → 90）
+    assert out["lw10"] == [2, 1, 6, 8, 4, 3, 5, 7]
+    assert out["lc5"] == [8, 2, 1, 3, 5]  # 重要度 + 涉华 20 + 市场 ×2：涉华的 3、5 越过 6、4
+    assert out["lc10"] == [8, 2, 1, 3, 5, 6, 4, 7]
+    assert out["none"] == []
+    assert [out["hW"], out["hC"], out["hLegacyC"], out["hNull"]] == ["世界总述", "中国总述", "旧总述", ""]
+    assert [out["sW"], out["sC"], out["sDefault"]] == [90, 40, 90]
+    assert out["sLegacyC"] == 80 and out["sImpOnly"] == 90 and out["sNone"] is None
 
 
 def test_mobile_headline_split():
@@ -381,3 +439,26 @@ console.log(JSON.stringify({ flat0: html.includes("平盘 0"), label: (/aria-lab
     out = json.loads(run_node(script, (WEB_JS / "barometer.js").as_uri()))
     assert out["flat0"] is False and out["label"] == "上涨 5025 家，下跌 181 家"
     assert out["asiaTitle"] is False and out["asiaPill"] is False and out["usTitle"] is True
+
+
+def test_detail_score_note_preserves_legacy_methodology_and_drawer_sorts_by_lens():
+    """旧版次无 importance_china 时保留 45/30/25 说明；新版次展示双视角说明；drawer.sortIds 跟随当前视角分。"""
+    script = r'''
+const { renderDetail } = await import(process.argv[1]);
+const { sortIdsByRank, lensScore } = await import(process.argv[2]);
+const ctx = { host: "rail", byId: new Map(), links: [], threads: [], status: new Map(), isLatest: true, lens: "china" };
+const legacy = renderDetail({ id: 1, title: "旧版事件", brief: "旧版简述", cat: "economy", sources: [], scores: { importance: 82.0, heat: 50.0 } }, ctx);
+const dual = renderDetail({ id: 2, title: "新版事件", brief: "新版简述", cat: "economy", sources: [], scores: { importance: 82.0, importance_china: 76.0, heat: 50.0 } }, ctx);
+const byId = new Map([
+  [1, { id: 1, imp: 9, scores: { importance: 88, importance_china: 50 } }],
+  [2, { id: 2, imp: 6, scores: { importance: 60, importance_china: 85 } }],
+]);
+const cnOrder = sortIdsByRank([1, 2], byId, new Map(), (s) => lensScore(s, "china") ?? 0);
+console.log(JSON.stringify({
+  legacyOld: legacy.includes("核心影响占 45%") && !legacy.includes("不含涉华加成"),
+  dualNew: dual.includes("世界重要度：事件影响 55%") && dual.includes("中国视角重要度"),
+  cnOrder,
+}));'''
+    out = json.loads(run_node(script, (WEB_JS / "detail.js").as_uri(), (WEB_JS / "util.js").as_uri()))
+    assert out["legacyOld"] is True and out["dualNew"] is True and out["cnOrder"] == [2, 1]
+

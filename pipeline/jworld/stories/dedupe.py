@@ -28,6 +28,16 @@ def _keep_first(keep: dict, drop: dict, keys: Iterable[str]) -> None:
             keep[key] = norm_text(str(drop.get(key) or "")) or keep.get(key) or ""
 
 
+def _uncapped_china(story: dict, store: StoryMetaStore) -> float:
+    meta = store.get(story)
+    if _is_num(meta.uncapped_importance_china):
+        return float(meta.uncapped_importance_china)
+    scores = story.get("scores")
+    if isinstance(scores, dict) and _is_num(scores.get("importance_china")):
+        return float(scores["importance_china"])
+    return _uncapped_importance_of(story, store)
+
+
 def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
     """两件重复的事件合成一件（保留未封顶重要性高者的标题、简介与四维评分；合并后若变为多源则自动解除单源封顶）。"""
     store = store or default_store()
@@ -51,18 +61,23 @@ def merge_story(a: dict, b: dict, store: StoryMetaStore | None = None) -> dict:
     merged["sources"] = pool[:8]
     merged["sources_unique"] = count_independent_sources(pool)
     raw_imp = _uncapped_importance_of(keep, store)
+    raw_china = max(_uncapped_china(a, store), _uncapped_china(b, store))
     all_opinion = bool(meta_a.all_opinion) and bool(meta_b.all_opinion)
     meta.uncapped_importance = raw_imp
+    meta.uncapped_importance_china = raw_china
     meta.all_opinion = all_opinion
     if isinstance(merged.get("scores"), dict):
-        if merged["sources_unique"] <= 1:
-            cap = 45.0 if all_opinion else 56.0
-            merged["scores"]["importance"] = round(min(raw_imp, cap), 1)
-        else:
-            merged["scores"]["importance"] = round(raw_imp, 1)
+        cap = 45.0 if all_opinion else 56.0
+        factor = merged["sources_unique"] <= 1
+        merged["scores"]["importance"] = round(min(raw_imp, cap) if factor else raw_imp, 1)
+        merged["scores"]["importance_china"] = round(min(raw_china, cap) if factor else raw_china, 1)
+        investor = [x.get("scores", {}).get("china_investor") for x in (a, b) if isinstance(x.get("scores"), dict)]
+        investor = [float(x) for x in investor if _is_num(x)]
+        if investor:
+            merged["scores"]["china_investor"] = max(investor)
         merged["imp"] = imp_from_importance(merged["scores"]["importance"])
         # 合并后重要性是按未封顶值重算的，衰减基数必须重新取（下次衰减再按当前值/折扣反推）
-        meta.base_importance = None
+        meta.base_importance = meta.base_importance_china = None
     else:
         merged["imp"] = max(a.get("imp", 0), b.get("imp", 0))
     ages = [x for x in (meta_a.min_hours_ago, meta_b.min_hours_ago) if _is_num(x)]

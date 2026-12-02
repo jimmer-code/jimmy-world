@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 import time
@@ -16,6 +17,7 @@ from .kit import log
 
 # 4 个正交慢变量维度，各 5 档（Jev score 原语 0..4 → 映射到 1.0..5.0）
 SCORE_DIMS = ("impact", "materiality", "durability", "market_impact")
+CHINA_INVESTOR_DIM = "china_investor_impact"
 _DIM_CRITERIA = {
     "impact": [
         "1 = local triviality: routine minor item with no wider consequence",
@@ -45,6 +47,13 @@ _DIM_CRITERIA = {
         "4 = cross-asset regional repricing or a hit to Chinese supply chains",
         "5 = sharp repricing across global equities/bonds/FX/commodities or China's core industry chains",
     ],
+    CHINA_INVESTOR_DIM: [
+        "1 = no plausible transmission to A-shares, HK stocks, RMB, or China-relevant commodities/macro",
+        "2 = minor single-company or niche sector relevance for Chinese investors",
+        "3 = notable A-share/HK sector move, domestic regulatory/industry policy, or regional macro signal",
+        "4 = major A-share/HK index or capital-flow driver, PBOC/CSRC/State Council policy, Fed/US yield shift, or key commodity supply shock",
+        "5 = systemic shock repricing China equities, RMB, Chinese/US rates, or core Chinese supply chains",
+    ],
 }
 _DIM_INSTRUCTIONS = {
     "impact": "Rate ONLY the scale of real-world impact and consequences of this event, independent of how widely it is reported.",
@@ -58,6 +67,10 @@ _DIM_INSTRUCTIONS = {
     "market_impact": (
         "Rate ONLY the financial-market and China transmission: does it reprice global equities, bonds, FX, "
         "commodities, or Chinese core supply chains / A-share sectors?"
+    ),
+    CHINA_INVESTOR_DIM: (
+        "Rate ONLY the transmission to assets and macro variables relevant to an investor in mainland China: "
+        "A-shares, Hong Kong stocks, the RMB, Chinese/US rates, capital flows, and China-relevant commodities."
     ),
 }
 _BLIND_INSTRUCTION = (
@@ -92,10 +105,11 @@ def china_lens(lens: str | None = None) -> bool:
     return _lens(lens) in _LENS_TEXT
 
 
-def lens_suffix(dim: str | None = None) -> str:
+def lens_suffix(dim: str | None = None, lens: str | None = None) -> str:
     """当前视角追加到打分提示词的立场说明；dim=None 表示成对校准。"""
-    text = _LENS_TEXT.get(_lens())
-    dims = ("impact", "durability", "market_impact") if _lens() == "investor" else ("impact", "durability")
+    active = _lens(lens)
+    text = _LENS_TEXT.get(active)
+    dims = ("impact", "durability", "market_impact") if active == "investor" else ("impact", "durability")
     return " " + text if text and (dim is None or dim in dims) else ""
 
 
@@ -136,6 +150,40 @@ def weighted_importance(dims: dict, china_relevance: float = 0.0, lens: str | No
             base += 8.0 * ((china_relevance - 0.60) / 0.40)
     elif china_relevance >= 0.70 and materiality >= 3.0:
         base += 4.0 * ((china_relevance - 0.70) / 0.30)
+    return round(max(0.0, min(100.0, base)), 1)
+
+
+def world_importance(dims: dict, *, sources_unique=2, intl_sources=1, single_bloc=False) -> float:
+    """世界大事视角的确定性 0-100 分：高覆盖国际共识加分，单一官方阵营减分。"""
+    im = float(dims.get("impact", 3.0))
+    ma = float(dims.get("materiality", 3.0))
+    du = float(dims.get("durability", 3.0))
+    mk = float(dims.get("market_impact", dims.get("market", 3.0)))
+    eff_im = max(im, min(mk, im + 0.4))
+    eff_du = min(du, eff_im + 0.6)
+    eff_ma = min(ma, eff_im + 0.6)
+    raw = 0.55 * eff_im + 0.25 * eff_du + 0.20 * eff_ma
+    floor = 0.88 if sources_unique >= 4 else 0.78
+    mg = 1.0 if ma >= 2.4 else (floor if ma <= 1.8 else floor + (ma - 1.8) / 0.6 * (1.0 - floor))
+    base = max(0.0, min(84.0, (raw - 1.2) / 3.50 * 84.0)) * mg
+    src_bonus = 4.2 * math.log2(max(1, min(sources_unique, 24)) / 2.0) if sources_unique >= 2 else -10.0
+    intl_bonus = 2.2 * math.log2(max(1, min(intl_sources, 16))) if intl_sources >= 2 else (-5.0 if intl_sources == 0 else 0.0)
+    bloc_pen = -12.0 if single_bloc else 0.0
+    return round(max(0.0, min(100.0, base + src_bonus + intl_bonus + bloc_pen)), 1)
+
+
+def china_importance(dims: dict, china_relevance=0.0) -> float:
+    """中国视角的确定性 0-100 分：以 china_investor_impact 为核心轴。"""
+    ci = float(dims.get(CHINA_INVESTOR_DIM, dims.get("market_impact", dims.get("market", 3.0))))
+    mk = float(dims.get("market_impact", dims.get("market", 3.0)))
+    ma = float(dims.get("materiality", 3.0))
+    du = float(dims.get("durability", 3.0))
+    eff = max(1.0, min(5.0, ci + 0.08 * max(0.0, min(ci, mk) - 2.5)))
+    inv_du = min(du, ci + 0.5)
+    raw = 0.54 * eff + 0.21 * inv_du + 0.25 * ma
+    base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(ma)
+    if china_relevance >= 0.60 and ma >= 2.6 and ci >= 2.6:
+        base += 8.0 * ((china_relevance - 0.60) / 0.40)
     return round(max(0.0, min(100.0, base)), 1)
 
 
@@ -345,7 +393,7 @@ class JevClient:
                 "importance": JevClient._label(imp_score), "importance_score": imp_score}
 
     def score_clusters(self, clusters, items) -> list[dict]:
-        """一次 decide() 并行评估 4 个正交慢变量维度 + is_real_news / china_relevance。"""
+        """一次 decide() 并行评估 4 个世界维度 + 中国投资者原子分 + is_real_news / china_relevance。"""
         questions = {
             "is_real_news": {"type": "noul", "instructions": (
                 "Is this a genuine hard news event (geopolitics, policy, macro economy, financial market, "
@@ -355,12 +403,18 @@ class JevClient:
             "china_relevance": {"type": "noul", "instructions": (
                 "Is this event directly relevant to China, Chinese markets/A-shares, Chinese policy, or major Chinese companies?")},
         }
+        unlensed = config.JEV_LENS in ("", "global", "dual")
         for dim in SCORE_DIMS:
             questions[dim] = {
                 "type": "score",
-                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim] + lens_suffix(dim),
+                "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[dim] + ("" if unlensed else lens_suffix(dim)),
                 "criteria": _DIM_CRITERIA[dim],
             }
+        questions[CHINA_INVESTOR_DIM] = {
+            "type": "score",
+            "instructions": _BLIND_INSTRUCTION + " " + _DIM_INSTRUCTIONS[CHINA_INVESTOR_DIM] + " " + _INVESTOR_LENS,
+            "criteria": _DIM_CRITERIA[CHINA_INVESTOR_DIM],
+        }
 
         def one(index, cluster):
             lines = []
@@ -370,15 +424,17 @@ class JevClient:
             result = self.decide("\n".join(lines)[:1200], questions, f"score-{index}") if self.available() else {}
             if not result:
                 return index, None
-            parsed = {dim: self._score5(result.get(dim)) for dim in SCORE_DIMS}
-            if all(v is None for v in parsed.values()) and result.get("importance") is not None:
+            parsed = {dim: self._score5(result.get(dim)) for dim in (*SCORE_DIMS, CHINA_INVESTOR_DIM)}
+            base_parsed = {dim: parsed[dim] for dim in SCORE_DIMS}
+            if all(v is None for v in base_parsed.values()) and result.get("importance") is not None:
                 # 旧版单维 importance 响应（含旧缓存）：折算成 1..5 填充 4 维
                 _, imp10 = self._importance(result["importance"])
                 dims = {dim: round(1.0 + (imp10 - 3.0) / 7.0 * 4.0, 2) for dim in SCORE_DIMS}
             else:
-                present = [v for v in parsed.values() if v is not None]
+                present = [v for v in base_parsed.values() if v is not None]
                 fill = round(sum(present) / len(present), 2) if present else 3.0
-                dims = {dim: (parsed[dim] if parsed[dim] is not None else fill) for dim in SCORE_DIMS}
+                dims = {dim: (base_parsed[dim] if base_parsed[dim] is not None else fill) for dim in SCORE_DIMS}
+            dims[CHINA_INVESTOR_DIM] = parsed[CHINA_INVESTOR_DIM] if parsed[CHINA_INVESTOR_DIM] is not None else dims["market_impact"]
             return index, self._assemble(
                 dims, self._prob(result.get("is_real_news"), 0.5),
                 self._prob(result.get("market_moving"), (dims["market_impact"] - 1) / 4),
@@ -407,12 +463,13 @@ class JevClient:
                     "durability": round(min(5.0, level * 0.85 + (0.4 if sources >= 3 else 0.0)), 2),
                     "market_impact": round(min(5.0, level * 0.8 + (0.6 if cluster.get("is_china_hint") else 0.0)), 2),
                 }
+                dims[CHINA_INVESTOR_DIM] = dims["market_impact"]
                 out[i] = self._assemble(dims, real, min(1.0, (dims["market_impact"] - 1) / 4),
                                         0.75 if cluster.get("is_china_hint") else 0.15)
         return out
 
     # ---------------------------------------------------------------- 成对校准
-    def compare_pair(self, text_a: str, text_b: str) -> float:
+    def compare_pair(self, text_a: str, text_b: str, *, lens: str | None = None) -> float:
         """A 比 B 更具实质重要性的概率 0..1；无 key / 失败返回 0.5。"""
         if not self.available():
             return 0.5
@@ -422,7 +479,7 @@ class JevClient:
                 "Which event is itself more substantively important for global affairs or financial markets? "
                 "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
                 "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
-                "or speculation. Answer true if Event A is the more substantively important one." + lens_suffix())}},
+                "or speculation. Answer true if Event A is the more substantively important one." + lens_suffix(lens=lens))}},
             "pair",
         )
         for key in ("a_more_important", "noul", "answer", "decision"):
@@ -439,7 +496,7 @@ class JevClient:
         return 0.5
 
     def calibrate_top_pairs(self, candidates, *, max_pairs: int = config.JEV_PAIR_CAP,
-                            span: float = 6.0) -> list[float]:
+                            span: float = 6.0, lens: str | None = None) -> list[float]:
         """对头部候选做轻量成对比较，返回每个候选的有界校准偏移 [-span, +span]。
 
         candidates 里每项是带 "text" 键的 dict 或直接是文本。每对交换 A/B 位置各测一次消除位置偏差；
@@ -453,7 +510,7 @@ class JevClient:
         pairs = ([(i, i + 1) for i in range(n - 1)] + [(i, i + 2) for i in range(n - 2)])[: max(0, max_pairs)]
         wins, games = [0.0] * n, [0] * n
         with ThreadPoolExecutor(max_workers=max(1, config.JEV_CONCURRENCY)) as pool:
-            futures = {pool.submit(self._compare_pair_debiased, texts[i], texts[j]): (i, j) for i, j in pairs}
+            futures = {pool.submit(self._compare_pair_debiased, texts[i], texts[j], lens=lens): (i, j) for i, j in pairs}
             for future in as_completed(futures):
                 i, j = futures[future]
                 try:
@@ -470,9 +527,11 @@ class JevClient:
                 offsets[i] = round(max(-span, min(span, (win_rate - 0.5) * 2 * span)), 2)
         return offsets
 
-    def _compare_pair_debiased(self, text_i: str, text_j: str) -> float:
+    def _compare_pair_debiased(self, text_i: str, text_j: str, *, lens: str | None = None) -> float:
         """同一对交换 A/B 位置各测一次，返回 i 胜的去偏概率。"""
-        return (self.compare_pair(text_i, text_j) + (1.0 - self.compare_pair(text_j, text_i))) / 2.0
+        if lens is None:
+            return (self.compare_pair(text_i, text_j) + (1.0 - self.compare_pair(text_j, text_i))) / 2.0
+        return (self.compare_pair(text_i, text_j, lens=lens) + (1.0 - self.compare_pair(text_j, text_i, lens=lens))) / 2.0
 
 
 _default = JevClient()

@@ -2,6 +2,24 @@
   "note": "本项目自选的新闻源列表（名称+网址），按地区/主题均衡挑选。",
   "feeds": [
     {
+      "name": "Reuters",
+      "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20world%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
+      "name": "AP News",
+      "url": "https://news.google.com/rss/search?q=site%3Aapnews.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
+      "name": "Semafor",
+      "url": "https://www.semafor.com/rss.xml",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
       "name": "BBC World",
       "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
       "topic": "politics",

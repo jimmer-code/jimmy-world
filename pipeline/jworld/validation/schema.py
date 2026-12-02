@@ -1,9 +1,4 @@
-"""按 docs/data-contract.md 校验一份版次 JSON，返回错误列表。
-
-纯结构校验：只判断字段在不在、类型对不对、跨字段是否自洽，不看语义。
-重复的逐字段检查收进 ``_check_obj`` 的声明式规格表（键名元组, 判断函数, 错误信息尾, 是否必填），
-数组字段统一走 ``_check_list``，每个大段一个 ``_check_*``：stories / links / threads / data。
-"""
+"""按 docs/data-contract.md 校验版次 JSON 的结构、类型与跨字段自洽（不看语义）。"""
 
 from __future__ import annotations
 
@@ -19,9 +14,7 @@ from .normalizers import _is_int, _is_num, _title_needs_repair
 
 ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-
-_BJ = timezone(timedelta(hours=8))
-_DEFAULT_GEO: Geo | None = None
+_BJ = timezone(timedelta(hours=8)); _DEFAULT_GEO: Geo | None = None
 
 
 def _parse_dt(value) -> datetime | None:
@@ -43,15 +36,13 @@ def _iso(value) -> bool:
 
 
 def _default_geo() -> Geo:
-    """countries.json 只解析一次：每次重建 Geo 要 ~5.8ms，而闸门每版次都要跑校验。"""
     global _DEFAULT_GEO
     if _DEFAULT_GEO is None:
         _DEFAULT_GEO = Geo()
     return _DEFAULT_GEO
 
 
-def _is_str(value) -> bool:
-    return isinstance(value, str)
+def _is_str(value) -> bool: return isinstance(value, str)
 
 
 def _check_obj(obj: dict, where: str, err, *spec) -> None:
@@ -64,7 +55,6 @@ def _check_obj(obj: dict, where: str, err, *spec) -> None:
 
 
 def _check_list(value, where: str, err, item) -> list:
-    """数组字段：不是数组就记一条错误并按空数组继续，逐项交给 item(index, row)。"""
     if not isinstance(value, list):
         err(f"{where} 必须是数组")
         return []
@@ -89,7 +79,8 @@ _STORY_SPEC = (
     (("n",), lambda v: _is_int(v) and v >= 1, "必须是正整数", True),
 )
 _SCORE_SPEC = (
-    (("importance", "heat"), lambda v: v is None or (_is_num(v) and 0 <= v <= 100), "必须是 0-100 的数字"),
+    (("importance", "importance_china", "heat"), lambda v: v is None or (_is_num(v) and 0 <= v <= 100), "必须是 0-100 的数字"),
+    (("china_investor",), lambda v: v is None or (_is_num(v) and 1 <= v <= 5), "必须是 1-5 的数字"),
     (("impact", "materiality", "durability", "market"),
      lambda v: v is None or (_is_num(v) and 1 <= v <= 5), "必须是 1-5 的数字"),
 )
@@ -362,6 +353,11 @@ def validate_edition(doc, geo: Geo | None = None, warnings: list[str] | None = N
         err("headline 必须是非空字符串")
     elif not 40 <= len(headline.strip()) <= 80:
         warn(f"headline 长度 {len(headline)}，约定 40-80 字")
+    headline_china = doc.get("headline_china")
+    if headline_china is not None and (not isinstance(headline_china, str) or not headline_china.strip()):
+        err("headline_china 必须是非空字符串")
+    elif isinstance(headline_china, str) and not 40 <= len(headline_china.strip()) <= 80:
+        warn(f"headline_china 长度 {len(headline_china)}，约定 40-80 字")
 
     stories = doc.get("stories")
     if not isinstance(stories, list) or not stories:
@@ -410,6 +406,15 @@ def validate_edition(doc, geo: Geo | None = None, warnings: list[str] | None = N
                              if sid in by_id and not by_id[sid].get("pinned")) if _is_num(r)]
         if len(ranks) >= 2 and any(ranks[k] < ranks[k + 1] for k in range(len(ranks) - 1)):
             warn("top 未按 scores.importance 单调不增")
+    for key in ("top_world", "top_china"):
+        ids = doc.get(key)
+        if ids is not None and (not isinstance(ids, list) or len(ids) > 10
+                                or any(not _is_int(sid) or sid not in story_ids for sid in ids)
+                                or len(set(ids)) != len(ids)):
+            err(f"{key} 必须是最多 10 个不重复且存在的事件 id")
+    tw = doc.get("top_world")
+    if isinstance(top, list) and len(top) == 5 and isinstance(tw, list) and len(tw) >= 5 and tw[:5] != top:
+        err("top_world 前 5 项必须等于 top")
     hot = doc.get("hot")
     if hot is not None:
         if not isinstance(hot, list) or not all(_is_int(sid) for sid in hot):

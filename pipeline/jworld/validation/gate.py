@@ -168,6 +168,8 @@ def _build_grounding_corpus(doc: dict) -> str:
 def _text_targets(doc: dict):
     """所有给人看的文字字段：(obj, field)。sources[].title 属原文不查。"""
     yield doc, "headline"
+    if isinstance(doc.get("headline_china"), str):
+        yield doc, "headline_china"
     for story in doc.get("stories") or []:
         if not isinstance(story, dict):
             continue
@@ -334,7 +336,7 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         skip = SAME_DAY_CHECKS if (is_title and _story_is_past(obj, doc)) or (is_brief and _story_is_past(obj, doc, for_brief=True)) else frozenset()
         context = str(obj.get("brief") or "") if is_title else ""
         field_facts = facts
-        if grounding_on and ((obj is doc and field == "headline") or (field == "note" and id(obj) in thread_ids)):
+        if grounding_on and ((obj is doc and field in ("headline", "headline_china")) or (field == "note" and id(obj) in thread_ids)):
             field_facts = {**facts, "grounding_corpus": grounding_corpus}
         if is_title and _title_needs_repair(text):
             repaired = _repair_title_text(text, context)
@@ -373,6 +375,9 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
         if field == "reason" and not kept:
             bad_links.add(id(obj))
         report["residual"] += len(find_violations(kept, field_facts, skip))
+
+    if "headline_china" in doc and not str(doc.get("headline_china") or "").strip():
+        doc.pop("headline_china", None)
 
     if bad_links:
         doc["links"] = [link for link in doc.get("links") or [] if id(link) not in bad_links]

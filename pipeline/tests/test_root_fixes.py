@@ -265,7 +265,7 @@ def test_step_d_payload_carries_rank_bj_time_and_status():
     prev = {"stories": [{"id": 3, "title": "新鲜大事"}]}
     stories.step_d(DClient(), rows, {}, prev, edition="2026-11-25-am", generated=GENERATED)
     lines = {int(line.split(".", 1)[0]): line for line in DClient.payload.splitlines() if line[:1].isdigit()}
-    assert lines[0].startswith("0. [五件大事候选] [北京时间 11-25 04:30] [24h内] [延续上版]")
+    assert lines[0].startswith("0. [世界大事候选] [中国视角候选] [北京时间 11-25 04:30] [24h内] [延续上版]")
     assert "[#" not in DClient.payload  # 不再并列排名数字，免得模型把排名当编号
     assert "[北京时间 11-23 09:00] [旧闻>24h]" in lines[1] and "[已被反转]" in lines[1]
     assert "五件大事候选" not in lines[1]

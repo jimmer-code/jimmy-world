@@ -16,7 +16,6 @@ from .layers.basis import basis_tag, index_rows_at
 from .syndication import write_syndication
 from .validation import annotate_index_basis, find_violations, index_view
 from .validation.normalizers import drop_conflicting_clauses, strip_report_clock
-
 LATEST = "latest.json"
 INDEX = "index.json"
 EDITIONS = "editions"
@@ -272,6 +271,9 @@ def build_edition(
     version: int = 1,
     edition_type: str | None = None,
     hot: Sequence[int] | None = None,
+    top_world: Sequence[int] | None = None,
+    top_china: Sequence[int] | None = None,
+    headline_china: str | None = None,
 ) -> dict:
     edition_stats = dict(stats)
     git_sha = _git_sha()
@@ -298,6 +300,9 @@ def build_edition(
     }
     if hot is not None:
         doc["hot"] = list(hot)
+    if top_world is not None: doc["top_world"] = list(top_world)
+    if top_china is not None: doc["top_china"] = list(top_china)
+    if headline_china: doc["headline_china"] = headline_china
     return doc
 
 

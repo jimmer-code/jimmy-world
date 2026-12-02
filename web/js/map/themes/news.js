@@ -1,9 +1,9 @@
 // 要闻专题：国家热度 / 件数标签 / 大事标题卡在光照层下上色，标记、连线与标题卡在光照层上绘制。
-import { clamp, isDesktop, reducedMotion, catOf, clipText, mapIso, prioByRank, impScore } from "../../util.js"; import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H, CARD_TEXT_X, CARD_RANK_R, CARD_RANK_EXTRA_W } from "../layout.js";
+import { clamp, isDesktop, reducedMotion, catOf, clipText, mapIso, prioByRank, lensScore } from "../../util.js"; import { box, heatStep, overlapR, segRect, leadTo, layoutCards, CHIP_H, CARD_TEXT_X, CARD_RANK_R, CARD_RANK_EXTRA_W } from "../layout.js";
 import { TAU, DEG } from "../projection.js";
 
 export function createNewsTheme(rc) {
-  /* ---------- 要闻：国家热度 + 国家件数标签 + 五件大事标题卡 ---------- */
+  /* ---------- 要闻：国家热度 + 国家件数标签 + 当前视角前 5 标题卡（前 10 时 #6–#10 为编号小图钉） ---------- */
   const countryDim = (c) => (rc.st.region !== "global" && c.region !== rc.st.region) || (rc.st.thread && ![...c.ids].some((id) => rc.st.thread.has(id))); const layoutOpts = () => ({ measure: rc.measure, fontOf: rc.fontOf });
 
   /* ---------- 标题卡布局缓存（静态帧 / 呼吸动画复用，帧耗时从毫秒级降到微秒级） ----------
@@ -66,7 +66,8 @@ export function createNewsTheme(rc) {
   }
 
   const rankOf = (s) => (rc.st.region === "global" && !rc.st.thread && rc.topRank.has(s.id) ? rc.topRank.get(s.id) + 1 : null);
-  const pinR = (s) => 8 + 2.5 * clamp(((impScore(s) ?? 60) - 60) / 35, 0, 1);
+  // 前 5 图钉随重要度 8→10.5px；前 10 模式的 #6–#10 固定 7px，层级一眼可辨
+  const pinR = (s) => (rc.topRank.get(s.id) >= 5 ? 7 : 8 + 2.5 * clamp(((lensScore(s, rc.lens) ?? 60) - 60) / 35, 0, 1));
   function drawRankDot(x, y, r, rank, c) { const { ctx } = rc;
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = c.c; ctx.fill();
     ctx.font = rc.fontOf(Math.round(r * 1.25), 700); ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -110,18 +111,22 @@ export function createNewsTheme(rc) {
     const focusList = rc.st.thread
       ? [...rc.st.thread].map((id) => rc.byId.get(id)).filter(Boolean).sort((a, b) => prioByRank(b, rc.topRank) - prioByRank(a, rc.topRank))
       : [...rc.topRank.keys()].map((id) => rc.byId.get(id)).filter((s) => s && (rc.st.region === "global" || s.region === rc.st.region)); const tops = focusList.slice(0, 5);
-    const extraFocus = rc.st.thread ? focusList.slice(5) : []; const anchors = [];
+    // 标题卡最多 5 张；前 10 模式的 #6–#10 画成编号小图钉（地区视图不编号时退成小点）
+    const extraFocus = focusList.slice(5); const anchors = []; const minorPins = []; const countryDots = [];
     for (const s of tops) { const p = rc.projection.P(s.lng, s.lat, 0);
       if (!live(p)) continue; anchors.push({ s, p, rank: rankOf(s) });
       rc.pinPos.set(s.id, [p.x, p.y]);
     }
-    const anchorIds = new Set(anchors.map((a) => a.s.id)); const countryDots = [];
+    for (const s of rc.st.thread ? [] : extraFocus) { const p = rc.projection.P(s.lng, s.lat, 0); const rank = rankOf(s);
+      if (!live(p)) continue; (rank ? minorPins : countryDots).push({ s, p, rank }); rc.pinPos.set(s.id, [p.x, p.y]);
+    }
+    const anchorIds = new Set([...anchors, ...minorPins, ...countryDots].map((a) => a.s.id));
     const dotSources = rc.st.thread ? extraFocus : (rc.st.country ? (rc.storyIso.get(rc.st.country) || []).map((id) => rc.byId.get(id)) : []);
     for (const s of dotSources) { const p = s && !anchorIds.has(s.id) ? rc.projection.P(s.lng, s.lat, 0) : null;
       if (live(p)) { countryDots.push({ s, p }); rc.pinPos.set(s.id, [p.x, p.y]); }
     }
     // 去重：已有标题卡的国家不再画「XX 1 件」；n ≥ 2 的件数标签保留但避开标题卡
-    const topIso = new Set(anchors.map((a) => mapIso(a.s.iso3)).filter(Boolean)); const dots = [...anchors, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, o.rank ? pinR(o.s) + 2 : 7), owner: o.s.id }));
+    const topIso = new Set(anchors.map((a) => mapIso(a.s.iso3)).filter(Boolean)); const dots = [...anchors, ...minorPins, ...countryDots].map((o) => ({ ...box(o.p.x, o.p.y, o.rank ? pinR(o.s) + 2 : 7), owner: o.s.id }));
     const taken = [];
     // 标签放在国家位置；压到发生地的点就往下 / 往上挪半格
     // 欧洲在 1× 全球视图里国家挤成一团：碰撞留白放宽一倍，宁可少标一个也不贴在一起
@@ -149,7 +154,7 @@ export function createNewsTheme(rc) {
       if (topIso.has(c.iso) && (rc.st.thread || c.n < 2)) continue; const ch = { c, p, b: chipBox(c, p), must: c.n >= 2 || c.iso === rc.st.country, ok: false };
       chips.push(ch); if (ch.must) placeChip(ch);
     }
-    // 2) 五件大事标题卡：槽位法分配（手机屏只留点，标题看右栏）
+    // 2) 前 5 标题卡：槽位法分配（手机屏只留点，标题看右栏）
     const cards = isDesktop() && anchors.length ? cachedCards(anchors, V, [...taken, ...dots, ...rc.blocks]) : []; const cardRects = cards.map((cd) => cd.b);
     const leaderSegs = cards.map((cd) => cd.seg);
     // 3) 剩下 1 件的国家：有空位才标，也不能压卡片和引线
@@ -173,7 +178,7 @@ export function createNewsTheme(rc) {
       rc.ctx.lineWidth = 1.5; rc.ctx.strokeStyle = rc.pal.ring;
       rc.ctx.stroke(); if (interactive) rc.hits.push({ x: p.x, y: p.y, r: 10, type: "story", id: s.id });
     }
-    for (const { s, p, rank } of anchors) { rc.ctx.globalAlpha = Math.max(p.a, 0.9);
+    for (const { s, p, rank } of [...minorPins, ...anchors]) { rc.ctx.globalAlpha = Math.max(p.a, 0.9);
       drawAnchor(p.x, p.y, s, rank); const rr = rank ? pinR(s) + 2 : 8; obstacles.push(box(p.x, p.y, rr));
       if (interactive) rc.hits.push({ x: p.x, y: p.y, r: Math.max(12, rr + 3), type: "story", id: s.id });
     }

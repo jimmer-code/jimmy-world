@@ -14,9 +14,6 @@ exec 9>/tmp/jimmy-world-beta.lock
 flock -n 9 || { echo "=== beta skipped: previous run still active ==="; exit 0; }
 
 set -a; . "$PROD_ENV"; set +a
-# 按「中国投资者」视角打分（与正式站 run-remote.sh 一致）
-export JW_JEV_LENS="${JW_JEV_LENS:-investor}"
-
 echo "=== world-beta $(date -u +%FT%TZ) start ==="
 mkdir -p "$OUT/editions"
 rsync -az "$TENCENT_HOST:$REMOTE/editions/" "$OUT/editions/" || true

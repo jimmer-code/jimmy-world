@@ -1,5 +1,5 @@
 // 事件详情（四段式）与地点列表：只产出 HTML，桌面放进右侧栏，手机放进底部抽屉；点击由 main.js 统一委托处理。
-import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon, num, clamp, impScore } from "./util.js";
+import { CAT, STATUS, esc, sev, ccls, catOf, usefulWhy, oneSentence, icon, num, clamp, LENS_SPEC, lensScore } from "./util.js";
 import { storyDetailHTML, storyTimeHTML, sourceTimeHTML } from "./timefmt.js";
 
 const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "市场联动", response: "回应" };
@@ -10,18 +10,21 @@ export function badges(s, status, { place = true } = {}) {
   return `<div class="badges"> ${sv ? `<span class="b-sev ${sv.cls}">${sv.zh}</span>` : ""} <span class="b-cat ${ccls(s.cat)}"><i class="dotc" aria-hidden="true"></i>${esc(CAT[catOf(s.cat)])}</span> ${s.tier === "deep" ? `<span class="b-deep">深度</span>` : ""} ${s.pinned === true ? `<span class="b-pin">编辑置顶</span>` : ""} ${stt ? `<span class="b-st st-${stt}">${STATUS[stt]}</span>` : ""} ${place && s.place ? `<span class="b-place">${esc(s.place)}</span>` : ""} </div>`;
 }
 
-// 极简评分条：新版次有 scores 才渲染；默认收起一行（重要度 / 关注度，都带 /10 量纲），
-// 展开看四个维度（1–5 分，每条标 /5 并配一句白话说明）；旧版次整块不出现
-const DIMS = [["impact", "影响多大"], ["materiality", "是否真有行动"], ["durability", "会不会持续"], ["market", "对市场影响"]];
+// 极简评分条：新版次有 scores 才渲染；默认收起一行（重要度 / 关注度，都带 /10 量纲；有中国视角分时世界与中国两个重要度并列），
+// 展开看各维度（1–5 分，每条标 /5 并配一句白话说明）；旧版次整块不出现
+const DIMS = [["impact", "影响多大"], ["materiality", "是否真有行动"], ["durability", "会不会持续"], ["market", "对市场影响"], ["china_investor", "对中国投资者"]];
 function scoreBlock(s) {
   const sc = s?.scores;
   if (!sc || typeof sc !== "object") return "";
-  const imp = num(sc.importance), heat = num(sc.heat);
+  const imp = num(sc.importance), impCn = num(sc.importance_china), heat = num(sc.heat);
   if (imp == null && heat == null) return "";
   // 悬停看精确百分制分：两件都显示 8.3 时，排序看的是 83.2 和 82.6
   const pair = (k, v) => `<span class="ds-p" title="${k}精确分 ${v.toFixed(1)} / 100"><em>${k}</em><b class="num">${(v / 10).toFixed(1)}</b><small class="ds-u">/ 10</small></span>`;
   const dims = DIMS.map(([k, zh]) => ({ zh, v: num(sc[k]) })).filter((d) => d.v != null);
-  return `<details class="d-score"> <summary>${imp != null ? pair("重要度", imp) : ""}${heat != null ? pair("关注度", heat) : ""}<span class="ds-more">评分依据${icon("chevD", 14)}</span></summary> ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><span class="ds-v"><b class="num">${d.v.toFixed(1)}</b><small class="ds-u">/ 5</small></span></div>`).join("")}</div>` : ""} <p class="ds-note">重要度算法：核心影响占 45%（事件影响与市场影响取较高一项，两项都高只略加分，非财经大事不因市场分低被扣分）＋持续性 30%＋实质性 25%；加权分先按 1.2–4.35 区间平滑映射为 0–100，实质性低于 2.6 会打折，涉华实质事件最高加 4 分，头部事件再经成对校准；单家媒体报道上限 56 分（纯评论 45 分），超 24/36 小时或长期持续未更新的旧闻会按龄衰减。</p> <p class="ds-note">关注度算法：按独立媒体数（主权重）与报道篇数对数汇总，再按事件状态与新鲜度指数衰减（新事件半衰期 24h、进展 36h、持续 14h）。列表与「五件大事」按重要度精确分排序${imp != null ? `（本条 <span class="num">${imp.toFixed(1)}</span> / 100）` : ""}，同分按关注度高者优先；「五件大事」优先多家媒体报道的事件，同一条主线最多占 1 席；前五没有国内事件时，重要度 75 分以上的最强国内大事替换第五名。</p> </details>`;
+  const notes = impCn != null
+    ? `<p class="ds-note">世界重要度：事件影响 55%＋持续性 25%＋实质性 20%（先按 1.2–4.7 映射到 0–84 分，预留 16 分给独立媒体与国际报道共识加分；单一官方阵营通稿扣分，不含涉华加成、不为国内保留席位）。中国视角重要度：对中国投资者传导 54%＋实质性 25%＋持续性 21%，涉华实质事件最高加 8 分，前五保留国内大事保底一席。两套分数均经成对校准、单家媒体上限 56 分（纯评论 45 分）及旧闻按龄衰减。</p> <p class="ds-note">关注度算法：按独立媒体数（主权重）与报道篇数对数汇总，再按事件状态与新鲜度指数衰减（新事件半衰期 24h、进展 36h、持续 14h）。</p> <p class="ds-note">首页双视角各自独立排序：「世界大事」按世界重要度排序${imp != null ? `（本条 <span class="num">${imp.toFixed(1)}</span> / 100）` : ""}，「中国视角」按中国视角重要度排序（本条 <span class="num">${impCn.toFixed(1)}</span> / 100）；同分按关注度高者优先，前五优先多家媒体报道且同一条主线最多占 1 席，可切换看前 5 或前 10。</p>`
+    : `<p class="ds-note">重要度算法：核心影响占 45%（事件影响与市场影响取较高一项，两项都高只略加分，非财经大事不因市场分低被扣分）＋持续性 30%＋实质性 25%；加权分先按 1.2–4.35 区间平滑映射为 0–100，实质性低于 2.6 会打折，涉华实质事件最高加 4 分，头部事件再经成对校准；单家媒体报道上限 56 分（纯评论 45 分），超 24/36 小时或长期持续未更新的旧闻会按龄衰减。</p> <p class="ds-note">关注度算法：按独立媒体数（主权重）与报道篇数对数汇总，再按事件状态与新鲜度指数衰减（新事件半衰期 24h、进展 36h、持续 14h）。列表与「五件大事」按重要度精确分排序${imp != null ? `（本条 <span class="num">${imp.toFixed(1)}</span> / 100）` : ""}，同分按关注度高者优先；「五件大事」优先多家媒体报道的事件，同一条主线最多占 1 席；前五没有国内事件时，重要度 75 分以上的最强国内大事替换第五名。</p>`;
+  return `<details class="d-score"> <summary>${imp != null ? pair(impCn != null ? "世界重要度" : "重要度", imp) : ""}${impCn != null ? pair("中国视角重要度", impCn) : ""}${heat != null ? pair("关注度", heat) : ""}<span class="ds-more">评分依据${icon("chevD", 14)}</span></summary> ${dims.length ? `<div class="ds-dims">${dims.map((d) => `<div class="ds-d"><span class="ds-k">${d.zh}</span><i class="ds-bar"><i style="width:${Math.round(clamp(d.v, 0, 5) * 20)}%"></i></i><span class="ds-v"><b class="num">${d.v.toFixed(1)}</b><small class="ds-u">/ 5</small></span></div>`).join("")}</div>` : ""} ${notes} </details>`;
 }
 
 // 报道来源计数：始终标数。归并多于展示时拆开讲清（精选 / 共归并 / 家媒体），否则一枚「共 N 篇」
@@ -83,7 +86,7 @@ export function renderDetail(s, ctx) {
 }
 
 // 次要信息行：类别、地点、演进态、深度并列，靠间距分组
-// 五件大事本身都是深度要闻，卡片上不再重复「深度」
+// 首页榜单本身都是深度要闻，卡片上不再重复「深度」
 export function metaBits(s, stt, { deep = true, latestEdition = false, time = true } = {}) {
   return `<span class="cat"><i class="dotc" aria-hidden="true"></i>${esc(CAT[catOf(s.cat)])}</span>${s.place ? `<span>${esc(s.place)}</span>` : ""}${stt ? `<em class="b-st st-${stt}">${STATUS[stt]}</em>` : ""}${deep && s.tier === "deep" ? `<span class="m-deep">深度</span>` : ""}${time ? storyTimeHTML(s, { latestEdition }) : ""}`;
 }
@@ -100,8 +103,8 @@ export function renderList(view, ctx) {
   return `${bar(host, view.zoom ? `<button type="button" class="btn-tint" data-act="spread">${icon("plus", 14)}放大查看</button>` : "", { hasBack, title: host === "sheet" ? esc(view.title) : "" })} <div class="v-body"> <h2 class="l-title">${esc(view.title)}<span class="l-n num">${items.length} 件</span></h2> ${view.note ? `<p class="l-note">${esc(view.note)}</p>` : ""} <ul class="rows">${items.map((s) => storyRow(s, { status, topRank, latestEdition: isLatest })).join("")}</ul> </div>`;
 }
 
-export function topCard(s, i, { status, heat = false, latestEdition = false } = {}) {
-  const stt = status?.get(s.id); const imp = impScore(s); const why = usefulWhy(s.why); const brief = oneSentence(s.brief, 56);
-  const impHtml = imp != null ? `<span class="tc-imp num" title="重要度 ${imp.toFixed(1)} / 100">重要度 ${(imp / 10).toFixed(1)}</span>` : "";
-  return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}"> <span class="tc-n">${i + 1}</span> <span class="tc-main"> <span class="tc-t">${esc(s.title)}</span> ${brief ? `<span class="tc-b">${esc(brief)}</span>` : ""} ${why ? `<span class="tc-why"><em>影响</em>${esc(oneSentence(why, 52))}</span>` : ""} <span class="meta">${impHtml}${metaBits(s, stt, { deep: false, latestEdition, time: false })}${heat ? heatBit(s) : ""}${storyTimeHTML(s, { latestEdition })}</span> </span> </button></li>`;
+export function topCard(s, i, { status, lens = "world", latestEdition = false } = {}) {
+  const stt = status?.get(s.id); const imp = lensScore(s, lens); const why = usefulWhy(s.why); const brief = oneSentence(s.brief, 56);
+  const impHtml = imp != null ? `<span class="tc-imp num" title="${lens === "china" ? LENS_SPEC.china.zh : ""}重要度 ${imp.toFixed(1)} / 100">重要度 ${(imp / 10).toFixed(1)}</span>` : "";
+  return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}"> <span class="tc-n">${i + 1}</span> <span class="tc-main"> <span class="tc-t">${esc(s.title)}</span> ${brief ? `<span class="tc-b">${esc(brief)}</span>` : ""} ${why ? `<span class="tc-why"><em>影响</em>${esc(oneSentence(why, 52))}</span>` : ""} <span class="meta">${impHtml}${metaBits(s, stt, { deep: false, latestEdition, time: false })}${storyTimeHTML(s, { latestEdition })}</span> </span> </button></li>`;
 }
