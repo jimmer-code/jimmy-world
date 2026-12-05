@@ -158,3 +158,20 @@ def test_cached_image_is_reused_and_missing_file_refetches(tmp_path, cache_dir, 
     stats = images.attach([third], {"https://a.test/story": rss_url}, out)
     assert stats["img_ok"] == 1
     assert image_calls == [rss_url, rss_url]
+
+
+def test_network_failure_is_retried_next_run(tmp_path, cache_dir, monkeypatch):
+    rss_url = "https://img.test/rss.png"
+    out = tmp_path / "out"
+
+    def timeout(url, timeout=8):
+        raise TimeoutError("slow host")
+
+    monkeypatch.setattr(images, "fetch_image", timeout)
+    first = story()
+    assert images.attach([first], {"https://a.test/story": rss_url}, out)["img_ok"] == 0
+
+    monkeypatch.setattr(images, "fetch_image", lambda url, timeout=8: image_bytes())
+    second = story()
+    assert images.attach([second], {"https://a.test/story": rss_url}, out)["img_ok"] == 1
+    assert "img" in second

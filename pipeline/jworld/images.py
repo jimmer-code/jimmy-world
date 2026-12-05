@@ -180,14 +180,18 @@ def _source_image(source: dict, rss_images: dict[str, str], out_dir: Path) -> tu
         img = _cached_img(cached, out_dir, credit)
         if img:
             return img, _cached_dhash(img, out_dir), True
+    image_url = rss_images.get(url) or ""
     try:
-        image_url = rss_images.get(url) or ""
         if not image_url:
             final_url, page = fetch_page(url)
             image_url = page_image(page, final_url)
-        if not image_url:
+        data = fetch_image(image_url) if image_url else b""
+    except Exception:
+        return None, "", False
+    try:
+        if not data:
             raise ValueError("no image")
-        im = Image.open(io.BytesIO(fetch_image(image_url))).convert("RGB")
+        im = Image.open(io.BytesIO(data)).convert("RGB")
         if im.width < 400:
             raise ValueError("image too narrow")
         digest = dhash(im)
