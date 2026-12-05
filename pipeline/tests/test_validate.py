@@ -89,6 +89,33 @@ def test_not_an_object():
     assert validate.validate_edition(copy.deepcopy({})) != []
 
 
+def story_img(**overrides) -> dict:
+    img = {
+        "src": "data/img/0123456789ab.webp", "sm": "data/img/0123456789ab-320.webp",
+        "w": 640, "h": 360, "credit": "Test Wire", "alt": "",
+    }
+    img.update(overrides)
+    return img
+
+
+def test_story_img_schema():
+    doc = make_edition()
+    doc["stories"][0]["img"] = story_img()
+    assert validate.validate_edition(doc) == []
+
+    doc = make_edition()
+    doc["stories"][0]["img"] = story_img(src="https://img.example.com/x.webp")
+    assert any("img.src" in e for e in validate.validate_edition(doc))
+
+    doc = make_edition()
+    doc["stories"][0]["img"] = story_img(sm="data/img/abcdef012345-320.webp")
+    assert any("img.sm" in e for e in validate.validate_edition(doc))
+
+    doc = make_edition()
+    doc["stories"][0]["img"] = story_img(credit="Unknown Source")
+    assert any("img.credit" in e for e in validate.validate_edition(doc))
+
+
 def test_hh_edition_id_format_and_edition_type():
     """-HH 新版次与 -am/-pm 旧版次都合法；edition_type 与档位一致性双向校验。"""
     doc = make_edition()
