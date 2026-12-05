@@ -8,7 +8,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, edition as edition_mod, layers, news, news_store, seo_pages, stories, validate
+from . import config, edition as edition_mod, images, layers, news, news_store, seo_pages, stories, validate
 from .geo import Geo
 from .kit import log
 from .llm import LLMClient, prune_cache_dir
@@ -26,6 +26,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         config.CARD_CACHE_DIR,
         config.PIPELINE_DIR / ".cache" / "embed",
         config.PIPELINE_DIR / ".cache" / "layers",
+        config.PIPELINE_DIR / ".cache" / "img",
     ):
         try:
             pruned = prune_cache_dir(cache_path, config.CACHE_TTL_DAYS)
@@ -49,6 +50,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         layer_data = layer_future.result()
 
     items = news_result["items"]
+    rss_images = {it["url"]: it["image"] for it in items if it.get("image")}
     log(f"news: 标题 {len(items)} 条，源 {news_result['feeds_ok']}/{news_result['feeds_total']}")
     if not items:
         log("没有抓到任何标题，终止（不覆盖 latest.json）")
@@ -115,6 +117,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     # 语义事实闸门：确定性检查 → 局部重写 → 删句降级，计数进 stats.gate_*
     validate.apply_fact_gate(doc, client=client)
 
+    try:
+        doc["stats"].update(images.attach(doc["stories"], rss_images, out_dir))
+    except Exception as exc:
+        for story in doc.get("stories") or []:
+            story.pop("img", None)
+        log(f"配图失败：{type(exc).__name__}: {exc}（本版不放图）")
+
     warnings: list[str] = []
     errors = validate.validate_edition(doc, geo=geo, warnings=warnings)
     for warning in warnings:
@@ -142,6 +151,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         f"聚类={result.get('clusters', 0)} Jev={result.get('jev_calls', 0)} "
         f"事件={len(result['stories'])}(深度{result.get('deep_stories', 0)}) "
         f"闸门={doc['stats'].get('gate_violations', 0)}/{doc['stats'].get('gate_fixed', 0)} "
+        f"配图={doc['stats'].get('img_ok', 0)} "
         f"关联={len(result['links'])} 主线={len(result['threads'])} "
         f"数据层={sum(1 for v in layer_data.values() if v is not None)}/{len(layer_data)} "
         f"总耗时={elapsed / 60:.1f}分钟 | {paths['latest']}")
