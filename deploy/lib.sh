@@ -47,6 +47,9 @@ sync_edition() {
   if [[ -d "$out/seo" ]]; then
     rsync -az --delete --exclude='/index.tpl.html' --exclude='/home.html*' --exclude='/index.html*' --chmod=D755,F644 "$out/seo/" "$host:$remote/seo/"
   fi
+  if [[ -d "$out/img" ]]; then
+    rsync -az --chmod=D755,F644 "$out/img/" "$host:$remote/img/"
+  fi
   rsync -az --delete --include='latest.json' --include='latest.json.*' --include='index.json' --include='index.json.*' \
     --include='feed.xml' --include='feed.xml.*' --include='llms.txt' --include='llms.txt.*' \
     --exclude='*' --chmod=D755,F644 "$out/" "$host:$remote/"

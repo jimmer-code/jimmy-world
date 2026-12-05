@@ -64,6 +64,9 @@ world.acity.me {
     @editions path /data/editions/*
     header @editions Cache-Control "public, max-age=31536000, immutable"
 
+    @dataimg path /data/img/*
+    header @dataimg Cache-Control "public, max-age=31536000, immutable"
+
     # 第 3 层（可变入口与实时数据）：no-cache（保留 ETag 304 零字节校验与 bfcache，绝不用 no-store）
     @entry path / /index.html /sw.js
     header @entry Cache-Control "no-cache"
@@ -129,6 +132,9 @@ world-beta.acity.me {
 
     @editions path /data/editions/*
     header @editions Cache-Control "public, max-age=31536000, immutable"
+
+    @dataimg path /data/img/*
+    header @dataimg Cache-Control "public, max-age=31536000, immutable"
 
     @entry path / /index.html /sw.js
     header @entry Cache-Control "no-cache"
