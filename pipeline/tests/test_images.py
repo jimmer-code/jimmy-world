@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import io
+import re
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from jworld import images
+
+
+def image_bytes(width=800, height=450, color=(120, 80, 40)) -> bytes:
+    im = Image.new("RGB", (width, height), color)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def blocked_image_bytes(target="1649696896b03108") -> bytes:
+    bits = int(target, 16)
+    small = Image.new("L", (9, 8))
+    pix = small.load()
+    for row in range(8):
+        vals = [0]
+        for col in range(8):
+            vals.append(vals[-1] - 1 if bits & (1 << (row * 8 + col)) else vals[-1] + 1)
+        lo, hi = min(vals), max(vals)
+        for col, val in enumerate(vals):
+            pix[col, row] = round((val - lo) * 255 / (hi - lo or 1))
+    im = small.resize((450, 400), Image.Resampling.NEAREST).convert("RGB")
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def story(url="https://a.test/story", name="Test Source") -> dict:
+    return {"sources": [{"name": name, "url": url, "title": "Story", "zh": False}]}
+
+
+@pytest.fixture
+def cache_dir(tmp_path, monkeypatch):
+    path = tmp_path / "cache"
+    monkeypatch.setattr(images, "CACHE_DIR", path)
+    return path
+
+
+def fake_page_factory(pages, calls):
+    def fetch_page(url, timeout=8):
+        calls.append(url)
+        return pages.get(url, (url, b"<html></html>"))
+    return fetch_page
+
+
+def fake_image_factory(payloads, calls):
+    def fetch_image(url, timeout=8):
+        calls.append(url)
+        return payloads[url]
+    return fetch_image
+
+
+def test_rss_image_preferred_and_files_written(tmp_path, cache_dir, monkeypatch):
+    page_calls, image_calls = [], []
+    rss_url = "https://img.test/rss.png"
+    monkeypatch.setattr(images, "fetch_page", fake_page_factory({}, page_calls))
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes()}, image_calls))
+    row = story()
+    out = tmp_path / "out"
+
+    stats = images.attach([row], {"https://a.test/story": rss_url}, out)
+
+    assert stats["img_ok"] == 1
+    assert page_calls == []
+    assert image_calls == [rss_url]
+    img = row["img"]
+    assert re.fullmatch(r"data/img/[0-9a-f]{12}\.webp", img["src"])
+    assert img["sm"] == img["src"].replace(".webp", "-320.webp")
+    assert (img["w"], img["h"]) == (640, 360)
+    assert img["credit"] == "Test Source"
+    assert img["alt"] == ""
+    large = out / "img" / Path(img["src"]).name
+    small = out / "img" / Path(img["sm"]).name
+    assert large.is_file() and small.is_file()
+    assert Image.open(large).size == (640, 360)
+    assert Image.open(small).size == (320, 180)
+
+
+def test_og_image_fallback_resolves_relative_url(tmp_path, cache_dir, monkeypatch):
+    page_calls, image_calls = [], []
+    article = "https://a.test/story"
+    pages = {article: ("https://a.test/articles/story?x=1", b'<meta property="og:image" content="/og.png">')}
+    monkeypatch.setattr(images, "fetch_page", fake_page_factory(pages, page_calls))
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({"https://a.test/og.png": image_bytes()}, image_calls))
+    row = story()
+
+    stats = images.attach([row], {}, tmp_path / "out")
+
+    assert stats["img_ok"] == 1
+    assert image_calls == ["https://a.test/og.png"]
+    assert "img" in row
+
+
+def test_image_narrower_than_400_is_rejected(tmp_path, cache_dir, monkeypatch):
+    image_calls = []
+    rss_url = "https://img.test/small.png"
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes(320, 200)}, image_calls))
+    row = story()
+
+    stats = images.attach([row], {"https://a.test/story": rss_url}, tmp_path / "out")
+
+    assert stats["img_ok"] == 0
+    assert "img" not in row
+
+
+def test_blocklisted_dhash_is_rejected(tmp_path, cache_dir, monkeypatch):
+    rss_url = "https://img.test/default.png"
+    monkeypatch.setattr(images, "fetch_image", lambda url, timeout=8: blocked_image_bytes())
+    row = story()
+
+    stats = images.attach([row], {"https://a.test/story": rss_url}, tmp_path / "out")
+
+    assert stats["img_ok"] == 0
+    assert "img" not in row
+
+
+def test_same_dhash_chosen_by_three_stories_is_dropped(tmp_path, cache_dir, monkeypatch):
+    payload = image_bytes()
+    urls = [f"https://a.test/{index}" for index in range(3)]
+    rss_images = {url: f"https://img.test/{index}.png" for index, url in enumerate(urls)}
+    monkeypatch.setattr(images, "fetch_image", lambda url, timeout=8: payload)
+    rows = [story(url) for url in urls]
+
+    stats = images.attach(rows, rss_images, tmp_path / "out")
+
+    assert stats["img_ok"] == 0
+    assert stats["img_dropped"] == 3
+    assert all("img" not in row for row in rows)
+
+
+def test_cached_image_is_reused_and_missing_file_refetches(tmp_path, cache_dir, monkeypatch):
+    image_calls = []
+    rss_url = "https://img.test/rss.png"
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes()}, image_calls))
+    out = tmp_path / "out"
+    first = story()
+    images.attach([first], {"https://a.test/story": rss_url}, out)
+    assert image_calls == [rss_url]
+    assert list(cache_dir.glob("*.json"))
+
+    second = story()
+    stats = images.attach([second], {"https://a.test/story": rss_url}, out)
+    assert stats["img_ok"] == 1
+    assert image_calls == [rss_url]
+    assert second["img"] == first["img"]
+
+    (out / "img" / Path(first["img"]["src"]).name).unlink()
+    third = story()
+    stats = images.attach([third], {"https://a.test/story": rss_url}, out)
+    assert stats["img_ok"] == 1
+    assert image_calls == [rss_url, rss_url]
