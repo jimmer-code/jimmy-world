@@ -3,7 +3,7 @@ name = "jworld"
 version = "0.1.0"
 description = "今日世界（jimmy-world）数据流水线"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "fastembed>=0.3", "socksio>=1.0"]
+dependencies = ["numpy>=1.24", "fastembed>=0.3", "socksio>=1.0", "Pillow>=10"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "hypothesis>=6", "z3-solver>=4.12"]
