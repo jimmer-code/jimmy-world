@@ -1504,3 +1504,14 @@ body[data-mtab="news"][data-mnews="feed"] #rail { display: flex; position: stati
 
 .ssr-digest { max-width: 960px; margin: 24px auto; padding: 18px 20px; border: 1px solid var(--bd, #e5e5ea); border-radius: 12px; font-size: 14px; line-height: 1.7; }
 html.jw-hydrated .ssr-digest { display: none; }
+
+/* 新闻配图：缩略图与详情大图；无图不占位 */
+.pic { position: relative; display: block; overflow: hidden; background: var(--fill-2); }
+.pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-cr { position: absolute; right: 6px; bottom: 4px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 11px; }
+.d-pic { margin: 4px -20px 14px; aspect-ratio: 16 / 9; }
+.tcard.has-pic { grid-template-columns: 28px minmax(0, 1fr) 92px; }
+.tc-pic { width: 92px; height: 69px; border-radius: 10px; align-self: start; margin-top: 2px; }
+.gc-row { display: flex; gap: 10px; align-items: flex-start; }
+.gc-row .gc-t { flex: 1; min-width: 0; }
+.gc-pic { flex: none; width: 72px; height: 54px; border-radius: 10px; }

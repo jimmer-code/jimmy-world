@@ -110,13 +110,16 @@ def test_core_assets_builder_and_card():
 def test_top_card_importance_and_impact():
     out = run_node(
         r"""
-        const { topCard } = await import(process.argv[1]);
+        const { topCard, picHTML } = await import(process.argv[1]);
         const base = { id: 7, title: "测试大事", cat: "economy", brief: "第一句事实。第二句不该出现。", scores: { importance: 83.24 } };
+        const img = { src: "data/img/0123456789ab.webp", sm: "data/img/0123456789ab-320.webp", w: 640, h: 360, credit: "Test Wire", alt: "" };
         console.log(JSON.stringify({
           full: topCard({ ...base, why: "关税上调会直接推高进口成本，影响国内出口链。后面一句。" }, 0, {}),
           boiler: topCard({ ...base, why: "值得关注" }, 1, {}),
           noScore: topCard({ ...base, scores: null, why: "" }, 2, {}),
           oldImp: topCard({ ...base, scores: null, imp: 7 }, 3, {}),
+          thumb: topCard({ ...base, img }, 0, {}),
+          large: picHTML({ ...base, img }, { size: "lg", cls: "d-pic", eager: true }),
         }));
         """,
         (WEB_JS / "detail.js").as_uri(),
@@ -128,6 +131,12 @@ def test_top_card_importance_and_impact():
     assert "tc-why" not in out["boiler"] and "tc-imp" in out["boiler"]
     assert "tc-why" not in out["noScore"] and "tc-imp" not in out["noScore"]
     assert "重要度 7.0" in out["oldImp"]
+    assert 'class="tcard cc-economy has-pic"' in out["thumb"]
+    assert 'class="pic tc-pic"' in out["thumb"] and 'loading="lazy"' in out["thumb"]
+    assert 'width="640" height="360"' in out["thumb"]
+    large = out["large"]
+    assert 'srcset="data/img/0123456789ab-320.webp 320w, data/img/0123456789ab.webp 640w"' in large
+    assert 'loading="eager"' in large and '图 · Test Wire' in large
 
 
 def test_mobile_tabs_new_targets():

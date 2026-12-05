@@ -4,6 +4,13 @@ import { storyDetailHTML, storyTimeHTML, sourceTimeHTML } from "./timefmt.js";
 
 const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "市场联动", response: "回应" };
 
+export function picHTML(s, { size = "sm", cls = "", eager = false } = {}) {
+  const im = s.img;
+  if (!im) return "";
+  const src = size === "lg" ? im.src : im.sm;
+  return `<span class="pic ${cls}"><img src="${esc(src)}" ${size === "lg" ? `srcset="${esc(im.sm)} 320w, ${esc(im.src)} 640w" sizes="(max-width: 700px) 100vw, 420px"` : ""} width="${im.w}" height="${im.h}" alt="${esc(im.alt || s.title)}" loading="${eager ? "eager" : "lazy"}" decoding="async">${size === "lg" ? `<small class="pic-cr">图 · ${esc(im.credit)}</small>` : ""}</span>`;
+}
+
 export function badges(s, status, { place = true } = {}) {
   const sv = sev(s);
   const stt = status?.get(s.id);
@@ -81,7 +88,7 @@ export function renderDetail(s, ctx) {
   const sheetTitle = isSheet ? "要闻详情" : "";
   const sheetFoot = isSheet && pos && pos.n > 1 ? ` <nav class="sheet-pn" aria-label="切换要闻"> <button type="button" class="spn-b" data-act="prev"${pos.i <= 0 ? " disabled" : ""}>${icon("chevL", 17)}<span>上一件</span></button> <span class="spn-n num">${pos.i + 1} / ${pos.n}</span> <button type="button" class="spn-b" data-act="next"${pos.i >= pos.n - 1 ? " disabled" : ""}><span>下一件</span>${icon("chevR", 17)}</button> </nav>` : "";
 
-  return `${bar(host, isSheet ? `${shareBtn}${locateBtn}` : `${shareBtn}${nav}`, { hasBack, title: sheetTitle })} <article class="v-body detail ${ccls(s.cat)}"> ${badges(s, status)} <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}<span>${esc(s.title)}</span></h2> ${storyDetailHTML(s)} ${scoreBlock(s)} ${s.brief ? `<section class="d-fact"><h3 class="d-k">核心事实</h3><p class="d-brief">${esc(s.brief)}</p></section>` : ""} ${deep.length ? `<div class="d-deep">${deep.map(([k, label, t]) => `<section class="d-card k-${k}"><h3 class="d-k">${label}</h3><p>${esc(t)}</p></section>`).join("")}</div>` : ""} ${thread ? `<button type="button" class="d-thread" data-thread="${esc(thread.id)}">
+  return `${bar(host, isSheet ? `${shareBtn}${locateBtn}` : `${shareBtn}${nav}`, { hasBack, title: sheetTitle })} <article class="v-body detail ${ccls(s.cat)}"> ${picHTML(s, { size: "lg", cls: "d-pic", eager: true })} ${badges(s, status)} <h2 class="d-title">${rank ? `<span class="d-rank">${rank}</span>` : ""}<span>${esc(s.title)}</span></h2> ${storyDetailHTML(s)} ${scoreBlock(s)} ${s.brief ? `<section class="d-fact"><h3 class="d-k">核心事实</h3><p class="d-brief">${esc(s.brief)}</p></section>` : ""} ${deep.length ? `<div class="d-deep">${deep.map(([k, label, t]) => `<section class="d-card k-${k}"><h3 class="d-k">${label}</h3><p>${esc(t)}</p></section>`).join("")}</div>` : ""} ${thread ? `<button type="button" class="d-thread" data-thread="${esc(thread.id)}">
         <span class="d-k">所属主线</span><span class="d-tn">${esc(thread.name)}${icon("chevR", 16)}</span>${thread.note ? `<span class="d-tnote">${esc(thread.note)}</span>` : ""}</button>` : ""} ${related.length ? `<section class="d-sec"><h3 class="d-k">相关事件</h3><ul class="d-rel">${related.map((r) => ` <li><button type="button" class="${ccls(r.other.cat)}" data-story="${r.other.id}"> <i class="dotc" aria-hidden="true"></i> <span class="rel-main"><span class="rel-why">${esc(r.reason || KIND_ZH[r.kind] || "相关")}</span><span class="rel-t">${esc(r.other.title)}</span></span> <span class="rel-p">${esc(r.other.place || "")}</span> </button></li>`).join("")}</ul></section>` : ""} ${srcs.length ? `<section class="d-sec"><h3 class="d-k">报道来源${srcCount(s, srcs.length)}</h3><ul class="d-src">${srcs.map((x) => ` <li><a href="${esc(x.url || "#")}" target="_blank" rel="noopener noreferrer" class="${x.zh ? "zh" : ""}"> <span class="src-m"><span>${esc(x.name || "来源")}${x.zh ? `<i>中文</i>` : ""}</span>${sourceTimeHTML(x.published_at)}</span> <span class="src-t">${esc(x.title || x.name || "")}</span> ${icon("external", 14, "src-ic")} </a></li>`).join("")}</ul></section>` : ""} <button type="button" class="d-tip" data-act="open-sponsor">${icon("coffee", 17)}<span>觉得今天这期有用？请作者喝杯咖啡，给今日世界续点 Token</span>${icon("chevR", 15)}</button> </article>${sheetFoot}`;
 }
 
@@ -106,5 +113,5 @@ export function renderList(view, ctx) {
 export function topCard(s, i, { status, lens = "world", latestEdition = false } = {}) {
   const stt = status?.get(s.id); const imp = lensScore(s, lens); const why = usefulWhy(s.why); const brief = oneSentence(s.brief, 56);
   const impHtml = imp != null ? `<span class="tc-imp num" title="${lens === "china" ? LENS_SPEC.china.zh : ""}重要度 ${imp.toFixed(1)} / 100">重要度 ${(imp / 10).toFixed(1)}</span>` : "";
-  return `<li><button type="button" class="tcard ${ccls(s.cat)}" data-story="${s.id}"> <span class="tc-n">${i + 1}</span> <span class="tc-main"> <span class="tc-t">${esc(s.title)}</span> ${brief ? `<span class="tc-b">${esc(brief)}</span>` : ""} ${why ? `<span class="tc-why"><em>影响</em>${esc(oneSentence(why, 52))}</span>` : ""} <span class="meta">${impHtml}${metaBits(s, stt, { deep: false, latestEdition, time: false })}${storyTimeHTML(s, { latestEdition })}</span> </span> </button></li>`;
+  return `<li><button type="button" class="tcard ${ccls(s.cat)}${s.img ? " has-pic" : ""}" data-story="${s.id}"> <span class="tc-n">${i + 1}</span> <span class="tc-main"> <span class="tc-t">${esc(s.title)}</span> ${brief ? `<span class="tc-b">${esc(brief)}</span>` : ""} ${why ? `<span class="tc-why"><em>影响</em>${esc(oneSentence(why, 52))}</span>` : ""} <span class="meta">${impHtml}${metaBits(s, stt, { deep: false, latestEdition, time: false })}${storyTimeHTML(s, { latestEdition })}</span> </span> ${picHTML(s, { cls: "tc-pic" })} </button></li>`;
 }
