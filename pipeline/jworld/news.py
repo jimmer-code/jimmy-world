@@ -5,6 +5,7 @@ import concurrent.futures as cf
 import html
 import json
 import re
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone, tzinfo
@@ -34,6 +35,84 @@ NOISE_RE = re.compile("|".join((
 
 def clean(text: str | None) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text or ""))).strip()
+
+
+IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif")
+MEDIA_NS = "http://search.yahoo.com/mrss/"
+
+
+def _xml_tag(el) -> str:
+    return el.tag.split("}")[-1]
+
+
+def _xml_ns(el) -> str:
+    return el.tag[1:].split("}", 1)[0] if el.tag.startswith("{") else ""
+
+
+def _abs_url(url: str | None, base: str) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    url = urllib.parse.urljoin(base, raw)
+    return url if urllib.parse.urlparse(url).scheme in ("http", "https") else ""
+
+
+def _image_ext(url: str) -> bool:
+    return urllib.parse.urlparse(url).path.lower().endswith(IMG_EXTS)
+
+
+class _FirstImgParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.src = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "img" and not self.src:
+            self.src = dict(attrs).get("src") or ""
+
+
+def _first_img_src(markup: str | None) -> str:
+    parser = _FirstImgParser()
+    parser.feed(markup or "")
+    return parser.src
+
+
+def _width(el) -> int:
+    try:
+        return int(el.get("width") or 0)
+    except ValueError:
+        return 0
+
+
+def _feed_image(item, base: str) -> str:
+    nodes = list(item.iter())
+    media = []
+    for el in nodes:
+        if _xml_ns(el) != MEDIA_NS or _xml_tag(el) != "content":
+            continue
+        url = _abs_url(el.get("url"), base)
+        kind = (el.get("type") or "").lower()
+        if url and ((el.get("medium") or "").lower() == "image" or kind.startswith("image/") or _image_ext(url)):
+            media.append((_width(el), url))
+    if media:
+        return max(media, key=lambda row: row[0])[1]
+    for el in nodes:
+        if _xml_ns(el) == MEDIA_NS and _xml_tag(el) == "thumbnail":
+            url = _abs_url(el.get("url"), base)
+            if url:
+                return url
+    for el in nodes:
+        if _xml_tag(el) == "enclosure" and (el.get("type") or "").lower().startswith("image/"):
+            url = _abs_url(el.get("url"), base)
+            if url:
+                return url
+    for key in ("description", "encoded"):
+        for el in nodes:
+            if _xml_tag(el) == key and el.text:
+                url = _abs_url(_first_img_src(el.text), base)
+                if url:
+                    return url
+    return ""
 
 
 def parse_date(value: str | int | float | None, default_tz: tzinfo | None = None) -> datetime | None:
@@ -165,14 +244,11 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
             }))
         return result[:feed.get("max_items") or PER_FEED]
 
-    def tag(el) -> str:
-        return el.tag.split("}")[-1]
-
     items = []
     for el in ET.fromstring(raw).iter():
-        if tag(el) not in ("item", "entry"):
+        if _xml_tag(el) not in ("item", "entry"):
             continue
-        fields = {tag(child): child for child in el}
+        fields = {_xml_tag(child): child for child in el}
         title = clean(fields["title"].text if "title" in fields else "")
         if not title:
             continue
@@ -192,11 +268,15 @@ def parse_feed(raw: bytes, feed: dict, cutoff: datetime) -> list[dict]:
                     break
         if date and date < cutoff:
             continue
-        items.append(annotate({
+        item = {
             "title": title, "summary": summary, "url": (link or "").strip(), "source": feed["name"],
             "zh": bool(feed.get("zh")), "time": date.isoformat() if date else None,
             "topic": feed.get("topic", ""), "region": feed.get("region", "global"),
-        }))
+        }
+        image = _feed_image(el, feed.get("url") or "")
+        if image:
+            item["image"] = image
+        items.append(annotate(item))
     return items[:feed.get("max_items") or PER_FEED]
 
 
