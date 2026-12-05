@@ -168,6 +168,14 @@ def _skip_source(source: dict) -> bool:
     return any(key in name for key in FLASH_SOURCES) or "news.google.com" in url
 
 
+def _usable(data: bytes) -> tuple[Image.Image, str] | None:
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    if im.width < 400:
+        return None
+    digest = dhash(im)
+    return None if digest in BLOCKLIST else (im, digest)
+
+
 def _source_image(source: dict, rss_images: dict[str, str], out_dir: Path) -> tuple[dict | None, str, bool]:
     url = str(source.get("url") or "").strip()
     credit = str(source.get("name") or "").strip()
@@ -180,37 +188,30 @@ def _source_image(source: dict, rss_images: dict[str, str], out_dir: Path) -> tu
         img = _cached_img(cached, out_dir, credit)
         if img:
             return img, _cached_dhash(img, out_dir), True
-    image_url = rss_images.get(url) or ""
+    rss_url = rss_images.get(url) or ""
     try:
-        if not image_url:
+        got = _usable(fetch_image(rss_url)) if rss_url else None
+        if not got:
             final_url, page = fetch_page(url)
-            image_url = page_image(page, final_url)
-        data = fetch_image(image_url) if image_url else b""
+            og_url = page_image(page, final_url)
+            got = _usable(fetch_image(og_url)) if og_url and og_url != rss_url else None
     except Exception:
         return None, "", False
-    try:
-        if not data:
-            raise ValueError("no image")
-        im = Image.open(io.BytesIO(data)).convert("RGB")
-        if im.width < 400:
-            raise ValueError("image too narrow")
-        digest = dhash(im)
-        if digest in BLOCKLIST:
-            raise ValueError("site default image")
-        img = _write_variants(im, credit, out_dir)
-    except Exception:
+    if not got:
         _write_cache(url, {"none": True})
         return None, "", False
+    im, digest = got
+    img = _write_variants(im, credit, out_dir)
     _write_cache(url, img)
     return img, digest, False
 
 
 def _story_image(story: dict, rss_images: dict[str, str], out_dir: Path) -> tuple[dict | None, str, bool]:
-    for source in (story.get("sources") or [])[:4]:
-        if isinstance(source, dict) and not _skip_source(source):
-            img, digest, cache_hit = _source_image(source, rss_images, out_dir)
-            if img:
-                return img, digest, cache_hit
+    sources = [s for s in story.get("sources") or [] if isinstance(s, dict) and not _skip_source(s)]
+    for source in sources[:4]:
+        img, digest, cache_hit = _source_image(source, rss_images, out_dir)
+        if img:
+            return img, digest, cache_hit
     return None, "", False
 
 

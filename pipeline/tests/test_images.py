@@ -45,6 +45,11 @@ def cache_dir(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    monkeypatch.setattr(images, "fetch_page", lambda url, timeout=8: (url, b"<html></html>"))
+
+
 def fake_page_factory(pages, calls):
     def fetch_page(url, timeout=8):
         calls.append(url)
@@ -110,6 +115,32 @@ def test_image_narrower_than_400_is_rejected(tmp_path, cache_dir, monkeypatch):
 
     assert stats["img_ok"] == 0
     assert "img" not in row
+
+
+def test_narrow_rss_image_falls_back_to_og_image(tmp_path, cache_dir, monkeypatch):
+    image_calls = []
+    rss_url, og_url = "https://img.test/240.jpg", "https://img.test/1024.jpg"
+    pages = {"https://a.test/story": ("https://a.test/story", f'<meta property="og:image" content="{og_url}">'.encode())}
+    monkeypatch.setattr(images, "fetch_page", fake_page_factory(pages, []))
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes(240, 135), og_url: image_bytes(1024, 576)}, image_calls))
+    row = story()
+
+    stats = images.attach([row], {"https://a.test/story": rss_url}, tmp_path / "out")
+
+    assert stats["img_ok"] == 1
+    assert image_calls == [rss_url, og_url]
+    assert (row["img"]["w"], row["img"]["h"]) == (640, 360)
+
+
+def test_flash_sources_do_not_use_up_source_slots(tmp_path, cache_dir, monkeypatch):
+    rss_url = "https://img.test/rss.png"
+    monkeypatch.setattr(images, "fetch_image", lambda url, timeout=8: image_bytes())
+    flash = [{"name": "华尔街见闻·A股快讯", "url": f"https://wscn.test/{i}", "title": "t", "zh": True} for i in range(4)]
+    row = {"sources": flash + [{"name": "BBC World", "url": "https://a.test/story", "title": "t", "zh": False}]}
+
+    images.attach([row], {"https://a.test/story": rss_url}, tmp_path / "out")
+
+    assert row["img"]["credit"] == "BBC World"
 
 
 def test_blocklisted_dhash_is_rejected(tmp_path, cache_dir, monkeypatch):
