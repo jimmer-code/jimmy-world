@@ -147,17 +147,18 @@ def _check_story(index: int, story, geo: Geo, story_ids: set[int], err, warn) ->
             if source.get("url") and not str(source["url"]).startswith("http"):
                 err(f"{swhere}.url 不是 http 链接")
     img = story.get("img")
-    if img is not None:
+    if "img" in story:
         if not isinstance(img, dict): err(f"{where}.img 必须是对象")
         else:
+            _check_obj(img, f"{where}.img", err, ("src", str, True), ("sm", str, True), ("w", int, True), ("h", int, True), ("credit", str, True), ("alt", str, True))
             src, sm = img.get("src"), img.get("sm")
-            src_m = IMG_SRC_RE.fullmatch(src) if isinstance(src, str) else None; sm_m = IMG_SM_RE.fullmatch(sm) if isinstance(sm, str) else None
+            src_m = IMG_SRC_RE.fullmatch(src) if isinstance(src, str) else None
+            sm_m = IMG_SM_RE.fullmatch(sm) if isinstance(sm, str) else None
             if not src_m: err(f"{where}.img.src 必须是 data/img/<12位小写哈希>.webp")
             if not sm_m or (src_m and sm_m.group(1) != src_m.group(1)): err(f"{where}.img.sm 必须与 src 同哈希且以 -320.webp 结尾")
             if not _is_int(img.get("w")) or img.get("w") <= 0 or not _is_int(img.get("h")) or img.get("h") <= 0: err(f"{where}.img.w/h 必须是正整数")
             names = {source.get("name") for source in sources if isinstance(source, dict)} if isinstance(sources, list) else set()
             if img.get("credit") not in names: err(f"{where}.img.credit 必须是本条事件的一个来源名")
-            if not isinstance(img.get("alt"), str): err(f"{where}.img.alt 必须是字符串")
     if not _iso(story.get("first_seen")):
         err(f"{where}.first_seen 必须是 ISO 时间")
 

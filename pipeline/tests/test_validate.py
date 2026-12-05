@@ -115,6 +115,10 @@ def test_story_img_schema():
     doc["stories"][0]["img"] = story_img(credit="Unknown Source")
     assert any("img.credit" in e for e in validate.validate_edition(doc))
 
+    doc = make_edition()
+    doc["stories"][0]["img"] = None
+    assert any("img" in e for e in validate.validate_edition(doc))
+
 
 def test_hh_edition_id_format_and_edition_type():
     """-HH 新版次与 -am/-pm 旧版次都合法；edition_type 与档位一致性双向校验。"""
