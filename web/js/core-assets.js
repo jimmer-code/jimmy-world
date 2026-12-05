@@ -18,7 +18,8 @@ function liveMarket(liveDoc, nowMs, key) {
   if (!liveDoc || !marketPlan(liveDoc, nowMs).show) return null;
   const m = liveDoc[key]; return (m?.indices || []).length ? m : null;
 }
-const venueOf = (x, venue, inst) => `${String(x?.venue || venue).split(/\s+/)[0]}${x?.instrument || inst}`;
+const LEGACY_QUOTE_BASIS = { gold: ["COMEX", "期货"], gold_cny: ["上金所", "现货"] };
+const venueOf = (x) => { const [venue = "", inst = ""] = LEGACY_QUOTE_BASIS[x?.id] || []; return `${String(x?.venue || venue).split(/\s+/)[0]}${x?.instrument || inst}`; };
 
 function ashSummary(a, { turnover, tradeDate, open = false } = {}) {
   const useClosedSnapshot = Boolean(a && !open && (!tradeDate || a.trade_date === tradeDate));
@@ -56,8 +57,8 @@ export const CORE_ASSET_SPECS = [
   { id: "gold", label: "黄金", pick(ed) {
     const list = ed?.data?.markets?.commodities; const cny = mk(list, "gold_cny"); const hasCny = num(cny?.price) != null;
     const usd = byId(list, "gold") || byId(list, "xau"); if (!hasCny && !usd) return null;
-    const usdVenue = venueOf(usd, "COMEX", "期货");
-    const [x, unit, digits, venue] = hasCny ? [cny, "元/克", 2, venueOf(cny, "上金所", "现货")] : [usd, "美元/盎司", 0, usdVenue];
+    const usdVenue = venueOf(usd);
+    const [x, unit, digits, venue] = hasCny ? [cny, "元/克", 2, venueOf(cny)] : [usd, "美元/盎司", 0, usdVenue];
     const summary = hasCny && usd ? `国际金 ${usdVenue} ${fmtNum(num(usd.price), 0)} 美元/盎司 ${pct(usd.change_pct)}`.trim() : "";
     return { name: hasCny ? "上海金" : "国际金", price: x.price, digits, unit, delta: x.change_pct, basis: dots(venue, bjShort(x.bj_time)), summary, jump: "baro-markets" };
   } },

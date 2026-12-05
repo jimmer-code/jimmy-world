@@ -1,7 +1,3 @@
-"""直连 OpenCode Go 路由、请求头（UA + x-opencode-session）、代理策略与缓存清理的单测。
-
-全部 mock，不打真实收费 API。
-"""
 from __future__ import annotations
 
 import json
@@ -32,15 +28,13 @@ def _clean_llm_env(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
-# ---------------------------------------------------------------- 路由
-
 def test_resolve_prefers_opencode(monkeypatch):
     monkeypatch.setenv("OPENCODE_API_KEY", "ok")
     monkeypatch.setenv("MAGPIE_API_KEY", "mk")
     target = config.resolve_llm_target()
     assert target["provider"] == "opencode"
     assert target["base_url"] == _OPENCODE_URL
-    assert target["model"] == "deepseek-v4.1-flash"  # 直连不带 opencode-go/ 前缀
+    assert target["model"] == "deepseek-v4.1-flash"
     assert target["api_key_env"] == "OPENCODE_API_KEY"
 
 
@@ -61,7 +55,7 @@ def test_resolve_provider_forced(monkeypatch):
 
     monkeypatch.setenv("JW_LLM_PROVIDER", "opencode")
     monkeypatch.delenv("OPENCODE_API_KEY")
-    with pytest.raises(SystemExit):  # 强制 opencode 但没 key
+    with pytest.raises(SystemExit):
         config.resolve_llm_target()
 
 
@@ -83,7 +77,7 @@ def test_resolve_base_url_normalization_and_overrides(monkeypatch):
     monkeypatch.setenv("JW_LLM_BASE", "https://gw.example.com/v1/chat/completions")
     monkeypatch.setenv("JW_MODEL", "my-model")
     target = config.resolve_llm_target()
-    assert target["base_url"] == "https://gw.example.com/v1/chat/completions"  # JW_LLM_BASE 最高优先级
+    assert target["base_url"] == "https://gw.example.com/v1/chat/completions"
     assert target["model"] == "my-model"
 
 
@@ -97,8 +91,6 @@ def test_api_key_prefers_opencode_then_magpie(monkeypatch):
     with pytest.raises(SystemExit):
         config.api_key()
 
-
-# ---------------------------------------------------------------- LLMClient 路由与请求头
 
 class _Resp:
     def read(self):
@@ -162,7 +154,6 @@ def test_magpie_request_has_ua_but_no_session_header():
 
 
 def test_provider_explicit_override_adds_session_header():
-    # host 不含 opencode，但显式声明 provider=opencode 时照样带 session 头
     client = LLMClient(
         api_key="k", base_url="https://gw.example.com/v1/chat/completions",
         model="m", cache=False, provider="opencode",
@@ -173,11 +164,9 @@ def test_provider_explicit_override_adds_session_header():
     assert "x-opencode-session" in headers
 
 
-# ---------------------------------------------------------------- 代理策略
-
 def test_is_private_host():
     for url in (
-        "http://100.75.5.101:3425/v1/chat/completions",  # Tailscale
+        "http://100.75.5.101:3425/v1/chat/completions",
         "http://127.0.0.1:8080/x",
         "http://localhost:3425/x",
         "http://10.0.0.2/x",
@@ -189,10 +178,10 @@ def test_is_private_host():
     for url in (
         _OPENCODE_URL,
         "https://example.com/x",
-        "http://172.32.0.1/x",  # 172.32 不在 16-31
-        "http://11.0.0.1/x",    # 11.x 不是 10.x
-        "http://101.0.0.1/x",   # 101.x 不是 100.x
-        "http://193.168.1.1/x", # 193.168 不是 192.168
+        "http://172.32.0.1/x",
+        "http://11.0.0.1/x",
+        "http://101.0.0.1/x",
+        "http://193.168.1.1/x",
     ):
         assert not _is_private_host(url), url
 
@@ -211,7 +200,6 @@ def test_private_target_bypasses_proxy(monkeypatch):
     calls = _record_build_opener(monkeypatch)
     client = LLMClient(cache=False)
     assert client._bypass_proxy is True
-    # 私网目标：显式塞一个空代理表 ProxyHandler → 直连
     assert len(calls) == 1 and len(calls[0]) == 1
     assert isinstance(calls[0][0], urllib.request.ProxyHandler)
     assert calls[0][0].proxies == {}
@@ -222,15 +210,13 @@ def test_public_target_uses_default_opener(monkeypatch):
     calls = _record_build_opener(monkeypatch)
     client = LLMClient(cache=False)
     assert client._bypass_proxy is False
-    assert calls == [()]  # 公网目标：无参默认 opener，正常走系统网络/代理
+    assert calls == [()]
     client2 = LLMClient(
         api_key="k", base_url="https://opencode.ai/zen/go/v1/chat/completions", model="m", cache=False
     )
     assert client2._bypass_proxy is False
     assert calls == [(), ()]
 
-
-# ---------------------------------------------------------------- 7 天缓存清理
 
 def test_prune_cache_dir_removes_old_files(tmp_path: Path):
     old_file = tmp_path / "old.json"
@@ -247,7 +233,7 @@ def test_prune_cache_dir_removes_old_files(tmp_path: Path):
     removed = prune_cache_dir(tmp_path, max_age_days=7)
     assert removed == 2
     assert new_file.exists() and not old_file.exists() and not old_sub_file.exists()
-    assert not sub.exists()  # 空掉的子目录顺手清掉
+    assert not sub.exists()
 
 
 def test_prune_cache_dir_keeps_fresh_and_missing_dir(tmp_path: Path):
@@ -256,4 +242,15 @@ def test_prune_cache_dir_keeps_fresh_and_missing_dir(tmp_path: Path):
     assert prune_cache_dir(tmp_path, max_age_days=7) == 0
     assert fresh.exists()
     assert prune_cache_dir(tmp_path / "不存在") == 0
-    assert prune_cache_dir(fresh) == 0  # 传文件也不炸
+    assert prune_cache_dir(fresh) == 0
+
+
+def test_default_max_tokens_leaves_room_for_thinking(monkeypatch):
+    import importlib
+
+    monkeypatch.delenv("JW_MAX_TOKENS", raising=False)
+    fresh = importlib.reload(config)
+    try:
+        assert fresh.MAX_TOKENS >= 32000, f"默认 MAX_TOKENS={fresh.MAX_TOKENS}，思考模型至少要 32000"
+    finally:
+        importlib.reload(config)

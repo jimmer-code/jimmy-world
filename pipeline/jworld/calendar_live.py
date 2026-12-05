@@ -1,11 +1,3 @@
-"""今晚日程快轨：宏观数据与美股财报的「出没出、出了多少」。
-只用标准库：pipeline（layers.calendar）import 它生成版次里的慢轨，
-tencent 上把这一个文件单独拷到 /opt/world-calendar-live/ 常驻运行，
-原子写 /var/www/world/data/calendar-live.json（契约见 docs/data-contract.md「日程快轨」）。
-    python3 calendar_live.py            # 常驻：空闲 30 分钟一抓，发布窗口内 45 秒一抓
-    python3 calendar_live.py --once     # 抓一次写文件就退出
-    python3 calendar_live.py --print    # 抓一次打印到 stdout，不写文件（dry run）
-"""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -33,13 +25,12 @@ NASDAQ_EPS_URL = "https://api.nasdaq.com/api/quote/{symbol}/eps"
 NASDAQ_HEADERS = {"Accept": "application/json, text/plain, */*", "User-Agent": UA,
                   "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
 WINDOW_BACK, WINDOW_AHEAD = timedelta(hours=12), timedelta(hours=36)
-MACRO_WINDOW, EARN_WINDOW = timedelta(minutes=15), timedelta(minutes=45)   # 发布窗口 [t, t+n]
+MACRO_WINDOW, EARN_WINDOW = timedelta(minutes=15), timedelta(minutes=45)
 IDLE_SECONDS, BURST_SECONDS = 1800, 45
-ECO_MAX, ECO_FALLBACK_MEDIUM = 6, 2      # 只有窗口内完全没有高影响数据时，才用最多 2 条中影响兜底
-EARN_MAX, ACTUAL_FETCH_MAX = 5, 8        # 每轮最多查几家已过时刻财报的实际 EPS
+ECO_MAX, ECO_FALLBACK_MEDIUM = 6, 2
+EARN_MAX, ACTUAL_FETCH_MAX = 5, 8
 ACTUAL_RETRY_S, CAL_REFRESH_S, EARN_MIN_CAP_B = 1800, 1800, 100
 WSCN_COUNTRIES = {"US": "美国", "CN": "中国", "EA": "欧元区", "JP": "日本"}
-# 华尔街见闻实际 country_id：CH=中国（瑞士为 SZ）、TE=欧元区、JN=日本；保留标准码作兼容别名
 WSCN_COUNTRY_MAP = {"US": "US", "CH": "CN", "CN": "CN", "TE": "EA", "EA": "EA", "JN": "JP", "JP": "JP"}
 FF_COUNTRIES = {"USD": "US", "CNY": "CN", "EUR": "EA", "JPY": "JP"}
 _CORE_MACRO_RE = {
@@ -62,7 +53,6 @@ _EARN_ET_TIME = {"bmo": (8, 0), "amc": (16, 5)}
 _SESSION_ZH = {"bmo": "盘前", "amc": "盘后"}
 _MONTHS = {m: i for i, m in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
-# 高频大盘股/中概股中文名内置映射；未收录的由 pipeline 走 LLM 补译（快轨不调 LLM，退回 symbol）
 EARNINGS_NAME_ZH = {
     "NVDA": "英伟达", "AAPL": "苹果", "MSFT": "微软", "GOOGL": "谷歌", "GOOG": "谷歌", "AMZN": "亚马逊", "META": "Meta", "TSLA": "特斯拉",
     "AMD": "超威半导体", "AVGO": "博通", "TSM": "台积电", "NFLX": "奈飞", "JPM": "摩根大通", "GS": "高盛", "MS": "摩根士丹利", "BAC": "美国银行",
@@ -106,7 +96,6 @@ def bj(dt: datetime) -> str:
 _NUM = re.compile(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 _NUM_POWER = {"k": 3, "m": 6, "b": 9}
 def _quantity(value) -> tuple[float | None, int, int, int]:
-    """→ (原样数值, 展示小数位, 量纲 10 的幂, 有效末位 10 的幂)。数值直接用真值，字符串支持科学计数法与 K/M/B。"""
     if isinstance(value, bool) or value is None: return None, 0, 0, 0
     if isinstance(value, (int, float)):
         number = float(value)
@@ -129,17 +118,13 @@ def _quantity(value) -> tuple[float | None, int, int, int]:
     frac = len(mantissa.split(".", 1)[1]) if "." in mantissa else 0
     power = _NUM_POWER.get(cleaned[match.end():match.end() + 1].lower(), 0)
     exp_int = int(exponent or 0)
-    # 展示小数位（parse_num 兼容旧契约）；真实量纲末位幂 = power + exp_int - frac（220K → +3，0.3M → +5，3.2% → -1）
     unit_exp = power + exp_int - frac
     decimals = max(0, frac - exp_int - power)
     return (-abs(number) if negative else number), decimals, power, unit_exp
 def parse_num(value) -> tuple[float | None, int]:
-    """'0.3%' / '220K' / '$6.55' / '($0.01)' / '-1,234.5' → (数值, 小数位数)；解析不了 (None, 0)。
-    K/M/B 量纲保留原始数字（兼容既有调用方），要按真实量级比较大小请用 _quantity。"""
     number, decimals, _power, _unit_exp = _quantity(value)
     return number, decimals
 def surprise(actual, forecast) -> str | None:
-    """只比数值大小：actual 按 forecast 的真实精度量子四舍五入后相等 → inline，否则 beat（高于）/ miss（低于）。"""
     a, _, a_power, _ = _quantity(actual)
     f, _, f_power, f_unit_exp = _quantity(forecast)
     if a is None or f is None: return None
@@ -196,7 +181,6 @@ def parse_wscn(doc: dict, now: datetime) -> list[dict]:
             source="wscn", title_en=None, imp=importance, raw_id=f"wscn-{item.get('id')}"))
     return rows
 def parse_ff(doc, now: datetime) -> list[dict]:
-    """ForexFactory 周历（无实际值）：已过发布窗口还没 actual 的条目丢掉，免得永远「待公布」。"""
     lo, hi, rows = now - WINDOW_BACK, now + WINDOW_AHEAD, []
     for row in doc if isinstance(doc, list) else []:
         if not isinstance(row, dict): continue
@@ -215,8 +199,6 @@ def parse_ff(doc, now: datetime) -> list[dict]:
     return rows
 _ECO_COUNTRY_PRIO = {"US": 0, "CN": 1, "EA": 2, "JP": 3}
 def select_economic(rows: list[dict], now: datetime, limit: int = ECO_MAX) -> list[dict]:
-    """投资者精简口径：有高影响数据时只取高影响（不拿中影响硬凑条数），超限时优先中美与高重要度；
-    只有窗口内完全没有高影响时，才补最多 ECO_FALLBACK_MEDIUM 条离现在最近的中影响。输出按时间排。"""
     def when(row):
         return parse_iso(row["release_at"])
     highs = [r for r in rows if r["impact"] == "high"]
@@ -236,7 +218,6 @@ def select_economic(rows: list[dict], now: datetime, limit: int = ECO_MAX) -> li
         out.append(row)
     return out
 def fetch_economic(now: datetime, fetch=default_fetch) -> tuple[list[dict], str | None]:
-    """主源华尔街见闻，失败或为空回退 ForexFactory。返回 (条目, 来源)。"""
     start, end = int((now - WINDOW_BACK).timestamp()), int((now + WINDOW_AHEAD).timestamp())
     try:
         rows = parse_wscn(json.loads(fetch(f"{WSCN_URL}?start={start}&end={end}", None).decode("utf-8-sig")), now)
@@ -252,7 +233,6 @@ def fetch_economic(now: datetime, fetch=default_fetch) -> tuple[list[dict], str 
     return [], None
 
 def quarter_key(value) -> str | None:
-    """'Oct/2026' / 'Oct 2026' / '10/2026' → '2026-10'。"""
     text = str(value or "").strip().lower()
     m = re.match(r"^([a-z]{3})[a-z]*[\s/.-]+(\d{4})$", text)
     if m and m.group(1) in _MONTHS: return f"{m.group(2)}-{_MONTHS[m.group(1)]:02d}"
@@ -271,7 +251,6 @@ def _fmt_eps(value: float) -> str:
 def _eps_hit(eps: float, surprise_pct=None) -> dict:
     return {"eps_actual": _fmt_eps(eps), "surprise_pct": round(surprise_pct, 2) if surprise_pct is not None else None}
 def match_surprise(doc: dict, fiscal_quarter: str, report_date: date) -> dict | None:
-    """earnings-surprise 表里找本季：财季一致且公布日在财报日 ±3 天内；否则 None（绝不拿旧季度顶替）。"""
     want = quarter_key(fiscal_quarter)
     if not want: return None
     table = (((doc or {}).get("data") or {}).get("earningsSurpriseTable") or {}).get("rows") or []
@@ -285,7 +264,6 @@ def match_surprise(doc: dict, fiscal_quarter: str, report_date: date) -> dict | 
         return _eps_hit(eps, pct)
     return None
 def match_quote_eps(doc: dict, fiscal_quarter: str) -> dict | None:
-    """quote/eps 备源：本季已从 UpcomingQuarter 变成 PreviousQuarter 才算公布。"""
     want = quarter_key(fiscal_quarter)
     if not want: return None
     for row in ((doc or {}).get("data") or {}).get("earningsPerShare") or []:
@@ -294,7 +272,6 @@ def match_quote_eps(doc: dict, fiscal_quarter: str) -> dict | None:
         if eps is not None: return _eps_hit(eps)
     return None
 def earnings_release_at(day: str, session: str) -> datetime | None:
-    """美东财报日 + 时段 → UTC 发布时刻；时段待定按盘后 16:05 估算（只用于状态与调度）。"""
     hm = _EARN_ET_TIME.get(session, _EARN_ET_TIME["amc"])
     try:
         d = datetime.strptime(str(day)[:10], "%Y-%m-%d").date()
@@ -316,7 +293,7 @@ def parse_nasdaq_earnings(day: str, doc: dict, now: datetime) -> list[dict]:
         cap_b = cap / 1e9 if cap and cap > 10000 else cap
         if symbol not in EARN_ALLOW and (cap_b is None or cap_b < EARN_MIN_CAP_B): continue
         sess, eps = _session(row.get("time")), str(row.get("epsForecast") or "").strip()
-        if not sess and not eps:      # 时段待定且无预期：多为 ADR 误入的噪音
+        if not sess and not eps:
             continue
         when = earnings_release_at(day, sess)
         if when is None or not (lo <= when <= hi): continue
@@ -329,7 +306,6 @@ def parse_nasdaq_earnings(day: str, doc: dict, now: datetime) -> list[dict]:
                     "fiscal_quarter": _text(row.get("fiscalQuarterEnding")), "eps_forecast": eps})
     return out
 class LiveState:
-    """常驻进程的内存缓存：已公布的实际 EPS 不再重查；Nasdaq 日历和 pending 财报按节奏重查。"""
     def __init__(self) -> None:
         self.actuals: dict[str, dict] = {}
         self.tried: dict[str, float] = {}
@@ -350,7 +326,6 @@ def _earnings_actual(row: dict, fetch) -> dict | None:
         _log(f"  calendar_live: {row['symbol']} quote eps 失败 {type(exc).__name__}")
     return None
 def fetch_earnings(now: datetime, fetch=default_fetch, state: LiveState | None = None) -> list[dict] | None:
-    """Nasdaq 日历（窗口覆盖的美东日期）+ 已过时刻条目补实际 EPS。全部日期都抓失败返回 None。"""
     state, clock = state or LiveState(), time.time()
     first, last = (now - WINDOW_BACK).astimezone(ET).date(), (now + WINDOW_AHEAD).astimezone(ET).date()
     days = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
@@ -374,10 +349,8 @@ def fetch_earnings(now: datetime, fetch=default_fetch, state: LiveState | None =
         if row["id"] not in seen:
             seen.add(row["id"])
             uniq.append(row)
-    # 名单内优先，其次市值大的；再按时刻排
     uniq.sort(key=lambda r: (r["symbol"] not in EARN_ALLOW, -(r.get("market_cap_b") or 0), r["id"]))
     picked = sorted(uniq[:EARN_MAX], key=lambda r: (r["release_at"], -(r.get("market_cap_b") or 0), r["id"]))
-    # 已过时刻：先用缓存；窗口内每轮查、窗口外 30 分钟查一次；每轮最多 ACTUAL_FETCH_MAX 家
     budget = ACTUAL_FETCH_MAX
     for row in sorted(picked, key=lambda r: -(r.get("market_cap_b") or 0)):
         when = parse_iso(row["release_at"])
@@ -403,7 +376,6 @@ def fetch_earnings(now: datetime, fetch=default_fetch, state: LiveState | None =
     return picked
 
 def schedule(economic: list[dict], earnings: list[dict], now: datetime) -> tuple[int, str, str | None]:
-    """→ (下次抓取前睡几秒, 'idle'|'burst', 下一条未公布条目的 release_at)。"""
     burst, upcoming = False, []
     for rows, window in ((economic, MACRO_WINDOW), (earnings, EARN_WINDOW)):
         for row in rows or []:

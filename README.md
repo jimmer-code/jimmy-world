@@ -40,7 +40,7 @@ uv venv && uv pip install -e '.[dev]'
 cd ../web && python3 -m http.server 8080            # 打开 http://127.0.0.1:8080
 ```
 
-写稿用 OpenAI 兼容接口，读 `OPENCODE_API_KEY` 环境变量。开发约定见 [`AGENTS.md`](AGENTS.md)，交互细节见 [`docs/ux.md`](docs/ux.md)。
+写稿用 OpenAI 兼容接口，读 `OPENCODE_API_KEY` 环境变量。开发约定见 [`AGENTS.md`](AGENTS.md)。
 
 ---
 

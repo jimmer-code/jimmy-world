@@ -1,12 +1,8 @@
-// 行情脉搏条（总述下方一行）、右栏「市场」页签、「市场焦点」双栏大卡（A 股复盘、今晚美股日程）和「全球数据」Bento：
-// 市场、汇率、国债、海上咽喉、地震与灾害。每块数据缺失就整块不出；新字段（markets / ashare / calendar / cny_rates / lag_days / name_zh…）
-// 有就用，没有就前端推算。涨跌一律红涨绿跌配 ▲▼。
 import { esc, fmtNum, chg, sparkPath, usdRates, lagDays, dateMD, cnyRows, pairRows, bjDateStr,
   cpName, cpPct, CP_CORE, quakePlace, disasterZh, fmtClock, fmtDay, num, fmtYi, editionKind, icon,
 } from "./util.js"; import { viewStatus, countdown, pendingLabel, releaseMs } from "./livecal.js";
 import { fedCard, fedRailBlock } from "./fedwatch.js"; import { usMacroCard } from "./usmacro.js";
 
-// 海上咽喉同样红涨绿跌：通行量较前 4 周增加红、减少绿，四舍五入为 0% 时中性
 const shipTier = (p) => (p == null || !Number.isFinite(p) || Math.abs(p) < 0.5 ? "flat" : p > 0 ? "up" : "down");
 const shipPct = (p) => `<span class="cp-pct num ${shipTier(p)}">${p != null && Number.isFinite(p) ? `${p > 0 ? "+" : ""}${p.toFixed(0)}%` : "—"}</span>`;
 
@@ -18,7 +14,6 @@ export function yieldState(k, y) { const y2 = tenor(y, "2Y");
   if (y10 != null && HIGH10[k] != null && y10 >= HIGH10[k]) return { zh: "偏高", cls: "hi" }; return { zh: "正常", cls: "ok" };
 }
 
-// 四国收益率曲线画在同一张图里：横轴按期限取对数（3 个月到 30 年），刻度对着真实期限；纵轴是收益率 %
 const YT = [[0.25, "3月"], [1, "1年"], [2, "2年"], [5, "5年"], [10, "10年"], [30, "30年"]];
 function yieldChart(ys) { const W = 320, H = 184, L = 30, R = 46, T = 10, B = 22;
   const series = ys.map(([k, val]) => [k, (val.curve || []).filter((p) => Number.isFinite(p?.[1]) && Number.isFinite(p?.[2]) && p[1] > 0)])
@@ -29,7 +24,6 @@ function yieldChart(ys) { const W = 320, H = 184, L = 30, R = 46, T = 10, B = 22
   const Y = (v) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B); const grid = [];
   for (let v = lo; v <= hi + 1e-9; v += step) grid.push(`<line class="yc-g" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="yc-yl" x="${L - 6}" y="${(Y(v) + 3.5).toFixed(1)}">${v}%</text>`);
   const ticks = YT.map(([t, zh]) => `<line class="yc-tk" x1="${X(t).toFixed(1)}" x2="${X(t).toFixed(1)}" y1="${T}" y2="${H - B}"/><text class="yc-xl" x="${X(t).toFixed(1)}" y="${H - 6}">${zh}</text>`);
-  // 右端国家名：按高度排开，至少隔 13
   const ends = series.map(([k, pts]) => ({ k, y: Y(pts[pts.length - 1][2]), x: X(pts[pts.length - 1][1]) })).sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) ends[i].ly = Math.max(ends[i].y, (ends[i - 1].ly ?? ends[i - 1].y) + 13);
   ends.forEach((e) => { e.ly ??= e.y; });
   const lines = series.map(([k, pts]) => {
@@ -42,22 +36,18 @@ function yieldChart(ys) { const W = 320, H = 184, L = 30, R = 46, T = 10, B = 22
 const yieldEntries = (ed) => Object.entries(ed?.data?.yields || {}).filter(([k, val]) => YZH[k] && val?.curve?.length)
   .sort((a, b) => YORDER.indexOf(a[0]) - YORDER.indexOf(b[0]));
 
-// 在 markets 列表里按 id 或中文名找一项行情
 function findMk(list, ids, re) { return (list || []).find((x) => ids.includes(String(x.id).toLowerCase()) || re.test(String(x.name || "")));
 }
-// 全球指数 / 商品的固定寻找规则：右栏、脉搏条与兜底页签共用
 const MK = { spx: [["spx", "sp500", "gspc"], /标普/], ndx: [["ndx", "ixic", "nasdaq"], /纳斯达克|纳指/],
   dji: [["dji", "djia", "dow"], /道琼斯|道指/], hsi: [["hsi"], /恒生/],
   sse: [["sse", "shcomp", "000001", "ssec"], /上证/], n225: [["n225"], /日经/],
   brent: [["brent"], /布伦特/], gold_cny: [["gold_cny"], /上海黄金|沪金99/], gold: [["gold", "xau"], /黄金/],
 }; export const mk = (list, key) => findMk(list, MK[key][0], MK[key][1]);
 
-/* ---------- A 股 ---------- */
 const ASH_IDX = [["sse", "上证指数"], ["szse", "深证成指"], ["chinext", "创业板指"], ["star50", "科创50"], ["csi300", "沪深300"]]; const ASH_ALIAS = { 上证指数: "sse", 深证成指: "szse", 深成指: "szse", 创业板指: "chinext", 科创50: "star50", 沪深300: "csi300" };
 const ashIndex = (list, id) => (Array.isArray(list) ? list : [])
   .find((x) => x && (x.id === id || ASH_ALIAS[x.name] === id) && num(x.price) != null); const ashOf = (ed) => (ed?.data?.ashare && typeof ed.data.ashare === "object" ? ed.data.ashare : null);
 const calOf = (ed) => (ed?.data?.calendar && typeof ed.data.calendar === "object" ? ed.data.calendar : null);
-// A 股卡与右栏「市场」页签共用：指数行、成交额、量能变化（cover 表示实时大盘卡已展示过的部分跳过）
 function ashareStats(a, cover = null) {
   return { idx: cover?.idx ? [] : ASH_IDX.map(([id, zh]) => [zh, ashIndex(a.indices, id)]).filter(([, x]) => x),
     turn: cover?.turn ? "" : fmtYi(a.turnover_bn),
@@ -65,10 +55,8 @@ function ashareStats(a, cover = null) {
   };
 }
 
-// 版次所在的北京日期（YYYY-MM-DD）：用来判断日程是不是本版当天
 const edDate = (ed) => /^(\d{4}-\d{2}-\d{2})/.exec(String(ed?.id ?? ""))?.[1] || "";
 
-// 成交额较前日：「放量 1,024 亿」红 / 「缩量 …」绿；turnover_delta_bn 为 null 时不写（契约：缺失绝不填 0）
 function turnDelta(val) { const n = num(val);
   if (n == null) return "";
   if (Math.abs(n) < 0.5) return `<span class="ash-d">较前日持平</span>`; const amt = Math.abs(n);
@@ -78,7 +66,6 @@ function turnDelta(val) { const n = num(val);
 
 function ashPill(a, ed) { const d = dateMD(a.trade_date, "zh");
   if (a.session === "intraday") return `${d} ${fmtClock(a.asof)} 盘中`.trim();
-  // 开盘前抓到的是上一交易日收盘；trade_date 不早于本版日期时不写日期，免得误导
   if (a.session === "prev_close" && (!a.trade_date || a.trade_date >= edDate(ed))) return "上一交易日收盘";
   return d ? `${d} 收盘` : "";
 }
@@ -94,20 +81,15 @@ function breadthBlock(b, { compact = false } = {}) { if (!b || typeof b !== "obj
   return `<div class="breadth${compact ? " is-compact" : ""}"> <div class="bb" role="img" aria-label="上涨 ${up} 家，${flat ? `平盘 ${flat} 家，` : ""}下跌 ${down} 家">${up ? `<i class="up" style="flex-grow:${up}"></i>` : ""}${flat ? `<i class="flat" style="flex-grow:${flat}"></i>` : ""}${down ? `<i class="down" style="flex-grow:${down}"></i>` : ""}</div> <div class="bb-k">${k("bk-up", "上涨", up)}${flat ? k("bk-flat", "平盘", flat) : ""}${k("bk-down", "下跌", down)}${!compact && lu != null ? k("bk-lu", "涨停", lu) : ""}${!compact && ld != null ? k("bk-ld", "跌停", ld) : ""}</div> </div>`;
 }
 
-// Apple 股市式行：名称 · 价格 · 实心涨跌胶囊
 const stockRow = (name, price, pct, sub = "") => `<li class="stock"> <span class="sk-n">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</span> <span class="sk-p num">${price}</span>${chg(num(pct) ?? NaN)}</li>`;
 
-// 行情口径，全站以北京时间为准：有 bj_time 时写「M/D HH:MM 盘中 / 收盘」（美股 11/24 收盘＝北京 11/25 05:00）；
-// 旧数据退回 trade_date「M/D 盘中 / 收盘」；没有 session 时只写日期（且只在不是本版当天时写），不武断写「收盘」
 export function mkSub(x, today) { const bj = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(x?.bj_time || ""));
   if (bj && (x.session === "intraday" || x.session === "close")) return `${Number(bj[1])}/${Number(bj[2])} ${bj[3]} ${x.session === "intraday" ? "盘中" : "收盘"}`; const md = x?.trade_date ? dateMD(x.trade_date) : "";
   if (!md) return "";
   if (x.session === "intraday") return `${md} 盘中`;
-  if (x.session === "close") return `${md} 收盘`; return md;   // 有 trade_date 就始终标日期：历史版次和当天行情都要有清楚口径
+  if (x.session === "close") return `${md} 收盘`; return md;
 }
 
-// 商品与美元指数的报价口径：「美元/桶 · ICE期货 · 12/1 18:00」「新浪DINIW · 12/1 18:00 · 昨收 104.43」，旧版次缺字段就省略。
-// 段内空格换成不换行空格，配合 CSS keep-all 只在「·」处折行
 const bjShort = (v) => { const m = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(v || "")); return m ? `${Number(m[1])}/${Number(m[2])} ${m[3]}` : ""; };
 const dots = (...parts) => parts.filter(Boolean).map((x) => x.replace(/ /g, "\u00a0")).join(" · ");
 const cmdSub = (x) => dots(x.unit, `${x.venue || ""}${x.instrument || ""}`, bjShort(x.bj_time));
@@ -115,9 +97,7 @@ const dxySub = (x) => { const prev = num(x?.prev_close);
   return dots(String(x?.source || "").replace(/\s+/g, ""), bjShort(x?.bj_time), prev != null ? `昨收 ${fmtNum(prev, 2)}` : "");
 };
 
-// dropUpLead：领跌行业只展示真实领跌股——lead_stock 为 null 只写行业名与跌幅，lead_pct > 0 的个股一律不出
 const indRows = (list) => (Array.isArray(list) ? list : []).filter((x) => x && x.name).slice(0, 5); const showLead = (x, dropUpLead) => x.lead_stock && !(dropUpLead && (num(x.lead_pct) ?? 0) > 0);
-// pad：两栏只要有一栏带领涨股小字，没有小字的行也占一行空位，左右两栏逐行对齐
 function industryList(list, title, cls, { dropUpLead = false, pad = false } = {}) { const rows = indRows(list);
   if (!rows.length) return "";
   return `<section class="ind ${cls}"><h4>${title}<span class="sub">板块当日涨跌</span></h4><ol>${rows.map((x) => `<li>
@@ -127,13 +107,11 @@ function industryList(list, title, cls, { dropUpLead = false, pad = false } = {}
   </li>`).join("")}</ol></section>`;
 }
 
-// 国家队（ETF 护盘）状态徽章：on/likely 强调色、maybe 中性、off 柔和灰；来源 panel.kangupiao.cn
 function ntBadge(a) { const nt = a?.national_team;
   if (!nt || !nt.title) return ""; const lv = ["on", "likely", "maybe", "off"].includes(nt.level) ? nt.level : "off";
   return `<div class="ash-nt"><span class="nt-badge nt-${lv}">国家队：${esc(nt.title)}</span><span class="nt-src">宽基 ETF 护盘监测 · ${esc(nt.source || "panel.kangupiao.cn")}</span></div>`;
 }
 
-// cover：实时大盘卡已展示同一交易日的 { idx, turn, nt }，这里就不再重复，卡名改「A 股复盘」，只留盘面结构与要点
 export function ashareCard(ed, cover = null) { const a = ashOf(ed);
   if (!a) return ""; const pm = editionKind(ed) === "pm";
   const { idx, turn, delta } = ashareStats(a, cover); const breadth = breadthBlock(a.breadth);
@@ -152,18 +130,14 @@ export function ashareCard(ed, cover = null) { const a = ashOf(ed);
       </div>` : ""} </div> ${lower} </article>`;
 }
 
-/* ---------- 今晚美股 / 全球日程 ---------- */
-// "2026-11-24 21:30" → 时间列：时刻；不是本版当天就在下面补日期
 function calTime(val, today) { const m = /(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(String(val ?? ""));
   if (!m) return `<span class="cal-t"></span>`;
   return `<span class="cal-t"><b class="num">${m[2]}</b>${m[1] !== today ? `<small>${dateMD(m[1], "zh")}</small>` : ""}</span>`;
 }
-// "2026-11-24 21:00" → {d, hh, hm}；财报 time_bj 专用
 const parseBj = (v) => { const m = /(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(String(v ?? ""));
   return m ? { d: m[1], hh: Number(m[2]), hm: `${m[2]}:${m[3]}` } : null;
 };
 const nextDay = (ds) => { const t = Date.parse(`${ds}T00:00:00Z`); return Number.isFinite(t) ? new Date(t + 86400e3).toISOString().slice(0, 10) : ""; };
-// 财报时间标签：本版当天 17 点后「今晚」、次日上午「明早」，更远的写日期
 function relDay(dateStr, today, hh) { if (!dateStr) return "";
   if (dateStr === today) return hh >= 17 ? "今晚" : hh >= 12 ? "今天" : hh >= 5 ? "今早" : "凌晨"; if (dateStr === nextDay(today)) return hh < 12 ? "明早" : "明天";
   return dateMD(dateStr, "zh") || "";
@@ -171,7 +145,6 @@ function relDay(dateStr, today, hh) { if (!dateStr) return "";
 function calRight(pairs) { const xs = pairs.filter(([, val]) => val != null && String(val).trim() !== "");
   return xs.length ? `<span class="cal-r">${xs.map(([k, val, cls]) => `<span${cls ? ` class="${cls}"` : ""}><em>${k}</em><b class="num">${esc(val)}</b></span>`).join("")}</span>` : "";
 }
-// 三态徽章（契约见 docs/ux.md「日程三态与快轨」）：已公布写数值方向（中性强调色，不分红绿）、待公布、1 小时内倒计时
 function calBadge(x, kind, live) { const st = viewStatus(x, live);
   if (st === "released") { if (!x.surprise_zh) return "";
     const pct = kind === "earnings" ? num(x.surprise_pct) : null;
@@ -189,7 +162,6 @@ const LIVE_OFF = { latest: false, nowMs: 0 }; const calRow = (inner, url, done =
   ? `<section class="cal-g"><h4>${title}<span class="cal-n num">${rows.length}</span></h4><ul>${rows.join("")}</ul></section>` : "");
 const calMain = (head, sub = "") => `<span class="cal-m">${head}${sub ? `<span class="cal-s">${sub}</span>` : ""}</span>`;
 
-// 重点财报已精简到 ≤5 家（千亿美元巨头 + 核心关注名单）；超长历史版次才折叠
 const EARN_SHOW = 5; const EARN_CORE = new Set([
   "NVDA", "AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "META", "TSLA",
   "AMD", "AVGO", "TSM", "ASML", "MU", "ARM", "INTC",
@@ -209,7 +181,6 @@ function calItems(ed) { const c = calOf(ed);
     let t = String(x.title || x.title_en).trim(); if (country && t.startsWith(country) && t.length > country.length) t = t.slice(country.length).trim();
     return { ...x, country, t, en: x.title_en && x.title_en !== x.title ? x.title_en : "", hi: String(x.impact || "").toLowerCase() === "high" };
   });
-  // 有高影响数据时只展示高影响（最多 6 条），避免被同时间段的中影响细分项刷屏；完全无高影响时才兜底 2 条
   const ecoHi = ecoAll.filter((x) => x.hi); const eco = (ecoHi.length ? ecoHi.slice(0, 6) : ecoAll.slice(0, 2));
   const fed = list("fed_speakers").filter((x) => { if (!x.speaker && !x.topic) return false;
     const core = `${x.topic || ""} ${x.title_en || ""}`; if (FED_CORE_RE.test(core)) return true;
@@ -223,7 +194,6 @@ function calItems(ed) { const c = calOf(ed);
   }); return { c, eco, fed, earn };
 }
 
-// 晚报才叫「今晚美股」，且得真有美股相关条目（美国数据 / 美联储 / 美股财报）；只剩亚洲已公布数据时不冠这个名
 const usFocus = (it) => it.earn.length > 0 || it.fed.length > 0 || it.eco.some((x) => x.country === "美国" || x.country === "US");
 export const hasPmUsCalendar = (ed) => { const it = calItems(ed); return !!it && editionKind(ed) === "pm" && usFocus(it); };
 export function briefingLayoutMode({ hasAshare, calCount, isWide } = {}) {
@@ -243,7 +213,6 @@ export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
     const sub = x.topic ? `<span>${esc(x.topic)}</span>` : "";
     return calRow(`${calTime(x.time_bj, today)}${calMain(head, sub)} ${x.url ? `<span class="cal-r"><span class="cal-link">原文${icon("external", 13)}</span></span>` : ""}`, x.url);
   });
-  // 财报：全部按北京时间（time_bj →「今晚 21:00 盘前 / 明早 05:00 盘后」），公司名用中文 name，旧版次退回 symbol
   const earn = it.earn.map((x) => { const t = parseBj(x.time_bj);
     const timeCell = t
       ? `<span class="cal-t"><b class="num">${t.hm}</b><small>${relDay(t.d, today, t.hh)}</small></span>`
@@ -257,7 +226,6 @@ export function calendarCard(ed, live = LIVE_OFF) { const it = calItems(ed);
   return `<article class="tile brief" id="baro-calendar" data-cal-count="${rowCount}"> <header class="tile-h"><span class="tl-pill cal-tl-pill">未来 · 待公布</span><h3>${pm ? "今晚美股要关注什么" : "今日全球与市场日程"}</h3>${pm && it.c.window_label ? `<span class="pill">${esc(it.c.window_label)}</span>` : ""}<span class="sub">${it.c.live_asof ? `北京时间 · <span class="num">${fmtClock(it.c.live_asof)}</span> 刷新` : "北京时间"}</span></header> <div class="cal">${body}</div> </article>`;
 }
 
-// 日程卡与「美国经济速览」同栏上下排（.brief-col），与左边 A 股复盘等高、最后一张卡吃掉剩余高度
 export function renderBriefing(ed, live = LIVE_OFF, cover = null) { const col = calendarCard(ed, live) + usMacroCard(ed);
   return ashareCard(ed, cover) + (col ? `<div class="brief-col">${col}</div>` : "") + fedCard(ed, live);
 }
@@ -270,8 +238,6 @@ export function libraryNav(ed, { threads = 0, stories = 0, has = () => true } = 
   return items.map(([id, zh, stat]) => `<button type="button" class="lib-p" data-jump="${id}"><b>${zh}</b>${stat ? `<span class="num">${esc(stat)}</span>` : ""}${icon("chevR", 14)}</button>`).join("");
 }
 
-/* ---------- 右栏「市场」页签：首屏直达 ---------- */
-// 右栏「市场」页签的卡片外壳（标题 / 胶囊 / 副标题由调用方传）
 const mtSec = (title, body, { pill = "", sub = "", cls = "" } = {}) =>
   `<section class="mt-sec${cls ? ` ${cls}` : ""}"><header class="mt-h"><h3>${title}</h3>${pill}${sub}</header>${body}</section>`;
 
@@ -287,7 +253,6 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) { c
   if (fedRail) parts.push(`<section class="mt-sec fed-mt">${fedRail}</section>`); const it = calItems(ed);
   if (it) { const today = edDate(ed);
     const rank = (x) => (x.hi ? 0 : String(x.impact || "").toLowerCase() === "medium" ? 1 : 2); const byTime = (x, y) => String(x.time_bj).localeCompare(String(y.time_bj)) || rank(x) - rank(y);
-    // 先取未公布 / 待公布里最近的，不够再补最近已公布的（高影响优先），最后按时间排
     const open = it.eco.filter((x) => viewStatus(x, live) !== "released").sort(byTime); const done = it.eco.filter((x) => viewStatus(x, live) === "released")
       .sort((x, y) => rank(x) - rank(y) || String(y.time_bj).localeCompare(String(x.time_bj))); const eco = [...open.slice(0, 4), ...done.slice(0, Math.max(0, 4 - open.length))].sort(byTime);
     const ecoSub = (x) => (viewStatus(x, live) === "released" && x.actual
@@ -296,7 +261,6 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) { c
       ...eco.map((x) => `<li class="mt-ev">${calTime(x.time_bj, today)}<span class="mt-evt"><b>${esc(x.t)}</b>${ecoSub(x)}</span>${calBadge(x, "economic", live) || (x.hi ? `<i class="tag hi">高影响</i>` : "")}</li>`),
       ...it.fed.slice(0, 2).map((x) => `<li class="mt-ev">${calTime(x.time_bj, today)}<span class="mt-evt"><b>${esc(x.speaker || "美联储")}</b>${x.topic ? `<small>${esc(x.topic)}</small>` : ""}</span></li>`),
     ];
-    // 3 小时内刚公布、未到、发布窗口内待公布的按时间排前；其次更早公布的；最后是过了窗口还没同步实际 EPS 的
     const earnRank = (x) => { const st = viewStatus(x, live);
       const t = releaseMs(x); if (st === "released") return t != null && live.nowMs - t <= 3 * 3600e3 ? 0 : 1;
       return st === "pending" && pendingLabel(x, "earnings", live.nowMs) === "待同步" ? 2 : 0;
@@ -307,14 +271,12 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) { c
       parts.push(mtSec(pm ? "今晚美股" : "今日日程", `${rows.length ? `<ul class="mt-evs">${rows.join("")}</ul>` : ""}${earnHtml}`, { sub: `<span class="sub">北京时间</span>` }));
     }
   }
-  // 旧版次没有 A 股和日程：退回全球市场
   if (!parts.length && m) { const pick = [mk(m.indices, "spx"), mk(m.indices, "ndx"), mk(m.indices, "dji"), mk(m.indices, "hsi"), mk(m.indices, "sse"), mk(m.indices, "n225"), mk(m.commodities, "brent"), mk(m.commodities, "gold")].filter(Boolean);
     if (pick.length) {
       parts.push(mtSec("全球市场", `<ul class="stocks">${pick.map((x) => stockRow(x.name || x.id, fmtNum(num(x.price)), x.change_pct)).join("")}</ul>`,
         { pill: m.asof ? `<span class="pill num">${fmtDay(m.asof)} ${fmtClock(m.asof)}</span>` : "" }));
     }
   }
-  // 更早的版次连 markets 都没有：用美元汇率和十年期国债撑起这一页
   if (!parts.length) { const fx = ed?.data?.fx;
     const usd = (usdRates(fx) || []).filter((x) => ["CNY", "JPY", "EUR", "HKD"].includes(x.code));
     if (usd.length) {
@@ -331,9 +293,6 @@ export function marketTab(ed, { hasBriefing = false, live = LIVE_OFF } = {}) { c
   return `${parts.join("")}<button type="button" class="rail-more is-accent" data-jump="${target[0]}"><span>${target[1]}</span>${icon("arrowDown", 16)}</button>`;
 }
 
-/* ---------- 脉搏条 ---------- */
-// pm 档先上证、两市成交额；am 档先隔夜美股；然后汇率、美债10年期、霍尔木兹海峡、最大地震。
-// 股指按 session 标「M/D 盘中 / 收盘」（盘中实时不能写成收盘）；商品、汇率、美债与旧版次也始终标日期 / 北京时间。
 const bjMDClock = (iso) => { const day = dateMD(bjDateStr(iso));
   return day ? `${day} ${fmtClock(iso)}`.trim() : "";
 }; const asofSub = (iso) => bjMDClock(iso) || dateMD(String(iso || "").slice(0, 10));
@@ -377,12 +336,10 @@ export function renderPulse(ed, geo) { const d = ed?.data || {};
   return items.map((x) => `<button type="button" class="pl" data-jump="${x.jump}"> <span class="pl-k">${esc(x.label)}</span><span class="pl-v num">${esc(x.value)}</span> ${x.kind === "ship" ? shipPct(x.delta) : x.delta != null ? chg(x.delta, Math.abs(x.delta) >= 10 ? 0 : 2) : ""}${x.sub ? `<span class="pl-s">${esc(x.sub)}</span>` : ""} </button>`).join("");
 }
 
-/* ---------- 全球数据 Bento ---------- */
 function tile(id, title, chip, body, { cls = "", sub = "", tools = "" } = {}) {
   return `<article class="tile ${cls}" id="${id}"> <header class="tile-h"><h3>${title}</h3>${tools}${chip ? `<span class="pill num">${chip}</span>` : ""}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</header> ${body} </article>`;
 }
 
-// 「市场与商品」卡里全球股指的展示顺序：美股三只排前，其他按抓取顺序
 const IDX_RANK = ["spx", "ndx", "dji", "sse", "hsi", "n225", "dax"]; const idxRank = (x) => { const i = IDX_RANK.indexOf(String(x?.id || "").toLowerCase()); return i < 0 ? IDX_RANK.length : i; };
 
 function marketsTile(m, today = "", { hasFx = false } = {}) { if (!m || typeof m !== "object") return "";
@@ -408,8 +365,6 @@ function marketsTile(m, today = "", { hasFx = false } = {}) { if (!m || typeof m
   return tile("baro-markets", "市场与商品", asof, `<div class="mk-groups">${groups.map(([t, rows]) => `<section><h4>${t}</h4><ul class="stocks">${rows.join("")}</ul></section>`).join("")}</div>`, { cls: "t-markets" });
 }
 
-// 汇率：默认人民币视角（fx.cny 当日数据；旧版次用 cny_rates / rate 换算兜底）。
-// 卡头「人民币 / 美元基准」分段切到国际报价（fx.pairs / 旧版 usdRates），选择记 localStorage("jworld.fx")。
 export const FX_KEY = "jworld.fx"; const fxBasis = () => { try { return localStorage.getItem(FX_KEY) === "usd" ? "usd" : "cny"; } catch { return "cny"; } };
 
 function fxTile(fx, markets) { if (!fx || typeof fx !== "object") return "";
@@ -448,7 +403,6 @@ function shipsTile(ed) { const cps = (ed.data?.chokepoints || []).filter((c) => 
   const lag = lagDays({ asof, lag_days: cps.find((c) => Number.isInteger(c.lag_days))?.lag_days }, ed.generated);
   const chip = asof ? `截至 ${dateMD(asof, "zh")}` : ""; const tier = (c) => (CP_CORE.has(c.name) ? 0 : Math.abs(cpPct(c) ?? 0) >= 15 ? 1 : 2);
   const sorted = [...cps].sort((a, b) => tier(a) - tier(b) || Math.abs(cpPct(b) ?? 0) - Math.abs(cpPct(a) ?? 0)); const core = sorted.filter((c) => tier(c) < 2).length;
-  // 红涨绿跌：增加红、减少绿
   return tile("baro-ships", "海上咽喉", chip, `<div class="cps-h"><span>通道</span><span class="cph-s">近6周</span><span class="num">近7日均</span><span>vs 前4周</span></div><ul class="cps">${sorted.map((c) => { const p = cpPct(c); const t = shipTier(p); const sp = (c.spark || []).slice(-42); return `<li class="${tier(c) >= 2 ? "extra" : ""}" data-tier="${tier(c)}"><button type="button" class="cprow" data-cp="${esc(c.name)}">
       <span class="cp-n">${esc(cpName(c))}</span>
       <svg class="spark ${t}" viewBox="0 0 96 24" preserveAspectRatio="none" aria-hidden="true"><path d="${sparkPath(sp, 96, 24)}"/></svg>
@@ -458,8 +412,6 @@ function shipsTile(ed) { const cps = (ed.data?.chokepoints || []).filter((c) => 
 }
 
 function quakesTile(ed, geo) {
-  // 视觉顺序按严重程度：橙 / 红色预警 → 5.5 级以上强震 → 有地名的绿色关注 → 其余地震（多了折叠）。
-  // 没有国家 / 海域、只有机器编号的绿色关注项直接不显示
   const qs = [...(ed.data?.quakes || [])].map((q, i) => ({ q, i })).filter(({ q }) => Number.isFinite(q?.mag)).sort((a, b) => b.q.mag - a.q.mag); const ds = (ed.data?.disasters || []).map((d, i) => ({ d, i, z: disasterZh(d, geo) }))
     .filter(({ z }) => z.rank >= 2 || z.placed)
     .sort((a, b) => b.z.rank - a.z.rank); if (!qs.length && !ds.length) return "";
@@ -477,8 +429,6 @@ function quakesTile(ed, geo) {
   return tile("baro-quakes", "地震与灾害", chip, ` ${dzList(alerts)}${qkList(strong)}${dzList(watch)}${qkList(minor, showMinor)} ${minor.length - showMinor >= 3 ? `<button type="button" class="btn-tint more-btn" data-expand>展开全部 ${qs.length} 次地震</button>` : ""}`, { cls: "t-quakes", sub });
 }
 
-// 海上咽喉与同排的卡同一高度：先只留 6 条量出整行高度，空位按「主干道 → 异常 → 其余」顺序补满；
-// 卡片独占一行（窄屏）时没有空白可补，保持默认（主干道 + 偏离 ≥15% 的通道）。展开全部后不再调整
 export function fitShips() { const t = document.getElementById("baro-ships");
   if (!t || t.classList.contains("open") || !t.offsetWidth) return; const rows = [...t.querySelectorAll(".cps > li")];
   const btn = t.querySelector("[data-expand]"); const show = (n) => { rows.forEach((li, i) => li.classList.toggle("extra", i >= n)); if (btn) btn.hidden = n >= rows.length; };
@@ -488,7 +438,6 @@ export function fitShips() { const t = document.getElementById("baro-ships");
   const rowH = rows[0]?.getBoundingClientRect().height || 40; show(Math.min(rows.length, core + Math.max(0, Math.floor(free / rowH))));
 }
 
-// 全球数据区宽度变了（窗口缩放、手机切到「数据」页）或字体到位后，重排海上咽喉条数
 export function watchShipsFit(el) { let w = -1;
   new ResizeObserver(([e]) => { const nw = Math.round(e.contentRect.width); if (nw !== w) { w = nw; requestAnimationFrame(fitShips); } }).observe(el); document.fonts?.ready.then(() => fitShips());
 }

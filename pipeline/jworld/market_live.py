@@ -1,13 +1,3 @@
-"""盘中实时大盘：A 股 / 美股主要指数实时点位与分时，加上国家队实时判断。
-只用标准库：tencent 上把这一个文件单独拷到 /opt/world-market-live/ 常驻运行，
-原子写 /var/www/world/data/market-live.json（契约见 docs/data-contract.md「实时大盘」）。
-行情来自腾讯（qt.gtimg.cn 报价、web.ifzq.gtimg.cn 分时）；国家队直接读同机 panel 的
-/var/www/panel/nt/live.json（本机没有这个文件时走 https://panel.kangupiao.cn/nt/live.json）。
-全部时间以北京时间为准。
-    python3 market_live.py            # 常驻：任一市场开盘中 30 秒一抓，开盘前后 60 秒，其余 5 分钟
-    python3 market_live.py --once     # 抓一次写文件就退出
-    python3 market_live.py --print    # 抓一次打印到 stdout，不写文件（dry run）
-"""
 from __future__ import annotations
 import argparse
 import json
@@ -28,23 +18,20 @@ CN_MINUTE_URL = "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={code}
 US_MINUTE_URL = "https://web.ifzq.gtimg.cn/appstock/app/UsMinute/query?code={code}"
 NT_FILE = os.environ.get("NT_LIVE_FILE", "/var/www/panel/nt/live.json")
 NT_URL = os.environ.get("NT_LIVE_URL", "https://panel.kangupiao.cn/nt/live.json")
-# (id, 中文名, 腾讯报价代码, 分时代码)
 CN_INDICES = (("sse", "上证指数", "sh000001", "sh000001"), ("szse", "深证成指", "sz399001", "sz399001"),
               ("chinext", "创业板指", "sz399006", "sz399006"), ("star50", "科创50", "sh000688", "sh000688"),
               ("csi300", "沪深300", "sh000300", "sh000300"))
 US_INDICES = (("spx", "标普500", "usINX", "us.INX"), ("ndx", "纳斯达克", "usIXIC", "us.IXIC"),
               ("dji", "道琼斯", "usDJI", "us.DJI"))
-CN_SPAN = 240          # A 股一天 240 分钟（午休压掉）
-US_SPAN = 390          # 美股常规时段 390 分钟
-SPARK_STEP = 5         # 分时按 5 分钟抽点（加上最新一点），文件保持在几 KB
-SPARK_TTL = 55         # 开盘中分时 55 秒内不重拉
-SPARK_TTL_IDLE = 600   # 不在盘中 10 分钟重拉一次（收盘后补齐最后一分钟、跨日换成新一天）
+CN_SPAN = 240
+US_SPAN = 390
+SPARK_STEP = 5
+SPARK_TTL = 55
+SPARK_TTL_IDLE = 600
 FAST, WARM, IDLE = 30, 60, 300
-# 国家队 live.json 原样带过来的字段（口径见 panel AGENTS.md / nt/web/core.js）
 NT_KEYS = ("date", "time", "session", "updated", "level", "title", "p", "share", "base", "rel", "idx", "idxPct",
            "idxLow", "spikes", "firstSpike", "mkt", "prev_mkt", "prev_date", "mkt_delta")
 NT_SERIES_KEYS = ("t", "amt", "br", "rel", "idx", "spike")
-# 各市场时段（当地时区）：pre 盘前竞价、open 连续竞价、lunch 午休（仅 A 股）；09:35 后行情仍是旧日期即休市
 _SESSION_SPECS = {
     "cn": {"tz": BJ, "pre": [("09:15", "09:30")], "open": [("09:30", "11:30"), ("13:00", "15:00")],
            "lunch": [("11:30", "13:00")], "guard_all": True},
@@ -79,16 +66,13 @@ def _session(market: str, now: datetime, quote_day: str | None = None) -> str:
     hm = (t.hour, t.minute)
     if quote_day and quote_day != t.date().isoformat() and hm >= _GUARD_AFTER and (
             spec["guard_all"] or _in(hm, spec["open"])):
-        return "closed"     # 开盘 5 分钟后行情还是旧日期：今天休市
+        return "closed"
     if _in(hm, spec["open"]): return "open"
     if spec["lunch"] and _in(hm, spec["lunch"]): return "lunch"
     return "pre" if _in(hm, spec["pre"]) else "closed"
 def cn_session(now: datetime, quote_day: str | None = None) -> str:
-    """A 股时段（北京时间）：pre 09:15–09:30 / open / lunch 11:30–13:00 / closed。
-    行情日期不是今天（节假日）一律 closed。"""
     return _session("cn", now, quote_day)
 def us_session(now: datetime, quote_day: str | None = None) -> str:
-    """美股常规时段（美东）：pre 04:00–09:30 / open 09:30–16:00 / closed；行情日期不是美东今天（假日）开盘后仍 closed。"""
     return _session("us", now, quote_day)
 def _minute_index(hhmm: str, market: str) -> int | None:
     try:
@@ -101,13 +85,11 @@ def _minute_index(hhmm: str, market: str) -> int | None:
     mins -= 570
     return mins if 0 <= mins <= US_SPAN else None
 def cn_minute_index(hhmm: str) -> int | None:
-    """「0935」→ 开盘后第几分钟（0–240，午休压掉）。"""
     return _minute_index(hhmm, "cn")
 def us_minute_index(hhmm: str) -> int | None:
     return _minute_index(hhmm, "us")
 
 def parse_quotes(text: str) -> dict[str, list[str]]:
-    """腾讯 v_xxx="a~b~c"; → {代码: 字段列表}。"""
     out = {}
     for line in text.split(";"):
         line = line.strip()
@@ -118,8 +100,6 @@ def parse_quotes(text: str) -> dict[str, list[str]]:
             out[key[2:]] = fields
     return out
 def quote_row(ident: str, name: str, fields: list[str] | None, market: str) -> dict | None:
-    """报价字段：[3] 现价 [4] 昨收 [30] 时间 [31] 涨跌 [32] 涨跌幅 [33] 最高 [34] 最低。
-    时间 A 股是北京时间「20261124161427」，美股是美东「2026-11-24 13:32:40」，统一换成北京时间。"""
     if not fields: return None
     price, prev = _num(fields[3]), _num(fields[4])
     if price is None or price <= 0: return None
@@ -139,7 +119,6 @@ def quote_row(ident: str, name: str, fields: list[str] | None, market: str) -> d
             "high": _num(fields[33]), "low": _num(fields[34]), "time_bj": bj_str(stamp) if stamp else None,
             "_local_day": stamp.astimezone(BJ if market == "cn" else ET).date().isoformat() if stamp else None}
 def parse_minutes(doc: dict, code: str, market: str) -> list[list] | None:
-    """分时 → [[第几分钟, 价格], …]，按 SPARK_STEP 抽点，保留最后一点。"""
     try:
         rows = doc["data"][code]["data"]["data"]
     except (KeyError, TypeError):
@@ -157,7 +136,6 @@ def parse_minutes(doc: dict, code: str, market: str) -> list[list] | None:
         picked.append(pts[-1])
     return picked
 def nt_view(doc: dict | None) -> dict | None:
-    """panel 国家队 live.json → 精简版（分时只留画图要的字段）。"""
     if not isinstance(doc, dict) or not doc.get("date"): return None
     out = {k: doc.get(k) for k in NT_KEYS if k in doc}
     out["series"] = [{k: row.get(k) for k in NT_SERIES_KEYS if k in row}
@@ -199,13 +177,11 @@ def _et_clock(day: str, hm: tuple[int, int]) -> datetime | None:
     except ValueError:
         return None
 def close_bj(market: str, day: str | None) -> str | None:
-    """该交易日收盘时刻（北京时间「YYYY-MM-DD HH:MM」）：A 股 15:00；美股美东 16:00 → 北京次日 04:00/05:00。"""
     if not day: return None
     if market == "cn": return f"{day} 15:00"
     close = _et_clock(day, (16, 0))
     return bj_str(close) if close else None
 def hours_bj(market: str, day: str) -> list[str]:
-    """常规交易时段的北京时间起止（分时图横轴用）：A 股固定 09:30–15:00；美股随夏令时 21:30/22:30 – 04:00/05:00。"""
     if market == "cn": return ["09:30", "15:00"]
     return [clock.astimezone(BJ).strftime("%H:%M")
             for clock in (_et_clock(day, (9, 30)), _et_clock(day, (16, 0))) if clock]
@@ -231,7 +207,7 @@ def build(now: datetime | None = None, fetch=default_fetch, state: LiveState | N
     us = fetch_market("us", US_INDICES, now, fetch, state, quotes)
     nt = fetch_nt(fetch)
     if nt and nt.get("date") == cn.get("trade_date"):
-        cn["turnover_bn"] = _num(nt.get("mkt"))   # 两市成交额（亿元），盘中是截至此刻累计
+        cn["turnover_bn"] = _num(nt.get("mkt"))
     return ({"schema": SCHEMA, "asof": iso(now), "asof_bj": bj_str(now), "cn": cn, "us": us, "nt": nt},
             next_sleep(cn["session"], us["session"]))
 def write_atomic(path: str, doc: dict) -> None:

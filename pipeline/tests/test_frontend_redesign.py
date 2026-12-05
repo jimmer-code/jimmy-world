@@ -267,3 +267,18 @@ def test_layout_numbered_cards_stay_clear():
     assert out["n"] == 5 and sorted(out["ranks"]) == [1, 2, 3, 4, 5]
     assert out["bad"] == []
     assert out["extra"] == out["extraW"] > 0 and out["plainRank"] is None
+
+
+def test_core_assets_basis_comes_from_the_quote_not_the_slot():
+    legacy = {"id": "gold", "name": "黄金", "price": 4100, "change_pct": 0.5}
+    alias = {"id": "xau", "name": "现货黄金", "price": 4100, "change_pct": 0.5}
+    out = run_node(
+        """
+        const m = await import(process.argv[1]);
+        const one = (row) => m.buildCoreAssets({ data: { markets: { commodities: [JSON.parse(row)] } } }, null, 0)[0];
+        console.log(JSON.stringify([one(process.argv[2]), one(process.argv[3])]));
+        """,
+        (WEB_JS / "core-assets.js").as_uri(), json.dumps(legacy), json.dumps(alias),
+    )
+    assert out[0]["basis"] == "COMEX期货"
+    assert "COMEX" not in out[1]["basis"] and "期货" not in out[1]["basis"]

@@ -1,5 +1,3 @@
-"""按 docs/data-contract.md 校验版次 JSON 的结构、类型与跨字段自洽（不看语义）。"""
-
 from __future__ import annotations
 
 import json
@@ -9,7 +7,6 @@ from pathlib import Path
 
 from .. import config
 from ..geo import Geo
-# 类型判断定义在最底层 normalizers（它也要用），这里再导出，保持 schema 作为字段校验入口
 from .normalizers import _is_int, _is_num, _title_needs_repair
 
 ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm|\d{2})$")
@@ -46,7 +43,6 @@ def _is_str(value) -> bool: return isinstance(value, str)
 
 
 def _check_obj(obj: dict, where: str, err, *spec) -> None:
-    """按键校验：一条规格 = (键名元组, 判断函数, 错误信息尾, 是否必填)。"""
     for keys, ok, msg, *required in spec:
         for key in keys:
             if (required and required[0]) or key in obj:
@@ -213,7 +209,6 @@ def _check_thread(index: int, thread, story_ids: set[int], thread_ids: set[str],
 
 
 def _rows(rows, where: str, err, *spec) -> None:
-    """数组里的对象逐项走同一张规格表（行不是对象时只报一条，不再猜字段）。"""
     for index, row in enumerate(rows or []):
         if not isinstance(row, dict):
             err(f"{where}[{index}] 不是对象")
@@ -312,7 +307,6 @@ def _check_data(data: dict, err) -> None:
 
 
 def validate_edition(doc, geo: Geo | None = None, warnings: list[str] | None = None) -> list[str]:
-    """返回错误列表；空列表 = 通过。可选的 warnings 收集不影响通过的问题。"""
     errors: list[str] = []
     warns = warnings if warnings is not None else []
     geo = geo or _default_geo()
@@ -400,7 +394,6 @@ def validate_edition(doc, geo: Geo | None = None, warnings: list[str] | None = N
         for sid in top:
             if not _is_int(sid) or sid not in story_ids:
                 err(f"top 含不存在的事件 {sid!r}")
-        # 非 pinned 的 top 项应按 scores.importance 单调不增
         by_id = {s.get("id"): s for s in stories if isinstance(s, dict)}
         ranks = [r for r in ((by_id[sid].get("scores") or {}).get("importance") for sid in top
                              if sid in by_id and not by_id[sid].get("pinned")) if _is_num(r)]

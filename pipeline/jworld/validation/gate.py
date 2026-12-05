@@ -1,9 +1,3 @@
-"""语义事实闸门（见 docs/data-contract.md 同名小节）。
-
-对给人看的文字做确定性事实检查，命中先局部重写、仍命中则删句降级，
-并计数 stats.gate_violations / gate_fixed。除可选的重写客户端外不调用 LLM。
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,12 +42,10 @@ _GATE_SYS = """你是中文事实校对。下面这段给普通读者看的文�
 市值增减、连跌连涨、入熊这类说法分不清盘中还是收盘时，宁可删掉这一说法，也不要猜。
 只输出 JSON：{"text":"改写后的完整文字（可以为空串）"}"""
 
-# 有硬性字数上限的字段：闸门改写不得超过（标题与契约检查一致，>24 字即违规）
 _FIELD_MAX = {"title": 24}
 
 
 def _first(*values, default=None):
-    """多级回退取值：跳过 None 与空串/空容器（0 与 False 仍算有值）。"""
     for value in values:
         if value is not None and value != "" and value != [] and value != {}:
             return value
@@ -61,7 +53,6 @@ def _first(*values, default=None):
 
 
 def fact_view(data: dict | None) -> dict:
-    """闸门/提示词共用的事实视图：derived_facts 优先，缺失时从原始数据层推导。"""
     data = data or {}
     facts = data.get("derived_facts") if isinstance(data.get("derived_facts"), dict) else {}
     ash = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
@@ -77,8 +68,7 @@ def fact_view(data: dict | None) -> dict:
                 view["lines"].append(row["text"])
     view["indices"] = index_view(facts.get("index_facts"))
 
-    # 量能：derived → ashare.turnover_delta_bn 推导 → ashare 缺层时 None（跳过检查）
-    view["breadth"] = ash.get("breadth") if ash.get("session") == "closed" else None   # 盘中家数随时在变，只对收盘
+    view["breadth"] = ash.get("breadth") if ash.get("session") == "closed" else None
     vol = facts.get("ashare_volume_trend")
     if isinstance(vol, dict):
         view["volume"] = vol.get("state") or "unknown"
@@ -92,7 +82,6 @@ def fact_view(data: dict | None) -> dict:
             else:
                 view["volume"] = "up" if delta > 0 else "down"
 
-    # 国家队：derived → ashare.national_team.level；缺层时 None
     team = facts.get("ashare_national_team")
     if isinstance(team, dict):
         view["team"] = team.get("state") or "unknown"
@@ -100,7 +89,6 @@ def fact_view(data: dict | None) -> dict:
         raw = ash.get("national_team")
         view["team"] = (raw.get("level") if isinstance(raw, dict) else None) or "unknown"
 
-    # 美债曲线近端倒挂：derived → yields.US.curve 推导；都没有为 None（跳过检查）
     curve_fact = facts.get("us_yield_curve")
     if isinstance(curve_fact, dict) and curve_fact.get("near_inverted") is not None:
         view["near_inverted"] = bool(curve_fact.get("near_inverted"))
@@ -113,7 +101,6 @@ def fact_view(data: dict | None) -> dict:
                 (shorts and _is_num(levels.get("2Y")) and min(shorts)[1] > levels["2Y"])
                 or (_is_num(levels.get("2Y")) and _is_num(levels.get("10Y")) and levels["2Y"] > levels["10Y"]))
 
-    # 汇率对：derived fx_facts → fx.pairs → fx.usd 反推（EUR/USD = 1/usd_EUR）
     fx_rows = _first(facts.get("fx_facts"), (data.get("fx") or {}).get("pairs"), default=[])
     view["fx"] = {str(row["pair"]): {"rate": row.get("rate"), "change_pct": row.get("change_pct")}
                   for row in fx_rows if isinstance(row, dict) and row.get("pair")}
@@ -126,7 +113,6 @@ def fact_view(data: dict | None) -> dict:
                     "change_pct": ((1 / (1 + cp / 100)) - 1) * 100 if _is_num(cp) else None,
                 }
 
-    # 商品：derived commodity_facts → markets.commodities；天然气取 Henry Hub，油价布伦特优先、缺则 WTI
     rows = _first(facts.get("commodity_facts"), (data.get("markets") or {}).get("commodities"), default=[])
     for row in rows:
         if isinstance(row, dict) and row.get("id") == "natgas":
@@ -143,7 +129,6 @@ def fact_view(data: dict | None) -> dict:
 
 
 def _build_grounding_corpus(doc: dict) -> str:
-    """拼 headline / threads.note 的溯源语料：当期事件文本 + 确定性事实 + 数据层数值摘要。"""
     parts: list[str] = []
     for story in doc.get("stories") or []:
         if not isinstance(story, dict):
@@ -166,7 +151,6 @@ def _build_grounding_corpus(doc: dict) -> str:
 
 
 def _text_targets(doc: dict):
-    """所有给人看的文字字段：(obj, field)。sources[].title 属原文不查。"""
     yield doc, "headline"
     if isinstance(doc.get("headline_china"), str):
         yield doc, "headline_china"
@@ -218,7 +202,6 @@ def _gate_rewrite(client, text: str, problems: list[tuple[str, str]], facts: dic
 
 
 def _edition_reference_date(doc: dict) -> date | None:
-    """闸门比较用的北京日期：A 股交易日优先，缺层时退回版次生成日。"""
     data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
     ashare = data.get("ashare") if isinstance(data.get("ashare"), dict) else {}
     raw = str(ashare.get("trade_date") or "")[:10]
@@ -239,10 +222,6 @@ def _text_has_prior_date(text: str, ref: date) -> bool:
 
 
 def _story_is_past(story: dict, doc: dict, *, for_brief: bool = False) -> bool:
-    """事件本身是旧闻：标题（非 brief 模式下含正文）带过去时间、文本带早于本版北京日期、或最新报道早于交易日/超 24 小时。
-
-    对 brief 豁免当日盘面检查时，仅当正文显式写出「今日/今天」才强制不豁免；「北京时间」属通用时间前缀，不取消旧闻豁免。
-    """
     title = str(story.get("title") or "")
     brief = str(story.get("brief") or "")
     if for_brief and _BRIEF_TODAY_MARK.search(brief):
@@ -263,17 +242,11 @@ def _story_is_past(story: dict, doc: dict, *, for_brief: bool = False) -> bool:
 
 
 def _strip_cliches(text: str) -> str:
-    """剥掉标题党 / 穿帮词这类纯修饰成分（「重磅」「炸裂」「材料未提供」），留给兜底标题用。"""
     out = re.sub(r"^[\s，,、；;：:。！？!?]+", "", _WORDING_RE.sub("", GATE_META_RE.sub("", text))).strip()
     return re.sub(r"[\s，,、；;：:]+$", "", out)
 
 
 def _fallback_value(field: str, obj: dict, facts: dict, skip: frozenset) -> str:
-    """被删空的字段取值：兜底值同样要过一遍确定性检查，保证残留违规收敛到 0。
-
-    brief 退回标题（标题自己也违规就写「见标题」）；title 从 brief 取事件句，先剥标题党修饰，
-    仍不合格就退回通用标题「今日要闻」；其它字段直接置空串（reason 空串由调用方删掉该条关联）。
-    """
     if field == "brief":
         title = str(obj.get("title") or "").strip()
         return title if title and not find_violations(title, facts, skip) else "见标题"
@@ -287,7 +260,6 @@ def _fallback_value(field: str, obj: dict, facts: dict, skip: frozenset) -> str:
 
 
 def _normalize_text(text: str, field: str, facts: dict, *, in_threads: bool) -> tuple[str, int]:
-    """确定性前处理链：修点位 % / 去报道钟点 / 对齐成交额与家数 / 补股指口径。"""
     text, count = fix_index_percent(text)
     if in_threads:
         text, extra = strip_report_clock(text)
@@ -295,14 +267,13 @@ def _normalize_text(text: str, field: str, facts: dict, *, in_threads: bool) -> 
     for sync, arg in ((sync_turnover_figures, facts.get("volume_fact")), (sync_breadth_figures, facts.get("breadth"))):
         text, extra = sync(text, arg)
         count += extra
-    if field != "title":   # 标题有字数上限、本就不该罗列百分比，不补口径
+    if field != "title":
         text, extra = annotate_index_basis(text, facts.get("indices"))
         count += extra
     return text, count
 
 
 def apply_fact_gate(doc: dict, client=None) -> dict:
-    """对 doc 就地执行语义事实闸门，返回报告并写 stats.gate_violations/gate_fixed。"""
     report = {"found": 0, "fixed": 0, "rewrites": 0, "drops": 0, "residual": 0}
     if not isinstance(doc, dict):
         return report
@@ -311,7 +282,6 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
     if ref_date is not None:
         facts["ref_date"] = ref_date
 
-    # severity 合法性先走确定性修复；tier 完整性（契约检查 7）放在文字闸门之后（删句可能清空深度字段）
     stories = [s for s in doc.get("stories") or [] if isinstance(s, dict)]
     story_ids = {id(s) for s in stories}
     if stories and any("severity" in s for s in stories):
@@ -358,11 +328,11 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             fixed_text = annotate_index_basis(fixed_text, facts.get("indices"))[0]
         cap = _FIELD_MAX.get(field)
         if cap and fixed_text is not None and len(fixed_text.strip()) > cap:
-            fixed_text = None   # 超长的改写不算修好（曾把标题改成 49 字的行情罗列）
+            fixed_text = None
         if fixed_text is not None and is_title:
             fixed_text = _repair_title_text(fixed_text, context)
         if fixed_text is not None and fixed_text.strip() and not (is_title and _title_needs_repair(fixed_text)) \
-                and not find_violations(fixed_text, field_facts, skip):   # 空串不算修好
+                and not find_violations(fixed_text, field_facts, skip):
             obj[field] = fixed_text
             report["fixed"] += len(problems)
             report["rewrites"] += 1
@@ -395,7 +365,7 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
 
     stats = doc.setdefault("stats", {})
     if isinstance(stats, dict):
-        if demoted or "deep_stories" in stats:   # 统计值与实际 stories 严格一致
+        if demoted or "deep_stories" in stats:
             stats["deep_stories"] = sum(1 for s in stories if s.get("tier") == "deep")
         stats["gate_violations"] = int(report["residual"])
         stats["gate_fixed"] = int(report["fixed"])

@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "fastembed>=0.3", "socksio>=1.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "hypothesis>=6", "z3-solver>=4.12"]
 
 [build-system]
 requires = ["setuptools>=68"]

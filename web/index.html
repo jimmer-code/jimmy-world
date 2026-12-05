@@ -33,6 +33,8 @@
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/router.js">
 <link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/theme.js">
+<link rel="modulepreload" href="js/timefmt.js">
 <link rel="modulepreload" href="js/data-cache.js">
 <link rel="modulepreload" href="js/dialog.js">
 <link rel="modulepreload" href="js/map.js">
@@ -40,14 +42,17 @@
 <link rel="modulepreload" href="js/map/camera.js">
 <link rel="modulepreload" href="js/map/layout.js">
 <link rel="modulepreload" href="js/map/tooltip.js">
+<link rel="modulepreload" href="js/map/surface.js">
 <link rel="modulepreload" href="js/map/themes/index.js">
 <link rel="modulepreload" href="js/map/themes/news.js">
 <link rel="modulepreload" href="js/map/themes/shipping.js">
+<link rel="modulepreload" href="js/lanes.js">
 <link rel="modulepreload" href="js/map/themes/stocks.js">
 <link rel="modulepreload" href="js/panels.js">
 <link rel="modulepreload" href="js/barometer.js">
 <link rel="modulepreload" href="js/core-assets.js">
 <link rel="modulepreload" href="js/fedwatch.js">
+<link rel="modulepreload" href="js/usmacro.js">
 <link rel="modulepreload" href="js/hawkdove.js">
 <link rel="modulepreload" href="js/drawer.js">
 <link rel="modulepreload" href="js/detail.js">
@@ -55,6 +60,7 @@
 <link rel="modulepreload" href="js/livecal.js">
 <link rel="modulepreload" href="js/marketlive.js">
 <link rel="modulepreload" href="js/archive.js">
+<link rel="modulepreload" href="js/changelog.js">
 <link rel="modulepreload" href="js/sponsor.js">
 <link rel="modulepreload" href="js/share.js">
 <link rel="modulepreload" href="js/mobile-cards.js">
@@ -107,7 +113,6 @@
     <button class="btn-tint" type="button" id="retryBtn">重试</button>
   </div>
 
-  <!-- 手机「要闻」分页顶部二级分段（要闻 / 主线），桌面端隐藏 -->
   <div class="mnews-seg" id="mNewsSeg" hidden></div>
 
   <section class="stage" id="stage" aria-label="交互式地球">
@@ -180,7 +185,6 @@
   <!-- ssr-snapshot:start --><!-- ssr-snapshot:end -->
 </main>
 
-<!-- 手机端底部常驻 Tab Bar（<960px 生效，桌面端隐藏） -->
 <nav class="mtab-bar" id="mtabBar" role="tablist" aria-label="主导航"></nav>
 
 <footer class="foot"><p id="footTime"></p><p id="footSources">数据来源：公开新闻报道、圣路易斯联储 FRED、纽约联储（EFFR）、美国财政部、中债登、德国央行、日本财务省、欧洲央行、Polymarket、Kalshi、新浪行情、东方财富、CoinGecko、panel.kangupiao.cn、USGS、GDACS、IMF PortWatch、宏观边际 MacroMargin（美联储鹰鸽指数）</p><p><a href="data/shipping/">海上咽喉监测</a> · <a href="data/fed/">美联储与国债</a> · <a href="data/calendar/">美股北京时间日程</a> · <a href="data/ashare/">A 股复盘与国家队</a> · <a href="llms.txt">llms.txt</a> · <a href="data/feed.xml" type="application/rss+xml">RSS 订阅</a></p></footer>
@@ -192,7 +196,6 @@
   <div class="sheet-body" id="sheetBody"></div>
 </div>
 
-<!-- 桌面宽阅读抽屉：首屏以下点开新闻从这里滑出，遮住背景但页面不滚动 -->
 <div class="reader-scrim" id="readerScrim" hidden></div>
 <aside class="reader" id="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle" hidden>
   <header class="reader-head">
@@ -202,7 +205,6 @@
   <div class="reader-body" id="readerBody"></div>
 </aside>
 
-<!-- 区块快跳药丸：滚过一屏后浮出 -->
 <div class="jump-pill" id="jumpPill" hidden></div>
 
 <dialog class="modal archive" id="archiveModal" aria-labelledby="archiveTitle">
@@ -270,7 +272,6 @@
 </dialog>
 
 <noscript><p class="noscript">请启用 JavaScript 以显示地球与要闻。</p></noscript>
-<!-- 访问统计：移至 body 末尾并低优先级异步加载，不与首屏核心资源争抢带宽 -->
 <script defer fetchpriority="low" src="https://analytics.kangupiao.cn/script.js" data-website-id="30452539-fdf1-4d05-b36a-9c8cf6c20124" data-domains="world.acity.me" data-auto-track="false"></script>
 </body>
 </html>

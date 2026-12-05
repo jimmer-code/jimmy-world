@@ -1,10 +1,9 @@
-"""性能、缓存与发布期构建回归测试。"""
-
 from __future__ import annotations
 
 import gzip
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -35,15 +34,60 @@ def _strip_js_comments(src: str) -> str:
 
 
 def test_no_cache_no_store_in_web_js():
-    """前端数据请求禁止使用 cache:'no-store'（会破坏 ETag 304 与 bfcache）。"""
     for path in sorted((WEB / "js").rglob("*.js")):
         code = _strip_js_comments(path.read_text(encoding="utf-8"))
         assert "no-store" not in code, f"{path.relative_to(ROOT)} 不应使用 cache: 'no-store'"
 
 
+UMAMI_SCRIPT = "https://analytics.kangupiao.cn/script.js"
+
+
+def _js_import_specs(path: Path) -> set[str]:
+    code = _strip_js_comments(path.read_text(encoding="utf-8"))
+    return set(re.findall(r"""\b(?:from|import)\s*\(?\s*["']([^"']+)["']""", code))
+
+
+def test_dev_modulepreload_matches_main_import_graph():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    block = re.search(r"<!-- dev-modulepreload:start -->([\s\S]*?)<!-- dev-modulepreload:end -->", html)
+    assert block, "index.html 缺少 dev-modulepreload 区块"
+    preloaded = set(re.findall(r'<link rel="modulepreload" href="([^"]+)">', block.group(1)))
+
+    graph, todo = set(), ["js/main.js"]
+    while todo:
+        rel = todo.pop()
+        if rel in graph:
+            continue
+        graph.add(rel)
+        for spec in _js_import_specs(WEB / rel):
+            if spec.startswith("."):
+                todo.append(os.path.normpath(f"{Path(rel).parent}/{spec}"))
+    assert graph - preloaded == set(), f"这些模块被 main.js 引入但没写进 dev-modulepreload：{sorted(graph - preloaded)}"
+    assert preloaded - graph == set(), f"dev-modulepreload 里有 main.js 不再引入的模块，删掉：{sorted(preloaded - graph)}"
+
+
+def test_web_loads_no_third_party_resources():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    loaded = re.findall(r"<script\b[^>]*\bsrc=\"([^\"]+)\"", html)
+    loaded += [
+        m.group(2) for m in re.finditer(r"<link\b([^>]*)\bhref=\"([^\"]+)\"", html)
+        if re.search(r'rel="(?:stylesheet|preload|modulepreload|preconnect|dns-prefetch)"', m.group(1))
+    ]
+    external = [url for url in loaded if re.match(r"(?:https?:)?//", url) and url != UMAMI_SCRIPT]
+    assert not external, f"index.html 加载了第三方资源 {external}：字体放 web/fonts/、库放 web/vendor/"
+
+    for path in sorted((WEB / "css").rglob("*.css")):
+        css = path.read_text(encoding="utf-8")
+        bad = re.findall(r"""(?:url\(\s*["']?|@import\s+["'])((?:https?:)?//[^"')]+)""", css)
+        assert not bad, f"{path.relative_to(ROOT)} 引用了外部资源 {bad}"
+
+    for path in sorted((WEB / "js").rglob("*.js")):
+        bad = [spec for spec in _js_import_specs(path) if re.match(r"(?:https?:)?//", spec)]
+        assert not bad, f"{path.relative_to(ROOT)} 从外部 import {bad}：把库放进 web/vendor/"
+
+
 @pytest.mark.skipif(NODE is None, reason="需要 node")
 def test_slim_d3_geo_exports_all_used_symbols():
-    """精简版 d3-geo.min.js 体积受控，且覆盖 web/js/ 中用到的全部 d3.* API。"""
     vendor = WEB / "vendor" / "d3-geo.min.js"
     assert vendor.exists()
     assert vendor.stat().st_size < 45_000, f"d3-geo.min.js 过大: {vendor.stat().st_size} B"
@@ -69,7 +113,6 @@ def test_slim_d3_geo_exports_all_used_symbols():
 
 @pytest.mark.skipif(NODE is None, reason="需要 node")
 def test_data_cache_policies_and_swr_boot():
-    """验证不可变去重、ETag no-cache、SWR 首屏瞬间渲染与无变化跳过重绘。"""
     mod_uri = (WEB / "js" / "data-cache.js").as_uri()
     out = json.loads(_run_node(
         r"""
@@ -90,7 +133,6 @@ def test_data_cache_policies_and_swr_boot():
           return { ok: true, json: async () => ({ url, ok: true }) };
         };
 
-        // 模拟 Cache API
         const store = new Map();
         globalThis.caches = {
           async open() {
@@ -112,17 +154,14 @@ def test_data_cache_policies_and_swr_boot():
 
         const m = await import(process.argv[1]);
 
-        // 1. 不可变 JSON 去重 + 失败后自动清除缓存允许重试
         const [a, b] = await Promise.all([m.fetchImmutableJSON("data/countries.json"), m.fetchImmutableJSON("data/countries.json")]);
         let failed = false;
         try { await m.fetchImmutableJSON("data/fail-once.json"); } catch { failed = true; }
         const retried = await m.fetchImmutableJSON("data/fail-once.json");
 
-        // 2. Live JSON 轮询走 no-cache + priority，首屏不加 cache 以命中 preload
         await m.fetchLiveJSON("data/market-live.json", { revalidate: true, priority: "low" });
         await m.fetchLiveJSON("data/latest.json", { revalidate: false, priority: "high" });
 
-        // 3. SWR：写入新鲜快照 → 同版次只画 1 次，新版次画 2 次
         await m.writeSnapshot("latest", { id: "2026-11-25-15", generated: "2026-11-25T07:00:00Z" });
         const paintsSame = [];
         await m.bootLatest({
@@ -165,7 +204,6 @@ def test_data_cache_policies_and_swr_boot():
 
 
 def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
-    """验证发布期构建：内容指纹、HTML/CSS/SW 引用闭环、.gz/.br/.zst 预压缩一致性。"""
     mod = _load_build_web()
     dist = tmp_path / "dist"
     info = mod.build_web(WEB, dist, bundle=True, precompress=True)
@@ -181,7 +219,6 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
         assert "dev-modulepreload:start" not in html
         assert 'src="assets/app.' in html
 
-    # 检查 HTML 与 SW 中引用的所有 assets/* 全部存在且含 .gz 预压缩副本
     asset_refs = set(re.findall(r"assets/[A-Za-z0-9._-]+", html))
     assert asset_refs, "index.html 中未找到指纹资产"
     for ref in asset_refs:
@@ -197,7 +234,6 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
     for ref in info["precache"]:
         assert (dist / ref).exists(), f"sw.js 预缓存指向不存在的资产: {ref}"
 
-    # 社交分享与赞赏图片保持固定 img/ 路径，生产发布后可直接被爬虫、浏览器与下载按钮引用
     for name in ["og-cover.png", "apple-touch-icon.png", "qr-alipay.jpg"]:
         assert (dist / "img" / name).read_bytes() == (WEB / "img" / name).read_bytes()
 
@@ -206,8 +242,31 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
         assert res.returncode == 0, res.stderr
 
 
+@pytest.mark.parametrize(
+    ("file", "anchor"),
+    [
+        ("index.html", '<html lang="zh-CN" data-theme="light">'),
+        ("index.html", 'href="css/app.css"'),
+        ("index.html", '<link rel="stylesheet" href="css/xmas.css">'),
+        ("index.html", 'src="vendor/d3-geo.min.js"'),
+        ("index.html", 'src="js/main.js"'),
+        ("index.html", "<!-- dev-modulepreload:end -->"),
+        ("sw.js", "__BUILD_VERSION__"),
+        ("sw.js", "/*__PRECACHE_URLS__*/ []"),
+    ],
+)
+def test_build_web_refuses_missing_anchor(tmp_path: Path, file: str, anchor: str):
+    src = tmp_path / "web"
+    shutil.copytree(WEB, src, ignore=shutil.ignore_patterns("editions", "img", "*.gz", "*.br", "*.zst"))
+    target = src / file
+    text = target.read_text(encoding="utf-8")
+    assert anchor in text
+    target.write_text(text.replace(anchor, ""), encoding="utf-8")
+    with pytest.raises(SystemExit, match=re.escape(repr(anchor))):
+        _load_build_web().build_web(src, tmp_path / "dist", bundle=True, precompress=False)
+
+
 def test_world_caddy_cache_and_compression_rules():
-    """Caddy 配置符合四层缓存契约，且 zstd 排在 gzip 之前并启用预压缩静态直出。"""
     caddy = (ROOT / "deploy" / "world.caddy").read_text(encoding="utf-8")
     code = "\n".join(line for line in caddy.splitlines() if not line.lstrip().startswith("#"))
     assert "encode zstd gzip" in code
