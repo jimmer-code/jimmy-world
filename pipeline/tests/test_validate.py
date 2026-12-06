@@ -92,7 +92,7 @@ def test_not_an_object():
 def story_img(**overrides) -> dict:
     img = {
         "src": "data/img/0123456789ab.webp", "sm": "data/img/0123456789ab-320.webp",
-        "w": 640, "h": 360, "credit": "Test Wire", "alt": "",
+        "lg": "data/img/0123456789ab-1280.webp", "w": 640, "h": 360, "credit": "Test Wire", "alt": "",
     }
     img.update(overrides)
     return img
@@ -110,6 +110,11 @@ def test_story_img_schema():
     doc = make_edition()
     doc["stories"][0]["img"] = story_img(sm="data/img/abcdef012345-320.webp")
     assert any("img.sm" in e for e in validate.validate_edition(doc))
+
+    for lg in ("data/img/abcdef012345-1280.webp", "data/img/0123456789ab-320.webp", None):
+        doc = make_edition()
+        doc["stories"][0]["img"] = story_img(lg=lg)
+        assert any("img.lg" in e for e in validate.validate_edition(doc))
 
     doc = make_edition()
     doc["stories"][0]["img"] = story_img(credit="Unknown Source")

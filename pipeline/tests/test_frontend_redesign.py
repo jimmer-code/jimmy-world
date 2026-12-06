@@ -112,7 +112,7 @@ def test_top_card_importance_and_impact():
         r"""
         const { topCard, picHTML } = await import(process.argv[1]);
         const base = { id: 7, title: "测试大事", cat: "economy", brief: "第一句事实。第二句不该出现。", scores: { importance: 83.24 } };
-        const img = { src: "data/img/0123456789ab.webp", sm: "data/img/0123456789ab-320.webp", w: 640, h: 360, credit: "Test Wire", alt: "" };
+        const img = { src: "data/img/0123456789ab.webp", sm: "data/img/0123456789ab-320.webp", lg: "data/img/0123456789ab-1280.webp", w: 640, h: 360, credit: "Test Wire", alt: "" };
         console.log(JSON.stringify({
           full: topCard({ ...base, why: "关税上调会直接推高进口成本，影响国内出口链。后面一句。" }, 0, {}),
           boiler: topCard({ ...base, why: "值得关注" }, 1, {}),
@@ -137,6 +137,8 @@ def test_top_card_importance_and_impact():
     large = out["large"]
     assert 'srcset="data/img/0123456789ab-320.webp 320w, data/img/0123456789ab.webp 640w"' in large
     assert 'loading="eager"' in large and '图 · Test Wire' in large
+    assert 'data-act="zoom-pic"' in large and 'data-full="data/img/0123456789ab-1280.webp"' in large
+    assert "zoom-pic" not in out["thumb"]
 
 
 def test_mobile_tabs_new_targets():

@@ -105,12 +105,12 @@ def _basename(url_path: str) -> str:
 
 
 def _files_exist(img: dict, out_dir: Path) -> bool:
-    return all((out_dir / "img" / _basename(img.get(key))).is_file() for key in ("src", "sm"))
+    return all((out_dir / "img" / _basename(img.get(key))).is_file() for key in ("src", "sm", "lg"))
 
 
 def _cached_img(data: dict, out_dir: Path, credit: str) -> dict | None:
-    img = {key: data.get(key) for key in ("src", "sm", "w", "h", "credit", "alt")}
-    if not isinstance(img["src"], str) or not isinstance(img["sm"], str):
+    img = {key: data.get(key) for key in ("src", "sm", "lg", "w", "h", "credit", "alt")}
+    if not all(isinstance(img[key], str) for key in ("src", "sm", "lg")):
         return None
     if not isinstance(img["w"], int) or not isinstance(img["h"], int) or img["w"] <= 0 or img["h"] <= 0:
         return None
@@ -148,8 +148,11 @@ def _write_variants(im: Image.Image, credit: str, out_dir: Path) -> dict:
     img_dir.mkdir(parents=True, exist_ok=True)
     _write_once(img_dir / f"{digest}.webp", large_bytes)
     _write_once(img_dir / f"{digest}-320.webp", _webp_bytes(small))
+    full = im.copy()
+    full.thumbnail((1280, 2560))
+    _write_once(img_dir / f"{digest}-1280.webp", _webp_bytes(full))
     return {
-        "src": f"data/img/{digest}.webp", "sm": f"data/img/{digest}-320.webp",
+        "src": f"data/img/{digest}.webp", "sm": f"data/img/{digest}-320.webp", "lg": f"data/img/{digest}-1280.webp",
         "w": large.width, "h": large.height, "credit": credit, "alt": "",
     }
 

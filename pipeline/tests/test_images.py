@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 from pathlib import Path
 
@@ -80,6 +81,7 @@ def test_rss_image_preferred_and_files_written(tmp_path, cache_dir, monkeypatch)
     img = row["img"]
     assert re.fullmatch(r"data/img/[0-9a-f]{12}\.webp", img["src"])
     assert img["sm"] == img["src"].replace(".webp", "-320.webp")
+    assert img["lg"] == img["src"].replace(".webp", "-1280.webp")
     assert (img["w"], img["h"]) == (640, 360)
     assert img["credit"] == "Test Source"
     assert img["alt"] == ""
@@ -88,6 +90,7 @@ def test_rss_image_preferred_and_files_written(tmp_path, cache_dir, monkeypatch)
     assert large.is_file() and small.is_file()
     assert Image.open(large).size == (640, 360)
     assert Image.open(small).size == (320, 180)
+    assert Image.open(out / "img" / Path(img["lg"]).name).size == (800, 450)
 
 
 def test_og_image_fallback_resolves_relative_url(tmp_path, cache_dir, monkeypatch):
@@ -206,3 +209,21 @@ def test_network_failure_is_retried_next_run(tmp_path, cache_dir, monkeypatch):
     second = story()
     assert images.attach([second], {"https://a.test/story": rss_url}, out)["img_ok"] == 1
     assert "img" in second
+
+
+def test_cache_entry_without_hd_variant_is_refetched(tmp_path, cache_dir, monkeypatch):
+    image_calls = []
+    rss_url = "https://img.test/rss.png"
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes()}, image_calls))
+    out = tmp_path / "out"
+    first = story()
+    images.attach([first], {"https://a.test/story": rss_url}, out)
+    (cache_file,) = cache_dir.glob("*.json")
+    old = {k: v for k, v in first["img"].items() if k != "lg"}
+    cache_file.write_text(json.dumps(old))
+
+    second = story()
+    images.attach([second], {"https://a.test/story": rss_url}, out)
+
+    assert image_calls == [rss_url, rss_url]
+    assert second["img"]["lg"].endswith("-1280.webp")

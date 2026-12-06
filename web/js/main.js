@@ -13,7 +13,7 @@ import { createDrawer } from "./drawer.js";
 import { createLiveSync } from "./live-sync.js";
 import { createArchive } from "./archive.js";
 import { initChangelog } from "./changelog.js";
-import { initSponsor } from "./sponsor.js"; import { initShare } from "./share.js"; import { initXmas } from "./xmas/index.js";
+import { initSponsor } from "./sponsor.js"; import { initPicView } from "./picview.js"; import { initShare } from "./share.js"; import { initXmas } from "./xmas/index.js";
 import { createMobileTabs, renderHeadline } from "./mobile-tabs.js";
 import { bindRouter } from "./router.js";
 
@@ -31,7 +31,7 @@ const state = {
   lens: "world", topLimit: readLimit(), index: [], countries: null, geo: null, ed: null, keepE: false, ctx: null, mode: "news", region: "global", thread: null,
   // 宽阅读抽屉：开的时候把右栏视图暂存，关上原样归还
   view: { kind: "tabs" }, stack: [], tab: "news", sel: null, seq: [], marketHtml: "", reader: { open: false, stash: null, trigger: null },
-}; initTheme(document.body); initChangelog({ getEl: $ }); initSponsor({ getEl: $ }); initShare({ getEl: $, state });
+}; initTheme(document.body); initChangelog({ getEl: $ }); initSponsor({ getEl: $ }); initPicView({ getEl: $ }); initShare({ getEl: $, state });
 
 const map = createMap({ el: $("map"), on: {
   story: (id) => drawer.openStory(id, { seq: state.ctx.topRank.has(id) ? state.ctx.top : null }),

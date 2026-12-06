@@ -7,8 +7,10 @@ const KIND_ZH = { cause: "因果相关", same_thread: "同一主线", market: "�
 export function picHTML(s, { size = "sm", cls = "", eager = false } = {}) {
   const im = s.img;
   if (!im) return "";
-  const src = size === "lg" ? im.src : im.sm;
-  return `<span class="pic ${cls}"><img src="${esc(src)}" ${size === "lg" ? `srcset="${esc(im.sm)} 320w, ${esc(im.src)} 640w" sizes="(max-width: 700px) 100vw, 420px"` : ""} width="${im.w}" height="${im.h}" alt="${esc(im.alt || s.title)}" loading="${eager ? "eager" : "lazy"}" decoding="async">${size === "lg" ? `<small class="pic-cr">图 · ${esc(im.credit)}</small>` : ""}</span>`;
+  const lg = size === "lg";
+  const img = `<img src="${esc(lg ? im.src : im.sm)}" ${lg ? `srcset="${esc(im.sm)} 320w, ${esc(im.src)} 640w" sizes="(max-width: 700px) 100vw, 420px"` : ""} width="${im.w}" height="${im.h}" alt="${esc(im.alt || s.title)}" loading="${eager ? "eager" : "lazy"}" decoding="async">`;
+  if (!lg) return `<span class="pic ${cls}">${img}</span>`;
+  return `<button type="button" class="pic ${cls}" data-act="zoom-pic" data-full="${esc(im.lg || im.src)}" data-credit="${esc(im.credit)}" aria-label="放大查看图片">${img}<small class="pic-cr">图 · ${esc(im.credit)}</small></button>`;
 }
 
 export function badges(s, status, { place = true } = {}) {
