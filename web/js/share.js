@@ -92,7 +92,7 @@ function drawFooter(ctx, h, pal) { const fy = h - FOOT_H, qx = W - PAD - 144, qy
 }
 
 function planStory(payload) { const s = payload.story, cw = W - PAD * 2;
-  const titleLines = linesFor(s.title, 60, cw, 3), briefLines = linesFor(s.brief || "", 32, cw, 5); const raw = [["为什么重要", usefulWhy(s.why), "cat"], ["市场怎么反应", usefulWhy(s.market_reaction), "accent"], ["后续看点", usefulWhy(s.watch_next), "ink2"]]
+  const titleLines = linesFor(s.title, 60, cw, 3), briefLines = linesFor(s.brief || "", 32, cw, 5); const raw = [["深层影响", usefulWhy(s.why), "cat"], ["市场反应", usefulWhy(s.market_reaction), "accent"], ["观察节点", usefulWhy(s.watch_next), "ink2"]]
     .filter(([, txt]) => txt).slice(0, 2); const cards = raw.map(([label, txt, tone]) => ({ label, tone, lines: linesFor(txt, 28, cw - 68, 3) }));
   let y = 212 + titleLines.length * 76 + 34 + briefLines.length * 50 + (cards.length ? 26 : 0); for (const c of cards) y += 116 + (c.lines.length - 1) * 44 + 20;
   const metaSrc = Number(s.n) >= 2 ? `综合 ${s.n} 篇报道${Number(s.sources_unique) >= 2 ? `  ${s.sources_unique} 家媒体` : ""}` : ""; if (metaSrc) y += 36;

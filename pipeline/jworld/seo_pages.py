@@ -262,7 +262,7 @@ def _story_cards(stories: list[dict], numbered: bool = False) -> str:
     return "".join(
         f'<article class="card"><h3>{f"{idx}. " if numbered else ""}{escape(str(s.get("title") or ""))}</h3>'
         f'<p>{escape(str(s.get("brief") or ""))}</p>'
-        + (f'<p><strong>为什么重要</strong>：{escape(str(s.get("why")))}</p>' if s.get("why") else "")
+        + (f'<p><strong>深层影响</strong>：{escape(str(s.get("why")))}</p>' if s.get("why") else "")
         + (f'<p><strong>市场反应</strong>：{escape(str(s.get("market_reaction")))}</p>' if s.get("market_reaction") else "")
         + f'<p class="meta">地点：{escape(str(s.get("place") or s.get("country") or "—"))}'
         + (f' · 分类：{escape(CAT_ZH.get(s.get("cat"), str(s.get("cat") or "")))}' if s.get("cat") else "")

@@ -90,7 +90,7 @@ def _description(story: dict) -> str:
     brief = _inline(story.get("brief"))
     if brief:
         parts.append(f"<p>{escape(brief, quote=False)}</p>")
-    for key, label in (("why", "为什么重要"), ("market_reaction", "市场反应"), ("watch_next", "后续看点")):
+    for key, label in (("why", "深层影响"), ("market_reaction", "市场反应"), ("watch_next", "观察节点")):
         text = _inline(story.get(key))
         if text:
             parts.append(f"<p><strong>{label}</strong>：{escape(text, quote=False)}</p>")

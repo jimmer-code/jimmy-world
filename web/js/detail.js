@@ -75,8 +75,8 @@ export function renderDetail(s, ctx) {
   const { byId, links, threads, status, pos, host, topRank, hasBack = false } = ctx;
   const related = relatedOf(s, links, byId);
   const thread = (threads || []).find((t) => t.id === s.thread);
-  // 四段式：核心事实 → 为什么重要 → 市场怎么反应 → 后续看点；后三段空或套话就不出
-  const deep = [["why", "为什么重要", usefulWhy(s.why)], ["mkt", "市场怎么反应", usefulWhy(s.market_reaction)], ["next", "后续看点", usefulWhy(s.watch_next)]]
+  // 四段式：核心事实 → 深层影响 → 市场反应 → 观察节点；后三段空或套话就不出
+  const deep = [["why", "深层影响", usefulWhy(s.why)], ["mkt", "市场反应", usefulWhy(s.market_reaction)], ["next", "观察节点", usefulWhy(s.watch_next)]]
     .filter(([, , t]) => t);
   const srcs = [...(s.sources || [])].filter((x) => x && (x.url || x.name))
     .sort((a, b) => Number(!!b.zh) - Number(!!a.zh));

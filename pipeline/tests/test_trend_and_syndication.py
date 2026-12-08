@@ -184,8 +184,8 @@ def test_build_rss_is_parseable_escaped_ordered_and_capped():
     assert parsedate_to_datetime(first.findtext("pubDate")).isoformat() == "2026-11-24T13:00:00+00:00"  # first_seen 缺失回退 generated
     assert first.findtext("category") == "经济"
     description = first.findtext("description")
-    for expected in ("<p>第5段。", "<strong>为什么重要</strong>：影响链条5", "<strong>市场反应</strong>：市场反应5",
-                     "<strong>后续看点</strong>：后续看点5", "地点：北京，中国"):
+    for expected in ("<p>第5段。", "<strong>深层影响</strong>：影响链条5", "<strong>市场反应</strong>：市场反应5",
+                     "<strong>观察节点</strong>：后续看点5", "地点：北京，中国"):
         assert expected in description
     assert channel.find("{http://www.w3.org/2005/Atom}link").get("href") == "https://world.acity.me/data/feed.xml"
 
