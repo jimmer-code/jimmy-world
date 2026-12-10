@@ -8,6 +8,18 @@
       "region": "global"
     },
     {
+      "name": "Bloomberg",
+      "url": "https://feeds.bloomberg.com/politics/news.rss",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
+      "name": "WSJ",
+      "url": "https://feeds.content.dowjones.io/public/rss/RSSWorldNews",
+      "topic": "politics",
+      "region": "global"
+    },
+    {
       "name": "AP News",
       "url": "https://news.google.com/rss/search?q=site%3Aapnews.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
       "topic": "politics",
@@ -42,12 +54,6 @@
       "url": "https://www.pbs.org/newshour/feeds/rss/headlines",
       "topic": "politics",
       "region": "americas"
-    },
-    {
-      "name": "France 24",
-      "url": "https://www.france24.com/en/rss",
-      "topic": "politics",
-      "region": "europe"
     },
     {
       "name": "Euronews",
@@ -226,6 +232,12 @@
       "region": "asia"
     },
     {
+      "name": "Bloomberg",
+      "url": "https://news.google.com/rss/search?q=site%3Abloomberg.com%20china%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
+      "topic": "politics",
+      "region": "asia"
+    },
+    {
       "name": "RTHK",
       "url": "https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml",
       "topic": "politics",
@@ -246,12 +258,6 @@
     {
       "name": "Japan Times",
       "url": "https://www.japantimes.co.jp/feed/",
-      "topic": "politics",
-      "region": "asia"
-    },
-    {
-      "name": "Mainichi",
-      "url": "https://mainichi.jp/rss/etc/english_latest.rss",
       "topic": "politics",
       "region": "asia"
     },
@@ -400,6 +406,30 @@
       "region": "global"
     },
     {
+      "name": "Bloomberg",
+      "url": "https://feeds.bloomberg.com/markets/news.rss",
+      "topic": "economy",
+      "region": "global"
+    },
+    {
+      "name": "Bloomberg",
+      "url": "https://feeds.bloomberg.com/economics/news.rss",
+      "topic": "economy",
+      "region": "global"
+    },
+    {
+      "name": "WSJ",
+      "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+      "topic": "economy",
+      "region": "americas"
+    },
+    {
+      "name": "WSJ",
+      "url": "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness",
+      "topic": "economy",
+      "region": "americas"
+    },
+    {
       "name": "USGS Earthquakes",
       "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.atom",
       "topic": "disaster",
@@ -426,6 +456,12 @@
     {
       "name": "BBC Technology",
       "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+      "topic": "tech",
+      "region": "global"
+    },
+    {
+      "name": "Bloomberg",
+      "url": "https://feeds.bloomberg.com/technology/news.rss",
       "topic": "tech",
       "region": "global"
     },

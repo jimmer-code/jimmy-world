@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from jworld import cluster, config, layers, news, stories, validate
+from jworld import cluster, config, layers, stories, validate
 from jworld.data_notes import KEYS, build_data_notes
 from jworld.geo import Geo
 
@@ -169,34 +169,7 @@ def test_build_uses_deterministic_data_notes(monkeypatch):
     assert "0.7625" not in out["data_notes"]["fx"]
 
 
-# ---------------------------------------------------------------- 2. 时间窗 / 反转旧闻 / D 步时间线
-def test_parse_world_feed_cuts_45h_old_items():
-    doc = {"items": [
-        {"source_name": "彭博", "published_at": "2026-11-24T20:00:00Z", "title_zh": "新鲜事"},
-        {"source_name": "彭博", "published_at": "2026-11-23T01:00:00Z", "title_zh": "45小时前的旧闻"},
-        {"source_name": "彭博", "published_at": "2026-11-21T22:00:00Z", "title_zh": "72小时前的旧闻"},
-    ]}
-    assert len(news.parse_world_feed(doc, now=NOW)) == 3          # 不传 max_hours 不截断（兼容）
-    kept = news.parse_world_feed(doc, now=NOW, max_hours=config.NEWS_HOURS + config.WORLD_FEED_GRACE_HOURS)
-    assert [i["title"] for i in kept] == ["新鲜事"]
-
-
-def test_fetch_acity_enforces_news_hours(monkeypatch):
-    fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    doc = {"items": [
-        {"source_name": "彭博", "published_at": fresh, "title_zh": "新鲜事"},
-        {"source_name": "彭博", "published_at": "2020-01-01T00:00:00Z", "title_zh": "很久以前"},
-    ]}
-
-    class Resp:
-        def read(self):
-            return json.dumps(doc).encode()
-
-    monkeypatch.setattr(news.urllib.request, "urlopen", lambda req, timeout=None: Resp())
-    out = news.fetch_acity()
-    assert out["feed"] == "world-feed" and [i["title"] for i in out["items"]] == ["新鲜事"]
-
-
+# ---------------------------------------------------------------- 2. 反转旧闻 / D 步时间线
 def test_cluster_marks_reversed_older_cluster_superseded():
     items = [
         {"title": "Nvidia shares plunge, set for eighth straight daily loss", "summary": "Nvidia stock drops", "hours_ago": 40, "source": "A"},

@@ -100,7 +100,6 @@ PANEL_BASE_URL = os.environ.get("JW_PANEL_BASE", "https://panel.kangupiao.cn")
 PANEL_TIMEOUT = float(os.environ.get("JW_PANEL_TIMEOUT", "15"))
 
 NEWS_HOURS = int(os.environ.get("JW_NEWS_HOURS", "24"))
-WORLD_FEED_GRACE_HOURS = float(os.environ.get("JW_WORLD_FEED_GRACE_HOURS", "2"))  # world-feed 时间窗 = NEWS_HOURS + 缓冲
 NEWS_TIMEOUT = float(os.environ.get("JW_NEWS_TIMEOUT", "20"))
 NEWS_WORKERS = int(os.environ.get("JW_NEWS_WORKERS", "24"))
 

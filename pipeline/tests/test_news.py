@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 from jworld import news
 
@@ -73,20 +74,6 @@ def test_parse_feed_omits_image_when_none_exists():
     assert "image" not in item
 
 
-def test_parse_acity_filters_and_links():
-    rows = [
-        {"t": "今天的大事", "s": "新华网", "d": "摘要", "dt": "今天 19:00", "u": "/a/1/"},
-        {"t": "昨天的大事", "s": "BBC 中文", "d": "", "dt": "昨天 08:00", "u": "/a/2/"},
-        {"t": "上周的大事", "s": "x", "d": "", "dt": "11月18日", "u": "/a/3/"},
-        {"t": "", "s": "x", "d": "", "dt": "今天 10:00", "u": "/a/4/"},
-    ]
-    items = news.parse_acity(rows)
-    assert [i["title"] for i in items] == ["今天的大事", "昨天的大事"]
-    assert items[0]["url"] == "https://news.acity.me/a/1/"
-    assert items[0]["zh"] is True
-    assert items[0]["source"] == "新华网（中文）"
-
-
 def test_dedupe_titles():
     items = [
         {"title": "Iran says it will respond"},
@@ -95,52 +82,6 @@ def test_dedupe_titles():
     ]
     out = news.dedupe(items)
     assert [i["title"] for i in out] == ["Iran says it will respond", "Another story"]
-
-
-def test_parse_world_feed_full_fields():
-    """world-feed.json：真实 published_at → time/hours_ago，lead_zh 作摘要，title_en/is_china/topics 保留。"""
-    doc = {
-        "generated": "2026-11-24T11:05:00Z",
-        "window_hours": 72,
-        "items": [
-            {
-                "slug": "armenia-corridor",
-                "source": "bloomberg",
-                "source_name": "彭博",
-                "url": "https://news.acity.me/a/armenia-corridor/",
-                "canonical_url": "https://www.bloomberg.com/x",
-                "published_at": "2026-11-24T03:12:00Z",
-                "title_zh": "亚美尼亚启动美国支持的过境走廊项目",
-                "title_en": "Armenia Begins Trump-Backed Project",
-                "summary_zh": "一句话摘要",
-                "lead_zh": "正文前两段译文，信息更全。",
-                "is_china": False,
-                "topics": ["Armenia", "Infrastructure"],
-            },
-            {"slug": "no-time", "source_name": "x", "title_zh": "没时间的条目"},  # 契约：必有 published_at
-        ],
-    }
-    now = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
-    items = news.parse_world_feed(doc, now=now)
-    assert len(items) == 1
-    item = items[0]
-    assert item["title"] == "亚美尼亚启动美国支持的过境走廊项目"
-    assert item["title_en"] == "Armenia Begins Trump-Backed Project"
-    assert item["time"] == "2026-11-24T03:12:00+00:00"
-    assert 8.5 < item["hours_ago"] < 9.5
-    assert item["summary"].startswith("正文前两段")  # lead_zh 优先于 summary_zh
-    assert item["is_china"] is False and item["topics"] == ["Armenia", "Infrastructure"]
-    assert item["zh"] is True
-
-
-def test_parse_world_feed_summary_fallback_and_array_input():
-    """lead_zh 缺时回退 summary_zh；接受顶层数组。"""
-    items = news.parse_world_feed([{
-        "source": "guardian", "published_at": "2026-11-24T05:00:00Z",
-        "title_zh": "某事件", "summary_zh": "一句话摘要",
-    }], now=datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
-    assert items[0]["summary"] == "一句话摘要"
-    assert items[0]["source"] == "guardian（中文）"
 
 
 def test_parse_feed_jsonp_data_list_and_feed_timezone():
@@ -177,6 +118,65 @@ def test_load_feeds_dedupes_by_url_not_name(tmp_path):
     assert len(feeds) == 2
     assert [feed["name"] for feed in feeds] == ["央视新闻", "央视新闻"]
     assert feeds[0]["tz"] == "+08:00"
+
+
+def test_default_feeds_include_bloomberg_wsj_and_drop_broken_urls():
+    feeds = news.load_feeds()
+    actual = {(feed["name"], feed["url"], feed["topic"], feed["region"]) for feed in feeds}
+    expected = {
+        ("Bloomberg", "https://feeds.bloomberg.com/markets/news.rss", "economy", "global"),
+        ("Bloomberg", "https://feeds.bloomberg.com/politics/news.rss", "politics", "global"),
+        ("Bloomberg", "https://feeds.bloomberg.com/economics/news.rss", "economy", "global"),
+        ("Bloomberg", "https://feeds.bloomberg.com/technology/news.rss", "tech", "global"),
+        ("Bloomberg", "https://news.google.com/rss/search?q=site%3Abloomberg.com%20china%20when%3A1d&hl=en-US&gl=US&ceid=US:en", "politics", "asia"),
+        ("WSJ", "https://feeds.content.dowjones.io/public/rss/RSSWorldNews", "politics", "global"),
+        ("WSJ", "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", "economy", "americas"),
+        ("WSJ", "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness", "economy", "americas"),
+    }
+    assert expected <= actual
+    urls = {feed["url"] for feed in feeds}
+    assert "https://www.france24.com/en/rss" not in urls
+    assert "https://mainichi.jp/rss/etc/english_latest.rss" not in urls
+    assert "https://www.france24.com/en/americas/rss" in urls
+    assert "https://www.france24.com/en/africa/rss" in urls
+    assert "https://www.france24.com/en/asia-pacific/rss" in urls
+
+
+def test_fetch_all_uses_rss_and_rolling_store_without_acity(monkeypatch, tmp_path):
+    feed_url = "https://example.com/feed.xml"
+    feeds_path = tmp_path / "feeds.json"
+    feeds_path.write_text(json.dumps({"feeds": [
+        {"name": "Test", "url": feed_url, "topic": "politics", "region": "global"},
+    ]}), encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    store_path = tmp_path / "headlines.json"
+    store_path.write_text(json.dumps({"items": [{
+        "title": "Carried store story", "source": "Old",
+        "time": (now - timedelta(hours=5)).replace(microsecond=0).isoformat(),
+    }]}), encoding="utf-8")
+    monkeypatch.setenv("JW_NEWS_STORE", str(store_path))
+    pub_date = format_datetime(now - timedelta(hours=1))
+    rss = f"""<?xml version="1.0"?>
+    <rss version="2.0"><channel><item>
+      <title>Fresh RSS story</title><link>https://example.com/fresh</link><pubDate>{pub_date}</pubDate>
+    </item></channel></rss>""".encode()
+    requested = []
+
+    class Resp:
+        def read(self):
+            return rss
+
+    def fake_open(req, timeout=None):
+        requested.append(req.full_url)
+        return Resp()
+
+    monkeypatch.setattr(news.urllib.request, "urlopen", fake_open)
+    out = news.fetch_all(str(feeds_path))
+    assert requested == [feed_url]
+    assert all("news.acity.me" not in url for url in requested)
+    assert set(out) == {"items", "feeds_total", "feeds_ok", "failed"}
+    assert out["feeds_total"] == 1 and out["feeds_ok"] == 1 and out["failed"] == []
+    assert [item["title"] for item in out["items"]] == ["Fresh RSS story", "Carried store story"]
 
 
 def test_parse_feed_invalid_json_still_returns_empty():

@@ -128,63 +128,6 @@ def test_bug25_translate_hazards_keeps_existing_chinese(place_zh, name_zh, level
     assert qout[0] is not quake and dout[0] is not disaster
 
 
-# ---------------------------------------------------------------- #28 world-feed 时间窗
-@FAST
-@given(
-    st.lists(
-        st.tuples(safe_cjk, st.integers(min_value=-200, max_value=200)),
-        min_size=1,
-        max_size=8,
-    )
-)
-def test_bug28_parse_world_feed_drops_items_older_than_window(rows):
-    # Bug #28 (8da2f2c) news.py:parse_world_feed(max_hours)：早于 now-max_hours 的条目直接丢弃
-    now = datetime(2026, 11, 29, 12, tzinfo=UTC)
-    max_hours = 26
-    payload = [
-        {"title_zh": title, "published_at": (now + timedelta(hours=offset)).isoformat()}
-        for title, offset in rows
-    ]
-    out = news.parse_world_feed({"items": payload}, now=now, max_hours=max_hours)
-    cutoff = now - timedelta(hours=max_hours)
-    assert [item["title"] for item in out] == [
-        title for title, offset in rows
-        if now + timedelta(hours=offset) >= cutoff and title
-    ]
-    for item in out:
-        assert datetime.fromisoformat(item["time"]) >= cutoff
-
-
-@FAST
-@given(st.integers(min_value=1, max_value=200))
-def test_bug28_fetch_acity_healthy_but_stale_feed_never_falls_back(overshoot):
-    # Bug #28 (8da2f2c) news.py:fetch_acity：world-feed 正常但窗口内无新条目时返回空列表，
-    # 不得回退到没有时间戳的 search.json
-    max_h = config.NEWS_HOURS + config.WORLD_FEED_GRACE_HOURS
-    stale = (datetime.now(UTC) - timedelta(hours=max_h + overshoot)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    doc = {"items": [{"title_zh": "一条旧闻", "published_at": stale, "source_name": "S"}]}
-    requested = []
-
-    class Response:
-        def read(self):
-            return json.dumps(doc).encode()
-
-    def fake_urlopen(req, timeout=None):
-        requested.append(req.full_url)
-        if req.full_url != news.ACITY_FEED_URL:
-            raise AssertionError("stale world-feed must not fall back to search.json")
-        return Response()
-
-    original = news.urllib.request.urlopen
-    news.urllib.request.urlopen = fake_urlopen
-    try:
-        result = news.fetch_acity(timeout=1)
-    finally:
-        news.urllib.request.urlopen = original
-    assert result == {"items": [], "feed": "world-feed"}
-    assert requested == [news.ACITY_FEED_URL]
-
-
 # ---------------------------------------------------------------- #29 滚动标题库
 @FAST
 @given(
