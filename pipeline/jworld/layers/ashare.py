@@ -13,8 +13,13 @@ _SINA_INDEX_URL = "https://hq.sinajs.cn/list=sh000001,s_sh000001,s_sz399001,s_sz
 _SINA_SECTOR_URL = "https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php"
 _EAST_SECTOR_BASE = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&np=1&fltt=2&invt=2"
                      "&fid=f3&fs=m:90+t:2&fields=f3,f12,f14,f128,f136&ut=b2884a393a59ad64002292a3e90d46a5")
-_EAST_BREADTH_URL = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=5000&po=1&np=1&fltt=2"
-                     "&invt=2&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f3&ut=b2884a393a59ad64002292a3e90d46a5")
+_EAST_BREADTH_URL = ("https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&np=1&fltt=2"
+                     "&invt=2&fs=i:1.000002,i:0.399107&fields=f12,f14,f104,f105,f106"
+                     "&ut=b2884a393a59ad64002292a3e90d46a5")
+_ZT_POOL_URL = ("https://push2ex.eastmoney.com/getTopicZTPool?ut=7eea3edcaed734bea9cbfc24409ed989"
+                "&dpt=wz.ztzt&Pageindex=0&pagesize=1&sort=fbt:asc&date={ymd}")
+_DT_POOL_URL = ("https://push2ex.eastmoney.com/getTopicDTPool?ut=7eea3edcaed734bea9cbfc24409ed989"
+                "&dpt=wz.ztzt&Pageindex=0&pagesize=1&sort=fund:asc&date={ymd}")
 _XGB_URL = ("https://flash-api.xuangubao.cn/api/market_indicator/line?"
             "fields=rise_count,fall_count,flat_count,limit_up_count,limit_down_count")
 _EAST_HEADERS = {"Referer": "https://quote.eastmoney.com/"}
@@ -80,6 +85,8 @@ def _eastmoney_sector_rows(raw: bytes | str) -> list[dict]:
 
 def _breadth(raw: bytes | str) -> dict | None:
     rows = _eastmoney_rows(raw)
+    total = _eastmoney_total(raw)
+    if total is not None and total > len(rows): return None
     counts = dict.fromkeys(("up", "down", "flat", "limit_up", "limit_down"), 0)
     for row in rows:
         pct = _number(row.get("f3"))
@@ -218,18 +225,51 @@ def _sector_pools(market_get) -> tuple[list[dict], list[dict], str]:
     return leaders, laggards, "east" if leaders or laggards else ""
 
 
-def _realtime_breadth(market_get) -> dict | None:
-    """全市场涨跌家数与涨跌停：首选选股宝单次接口，失败再退回东财。"""
+def _east_index_breadth(raw: bytes | str) -> dict | None:
+    """东财指数汇总：上证 A 股(000002) + 深证 A 指(399107) 的 f104/f105/f106 为全市场家数。"""
+    seen: dict[str, list[float]] = {}
+    for row in _eastmoney_rows(raw):
+        if not isinstance(row, dict): continue
+        code = str(row.get("f12") or "")
+        if code not in ("000002", "399107"): continue
+        vals = [_number(row.get(key)) for key in ("f104", "f105", "f106")]
+        if any(v is None or v < 0 for v in vals): continue
+        seen[code] = vals
+    if len(seen) != 2: return None
+    up, down, flat = (int(sum(v[i] for v in seen.values())) for i in range(3))
+    if up + down <= 0: return None
+    return {"up": up, "down": down, "flat": flat, "limit_up": None, "limit_down": None}
+
+
+def _pool_count(market_get, url: str) -> int | None:
+    """东财涨停/跌停池 data.tc；单池失败仅该类计数缺失。"""
+    try:
+        doc = _loads(market_get(url, _EAST_HEADERS))
+        data = doc.get("data") if isinstance(doc, dict) else None
+        tc = _number(data.get("tc")) if isinstance(data, dict) else None
+        return int(tc) if tc is not None and tc >= 0 else None
+    except Exception as exc:
+        _log(f"  ashare: 东财涨跌停池失败 {type(exc).__name__}")
+        return None
+
+
+def _realtime_breadth(market_get, trade_date: str = "") -> dict | None:
+    """全市场涨跌家数与涨跌停：首选选股宝单次接口，失败再退回东财指数汇总 + 涨跌停池。"""
     try:
         breadth = _xuangubao_breadth(market_get(_XGB_URL, {"Referer": "https://xuangubao.cn/"}))
         if breadth is not None: return breadth
     except Exception as exc:
         _log(f"  ashare: 选股宝涨跌家数失败 {type(exc).__name__}")
     try:
-        return _breadth(market_get(_EAST_BREADTH_URL, _EAST_HEADERS))
+        breadth = _east_index_breadth(market_get(_EAST_BREADTH_URL, _EAST_HEADERS))
     except Exception as exc:
-        _log(f"  ashare: 东财涨跌家数失败 {type(exc).__name__}")
+        _log(f"  ashare: 东财指数涨跌家数失败 {type(exc).__name__}")
         return None
+    if breadth is None: return None
+    ymd = str(trade_date or "").replace("-", "")
+    breadth["limit_up"] = _pool_count(market_get, _ZT_POOL_URL.format(ymd=ymd))
+    breadth["limit_down"] = _pool_count(market_get, _DT_POOL_URL.format(ymd=ymd))
+    return breadth
 
 
 def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict | None:
@@ -284,7 +324,7 @@ def ashare(now: datetime | None = None, prev_ashare: dict | None = None) -> dict
         _east_laggard_fill(laggards)
     for row in laggards:
         row.pop("code", None)
-    breadth = _realtime_breadth(market_get)
+    breadth = _realtime_breadth(market_get, trade_date)
     if breadth is not None:
         breadth["source"] = "realtime"
     # —— panel.json：数据与今日一致时接管经聚宽对账验证的 breadth 与申万二级行业 ——

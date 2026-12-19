@@ -268,6 +268,98 @@ def test_ashare_eastmoney_truncated_up_not_reused_as_laggards(monkeypatch):
     assert out["laggards"] == []
 
 
+def test_breadth_rejects_truncated_eastmoney_page():
+    raw = json.dumps({"data": {"total": 5568, "diff": [{"f3": 10.0} for _ in range(100)]}}).encode()
+    assert layers._breadth(raw) is None
+    complete = json.dumps({"data": {"total": 2, "diff": [{"f3": 1.0}, {"f3": -1.0}]}}).encode()
+    assert layers._breadth(complete) == {"up": 1, "down": 1, "flat": 0, "limit_up": 0, "limit_down": 0}
+
+
+_SINA_ASHARE_IDX = 'var hq_str_s_sh000001="上证指数,3548.37,9.5,0.27,100,77186100";\n'.encode("gbk")
+
+
+def _east_index_breadth(rows):
+    return json.dumps({"data": {"total": len(rows), "diff": rows}}).encode("utf-8")
+
+
+def test_ashare_falls_back_to_eastmoney_index_breadth_and_limit_pools(monkeypatch):
+    index = _east_index_breadth([
+        {"f12": "000002", "f14": "上证A股", "f104": 1500, "f105": 900, "f106": 100},
+        {"f12": "399107", "f14": "深证A指", "f104": 1800, "f105": 1200, "f106": 50},
+    ])
+    seen = []
+
+    def fake_market(url, headers=None):
+        seen.append(url)
+        if "hq.sinajs.cn" in url:
+            return _SINA_ASHARE_IDX
+        if "xuangubao" in url:
+            raise OSError("xgb down")
+        if "fs=i:1.000002,i:0.399107" in url:
+            return index
+        if "getTopicZTPool" in url:
+            return json.dumps({"data": {"tc": 64}}).encode()
+        if "getTopicDTPool" in url:
+            return json.dumps({"data": {"tc": 7}}).encode()
+        raise OSError("down")
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.ashare(datetime(2026, 11, 24, 7, 15, tzinfo=timezone.utc))
+    assert out["breadth"] == {"up": 3300, "down": 2100, "flat": 150,
+                              "limit_up": 64, "limit_down": 7, "source": "realtime"}
+    assert any("getTopicZTPool" in url and "date=20261124" in url for url in seen)
+    assert any("getTopicDTPool" in url and "date=20261124" in url for url in seen)
+
+
+def test_ashare_limit_pool_failures_keep_market_breadth(monkeypatch):
+    index = _east_index_breadth([
+        {"f12": "000002", "f14": "上证A股", "f104": 1500, "f105": 900, "f106": 100},
+        {"f12": "399107", "f14": "深证A指", "f104": 1800, "f105": 1200, "f106": 50},
+    ])
+
+    def fake_market(url, headers=None):
+        if "hq.sinajs.cn" in url:
+            return _SINA_ASHARE_IDX
+        if "xuangubao" in url:
+            raise OSError("xgb down")
+        if "fs=i:1.000002,i:0.399107" in url:
+            return index
+        if "getTopicZTPool" in url:
+            raise OSError("zt pool down")
+        if "getTopicDTPool" in url:
+            return b'{"data": null}'
+        raise OSError("down")
+
+    monkeypatch.setattr(layers, "_market_get", fake_market)
+    monkeypatch.setattr(layers, "get", _no_network)
+    out = layers.ashare(datetime(2026, 11, 24, 7, 15, tzinfo=timezone.utc))
+    assert out["breadth"] == {"up": 3300, "down": 2100, "flat": 150,
+                              "limit_up": None, "limit_down": None, "source": "realtime"}
+
+
+def test_realtime_breadth_rejects_incomplete_or_zero_index_breadth():
+    from jworld.layers.ashare import _realtime_breadth
+
+    def run(rows):
+        raw = _east_index_breadth(rows)
+
+        def fake(url, headers=None):
+            if "xuangubao" in url:
+                raise OSError("xgb down")
+            if "fs=i:1.000002,i:0.399107" in url:
+                return raw
+            raise AssertionError(url)
+
+        return _realtime_breadth(fake, "2026-11-24")
+
+    assert run([{"f12": "000002", "f104": 1500, "f105": 900, "f106": 100}]) is None
+    assert run([
+        {"f12": "000002", "f104": 0, "f105": 0, "f106": 0},
+        {"f12": "399107", "f104": 0, "f105": 0, "f106": 0},
+    ]) is None
+
+
 def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
     ff = json.dumps([
         {"title": "Core PCE Price Index m/m", "country": "USD", "date": "2026-11-24T15:00:00-05:00", "impact": "High", "forecast": "0.3%", "previous": "0.3%"}
