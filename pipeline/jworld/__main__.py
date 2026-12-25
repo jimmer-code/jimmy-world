@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import inspect
 import time
 from collections import Counter
 from pathlib import Path
 
 from . import config, edition as edition_mod, images, layers, news, news_store, stories, validate
 from .geo import Geo
+from .jev import JevClient
 from .kit import log
 from .llm import LLMClient, prune_cache_dir
 
@@ -72,8 +74,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         log(f"生成事件失败：{type(exc).__name__}: {exc}")
         return 3
 
+    post_jev = JevClient()
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
-    edition_mod.apply_story_status(result["stories"], prev, result["prev_map"])
+    edition_mod.apply_story_status(result["stories"], prev, result["prev_map"], jev=post_jev)
     edition_mod.apply_heat_trend(result["stories"], prev, result["prev_map"], ok_feeds)
     edition_mod.apply_thread_history(
         result["threads"], prev, edition_id, generated,
@@ -90,8 +93,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         "deep_stories": result.get("deep_stories", 0),
         "ok_feeds": ok_feeds,
     }
-    if isinstance(result.get("delta"), dict):
-        stats["delta"] = result["delta"]
+    stats["delta"] = {
+        "new": sum(1 for s in result["stories"] if s.get("status") == "new"),
+        "developing": sum(1 for s in result["stories"] if s.get("status") == "developing"),
+        "ongoing": sum(1 for s in result["stories"] if s.get("status") == "ongoing"),
+    }
     doc = edition_mod.build_edition(
         edition=edition_id,
         generated=generated,
@@ -115,14 +121,17 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
 
     # 语义事实闸门：确定性检查 → 局部重写 → 删句降级，计数进 stats.gate_*
-    validate.apply_fact_gate(doc, client=client)
+    validate.apply_fact_gate(doc, client=client, jev=post_jev)
 
     try:
-        doc["stats"].update(images.attach(doc["stories"], rss_images, out_dir))
+        img_kwargs = {"jev": post_jev} if "jev" in inspect.signature(images.attach).parameters else {}
+        doc["stats"].update(images.attach(doc["stories"], rss_images, out_dir, **img_kwargs))
     except Exception as exc:
         for story in doc.get("stories") or []:
             story.pop("img", None)
         log(f"配图失败：{type(exc).__name__}: {exc}（本版不放图）")
+
+    doc["stats"]["jev_calls"] = int(doc["stats"].get("jev_calls") or 0) + int(getattr(post_jev, "calls", 0) or 0)
 
     warnings: list[str] = []
     errors = validate.validate_edition(doc, geo=geo, warnings=warnings)
@@ -149,7 +158,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     log(f"LLM：调用 {client.stats['calls']} 次，缓存命中 {client.stats['cache_hits']} 次，"
         f"重试 {client.stats['retries']} 次，失败 {client.stats['failures']} 次")
     log(f"摘要 edition={edition_id} 标题={len(items)} 源={news_result['feeds_ok']}/{news_result['feeds_total']} "
-        f"聚类={result.get('clusters', 0)} Jev={result.get('jev_calls', 0)} "
+        f"聚类={result.get('clusters', 0)} Jev={doc['stats'].get('jev_calls', 0)} "
         f"事件={len(result['stories'])}(深度{result.get('deep_stories', 0)}) "
         f"闸门={doc['stats'].get('gate_violations', 0)}/{doc['stats'].get('gate_fixed', 0)} "
         f"配图={doc['stats'].get('img_ok', 0)} "

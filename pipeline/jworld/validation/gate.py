@@ -273,7 +273,79 @@ def _normalize_text(text: str, field: str, facts: dict, *, in_threads: bool) -> 
     return text, count
 
 
-def apply_fact_gate(doc: dict, client=None) -> dict:
+_DIRTY_TITLE_PREFIX_RE = re.compile(r"^(?:美股盘前|早报|晚报|盘前|要闻|快讯|媒体|外媒称?|报道)[：:]\s*")
+
+
+def _apply_jev_audit(doc: dict, stories: list[dict], facts: dict, client, jev, report: dict) -> int:
+    """基于 Jev 的标题卫生与语义事实对齐复核；失败静默降级，返回额外降级 deep 件数。"""
+    if not (stories and jev is not None and hasattr(jev, "audit_stories") and jev.available()):
+        return 0
+    jobs: list[tuple[int, str, dict]] = []
+    source_blocks: dict[int, str] = {}
+    for story in stories:
+        sid = story.get("id")
+        lines = [f"[{s.get('name') or ''}] {s.get('title')}" for s in story.get("sources") or []
+                 if isinstance(s, dict) and str(s.get("title") or "").strip()][:6]
+        if sid is None or not lines:
+            continue
+        source_blocks[sid] = "\n".join(lines)
+        jobs.append((sid, source_blocks[sid], {k: str(story.get(k) or "") for k in ("title", "brief", "why", "market_reaction")}))
+    if not jobs:
+        return 0
+    try:
+        audits = jev.audit_stories(jobs)
+    except Exception as exc:
+        _log(f"  [gate:jev] 审计失败（{type(exc).__name__}: {exc}），跳过")
+        return 0
+    if not isinstance(audits, dict):
+        return 0
+    demoted = 0
+    for story in stories:
+        sid, audit = story.get("id"), audits.get(story.get("id"))
+        if not isinstance(audit, dict) or sid not in source_blocks:
+            continue
+        clean_title = audit.get("clean_title")
+        if _is_num(clean_title) and float(clean_title) < 0.35:
+            title = str(story.get("title") or "")
+            t_skip = SAME_DAY_CHECKS if _story_is_past(story, doc) else frozenset()
+            report["found"] += 1
+            stripped = _DIRTY_TITLE_PREFIX_RE.sub("", title).strip()
+            if stripped and stripped != title and len(stripped) <= _FIELD_MAX["title"] and not find_violations(stripped, facts, t_skip):
+                story["title"] = stripped
+                report["fixed"] += 1
+                _log(f"  [gate:jev] 标题去前缀 #{sid}: {title!r} -> {stripped!r}")
+            elif client:
+                prob = [("dirty_title", "标题含盘前/汇总/媒体前缀或非单事件表达，请改写为干净的中文事实单事件标题（<=24字）")]
+                cand = _gate_rewrite(client, title, prob, facts, "title", str(story.get("brief") or ""))
+                cand = cand.strip() if isinstance(cand, str) else ""
+                if cand and len(cand) <= _FIELD_MAX["title"] and not find_violations(cand, facts, t_skip):
+                    story["title"], report["fixed"], report["rewrites"] = cand, report["fixed"] + 1, report["rewrites"] + 1
+                    _log(f"  [gate:jev] 标题改写 #{sid}: {title!r} -> {cand!r}")
+        fs, grade = audit.get("facts_supported"), audit.get("grounding_grade")
+        probs = audit.get("grounding_probs") if isinstance(audit.get("grounding_probs"), dict) else {}
+        p_hallu = probs.get("hallucinated_or_wrong", 0)
+        if _is_num(fs) and float(fs) < 0.35 and grade == "hallucinated_or_wrong" and _is_num(p_hallu) and float(p_hallu) >= 0.70:
+            report["found"] += 1
+            j_facts = {**facts, "lines": [source_blocks[sid], *(facts.get("lines") or [])]}
+            b_skip = SAME_DAY_CHECKS if _story_is_past(story, doc, for_brief=True) else frozenset()
+            cand = _gate_rewrite(client, str(story.get("brief") or ""),
+                                 [("grounding", "摘要与原文标题事实不符或含无依据外推，请仅依据已核实来源改写")],
+                                 j_facts, "brief") if client else None
+            cand = cand.strip() if isinstance(cand, str) else ""
+            if cand and not find_violations(cand, j_facts, b_skip):
+                story["brief"], report["fixed"], report["rewrites"] = cand, report["fixed"] + 1, report["rewrites"] + 1
+                _log(f"  [gate:jev] 语义幻觉重写 #{sid}")
+            else:
+                story["market_reaction"], story["watch_next"] = "", ""
+                if story.get("tier") == "deep":
+                    story["tier"] = "brief"
+                    demoted += 1
+                report["fixed"], report["drops"] = report["fixed"] + 1, report["drops"] + 1
+                _log(f"  [gate:jev] 语义幻觉降级 #{sid}（清空衍生字段并降为 brief）")
+    return demoted
+
+
+def apply_fact_gate(doc: dict, client=None, jev=None) -> dict:
     report = {"found": 0, "fixed": 0, "rewrites": 0, "drops": 0, "residual": 0}
     if not isinstance(doc, dict):
         return report
@@ -362,6 +434,7 @@ def apply_fact_gate(doc: dict, client=None) -> dict:
             demoted += 1
     report["found"] += demoted
     report["fixed"] += demoted
+    demoted += _apply_jev_audit(doc, stories, facts, client, jev, report)
 
     stats = doc.setdefault("stats", {})
     if isinstance(stats, dict):

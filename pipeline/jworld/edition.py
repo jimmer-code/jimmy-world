@@ -42,8 +42,7 @@ def _git_sha() -> str | None:
     if sha:
         return sha
     try:
-        proc = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=PIPELINE_DIR,
-                              capture_output=True, text=True, timeout=2, check=False)
+        proc = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=PIPELINE_DIR, capture_output=True, text=True, timeout=2, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     return _clean_git_sha(proc.stdout) if proc.returncode == 0 else None
@@ -191,23 +190,46 @@ def apply_thread_history(
         thread["history"] = history[: config.HISTORY_MAX]
 
 
-def apply_story_status(stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int]) -> None:
+def apply_story_status(stories: Sequence[dict], prev: dict | None, prev_map: dict[int, int], jev=None) -> None:
     """标注事件相对上一版是新出现、持续中还是有实质进展。"""
     previous = {s.get("id"): s for s in (prev or {}).get("stories", [])}
     prev_generated = _parse_dt((prev or {}).get("generated"))
+    jobs, matched = [], []
     for story in stories:
-        old = previous.get(prev_map.get(story.get("id")))
+        sid = story.get("id")
+        old = previous.get(prev_map.get(sid))
         if not old:
             story["status"] = "new"
             continue
         published = _parse_dt(story.get("published_at"))
         if published is not None and prev_generated is not None:
             story["status"] = "developing" if published > prev_generated else "ongoing"
-            continue
-        left = set(str(story.get("title") or "") + str(story.get("brief") or ""))
-        right = set(str(old.get("title") or "") + str(old.get("brief") or ""))
-        similarity = len(left & right) / max(len(left | right), 1)
-        story["status"] = "developing" if similarity < 0.72 or int(story.get("n") or 0) >= int(old.get("n") or 0) + 2 else "ongoing"
+        else:
+            left = set(str(story.get("title") or "") + str(story.get("brief") or ""))
+            right = set(str(old.get("title") or "") + str(old.get("brief") or ""))
+            sim = len(left & right) / max(len(left | right), 1)
+            story["status"] = "developing" if sim < 0.72 or int(story.get("n") or 0) >= int(old.get("n") or 0) + 2 else "ongoing"
+        if sid is not None:
+            jobs.append((sid, f"{old.get('title', '')}\n{old.get('brief', '')}"[:500], f"{story.get('title', '')}\n{story.get('brief', '')}"[:500]))
+            matched.append(story)
+    if not (jobs and jev is not None and hasattr(jev, "adjudicate_deltas") and jev.available()):
+        return
+    try:
+        res = jev.adjudicate_deltas(jobs)
+    except Exception as exc:
+        log(f"  edition: Jev 跨版进展裁决失败（{type(exc).__name__}: {exc}），保留确定性状态")
+        return
+    if not isinstance(res, dict):
+        return
+    changed = 0
+    for story in matched:
+        row = res.get(story.get("id"))
+        p_dev = _numeric(row.get("p_dev")) if isinstance(row, dict) else None
+        target = "developing" if p_dev is not None and p_dev >= 0.65 else "ongoing" if p_dev is not None and p_dev <= 0.35 else None
+        if target and target != story.get("status"):
+            story["status"], changed = target, changed + 1
+    if changed:
+        log(f"  edition: Jev 跨版进展裁决 {len(jobs)} 件，改判 {changed} 件")
 
 
 def _numeric(value) -> float | None:
@@ -256,23 +278,10 @@ def apply_heat_trend(
 
 
 def build_edition(
-    *,
-    edition: str,
-    generated: str,
-    headline: str,
-    top: Sequence[int],
-    stories: Sequence[dict],
-    links: Sequence[dict],
-    threads: Sequence[dict],
-    data: dict,
-    data_notes: dict,
-    stats: dict,
-    model: str,
-    version: int = 1,
-    edition_type: str | None = None,
-    hot: Sequence[int] | None = None,
-    top_world: Sequence[int] | None = None,
-    top_china: Sequence[int] | None = None,
+    *, edition: str, generated: str, headline: str, top: Sequence[int], stories: Sequence[dict],
+    links: Sequence[dict], threads: Sequence[dict], data: dict, data_notes: dict, stats: dict,
+    model: str, version: int = 1, edition_type: str | None = None, hot: Sequence[int] | None = None,
+    top_world: Sequence[int] | None = None, top_china: Sequence[int] | None = None,
     headline_china: str | None = None,
 ) -> dict:
     edition_stats = dict(stats)
@@ -280,23 +289,12 @@ def build_edition(
     if git_sha:
         edition_stats["git_sha"] = git_sha
     doc = {
-        "version": version,
-        "id": edition,
-        "edition_type": edition_type or config.edition_kind(edition),
-        "generated": generated,
-        "stats": edition_stats,
-        "model": model,
-        "headline": headline,
-        "top": list(top),
-        "stories": [dict(story) for story in stories],
-        "links": [dict(link) for link in links],
-        "threads": [
-            {"id": t["id"], "name": t["name"], "note": t["note"],
-             "story_ids": list(t["story_ids"]), "history": list(t.get("history", []))}
-            for t in threads
-        ],
-        "data": data,
-        "data_notes": data_notes,
+        "version": version, "id": edition, "edition_type": edition_type or config.edition_kind(edition),
+        "generated": generated, "stats": edition_stats, "model": model, "headline": headline,
+        "top": list(top), "stories": [dict(story) for story in stories], "links": [dict(link) for link in links],
+        "threads": [{"id": t["id"], "name": t["name"], "note": t["note"], "story_ids": list(t["story_ids"]),
+                     "history": list(t.get("history", []))} for t in threads],
+        "data": data, "data_notes": data_notes,
     }
     if hot is not None:
         doc["hot"] = list(hot)
@@ -314,11 +312,8 @@ def update_index(out_dir: str | Path, edition: dict, max_items: int = config.IND
         if isinstance(loaded, list):
             entries = [row for row in loaded if isinstance(row, dict) and row.get("id")]
     entry = {
-        "id": edition["id"],
-        "generated": edition["generated"],
-        "headline": edition.get("headline") or "",
-        "stories": edition["stories"] if isinstance(edition.get("stories"), int)
-        else len(edition.get("stories") or []),
+        "id": edition["id"], "generated": edition["generated"], "headline": edition.get("headline") or "",
+        "stories": edition["stories"] if isinstance(edition.get("stories"), int) else len(edition.get("stories") or []),
     }
     entries = [row for row in entries if row.get("id") != edition["id"]]
     entries.insert(0, entry)
@@ -337,10 +332,8 @@ def rebuild_index(out_dir: str | Path, max_items: int = config.INDEX_MAX) -> lis
         if not isinstance(doc, dict) or not doc.get("id"):
             continue
         stories = doc.get("stories")
-        entries.append({
-            "id": doc["id"], "generated": doc.get("generated", ""), "headline": doc.get("headline", ""),
-            "stories": len(stories) if isinstance(stories, list) else stories or 0,
-        })
+        entries.append({"id": doc["id"], "generated": doc.get("generated", ""), "headline": doc.get("headline", ""),
+                        "stories": len(stories) if isinstance(stories, list) else stories or 0})
     entries.sort(key=lambda row: _edition_sort_key(row["id"]), reverse=True)
     entries = entries[:max_items]
     atomic_write_json(Path(out_dir) / INDEX, entries)
@@ -354,14 +347,8 @@ def _refresh_index(out_dir: Path, edition: dict) -> None:
         ed_dir = out_dir / EDITIONS
         live_ids = {p.stem for p in ed_dir.glob("*.json")} if ed_dir.is_dir() else set()
         entries = [row for row in existing if row.get("id") in live_ids and row.get("id") != edition["id"]]
-        entry = {
-            "id": edition["id"],
-            "generated": edition["generated"],
-            "headline": edition.get("headline") or "",
-            "stories": edition["stories"] if isinstance(edition.get("stories"), int)
-            else len(edition.get("stories") or []),
-        }
-        entries.insert(0, entry)
+        entries.insert(0, {"id": edition["id"], "generated": edition["generated"], "headline": edition.get("headline") or "",
+                           "stories": edition["stories"] if isinstance(edition.get("stories"), int) else len(edition.get("stories") or [])})
         entries.sort(key=lambda row: _edition_sort_key(row.get("id")), reverse=True)
         atomic_write_json(out_dir / INDEX, entries[:config.INDEX_MAX])
     else:
