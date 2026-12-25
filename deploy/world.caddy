@@ -19,7 +19,7 @@ world.acity.me {
         respond "ok" 200
     }
 
-    # 访问日志：统计搜索引擎 / AI 爬虫抓取与 SEO 落地效果
+    # 访问日志：统计爬虫抓取与异常流量
     log {
         output file /var/log/caddy/world.access.log {
             roll_size 20MiB
@@ -28,29 +28,35 @@ world.acity.me {
         format json
     }
 
-    # 静态发现文件与常青结构化专题页（存放在 data/seo/，不受前端 publish --delete 影响）
-    @seo_root path /robots.txt /sitemap.xml /llms.txt
-    handle @seo_root {
-        root * /var/www/world/data/seo
-        header Cache-Control "no-cache"
-        file_server {
-            precompressed zstd br gzip
-        }
+    # 拦截未授权批量镜像爬虫
+    @blocked_mirror header User-Agent world-sync/1.0*
+    handle @blocked_mirror {
+        respond "Forbidden" 403
     }
 
-    @seo_live path /data/shipping /data/shipping/* /data/fed /data/fed/* /data/calendar /data/calendar/* /data/ashare /data/ashare/* /topics /topics/*
-    handle @seo_live {
-        root * /var/www/world/data/seo
-        header Cache-Control "no-cache"
-        file_server {
-            precompressed zstd br gzip
-        }
+    # 拦截伪装空壳 UA（仅 "Mozilla/5.0" 无其他信息）直接刷 JSON 数据接口
+    @bare_ua_data {
+        path /data/*.json
+        header User-Agent "Mozilla/5.0"
+    }
+    handle @bare_ua_data {
+        respond "Forbidden" 403
     }
 
-    @seo_editions path /editions /editions/*
-    handle @seo_editions {
-        root * /var/www/world/data/seo
-        header Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+    # 轻量发现入口：robots.txt 内联返回，/llms.txt 指向 data/llms.txt
+    @robots path /robots.txt
+    handle @robots {
+        header Content-Type "text/plain; charset=utf-8"
+        header Cache-Control "public, max-age=86400"
+        respond "User-agent: *
+Allow: /
+" 200
+    }
+
+    @llms path /llms.txt
+    handle @llms {
+        rewrite * /data/llms.txt
+        header Cache-Control "no-cache"
         file_server {
             precompressed zstd br gzip
         }
@@ -66,6 +72,9 @@ world.acity.me {
 
     @dataimg path /data/img/*
     header @dataimg Cache-Control "public, max-age=31536000, immutable"
+
+    @favicon path /favicon.ico
+    header @favicon Cache-Control "public, max-age=86400"
 
     # 第 3 层（可变入口与实时数据）：no-cache（保留 ETag 304 零字节校验与 bfcache，绝不用 no-store）
     @entry path / /index.html /sw.js
@@ -100,28 +109,19 @@ world-beta.acity.me {
         respond "ok" 200
     }
 
-    @seo_root path /robots.txt /sitemap.xml /llms.txt
-    handle @seo_root {
-        root * /var/www/world-beta/data/seo
-        header Cache-Control "no-cache"
-        file_server {
-            precompressed zstd br gzip
-        }
+    @robots path /robots.txt
+    handle @robots {
+        header Content-Type "text/plain; charset=utf-8"
+        header Cache-Control "public, max-age=86400"
+        respond "User-agent: *
+Disallow: /
+" 200
     }
 
-    @seo_live path /data/shipping /data/shipping/* /data/fed /data/fed/* /data/calendar /data/calendar/* /data/ashare /data/ashare/* /topics /topics/*
-    handle @seo_live {
-        root * /var/www/world-beta/data/seo
+    @llms path /llms.txt
+    handle @llms {
+        rewrite * /data/llms.txt
         header Cache-Control "no-cache"
-        file_server {
-            precompressed zstd br gzip
-        }
-    }
-
-    @seo_editions path /editions /editions/*
-    handle @seo_editions {
-        root * /var/www/world-beta/data/seo
-        header Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
         file_server {
             precompressed zstd br gzip
         }
@@ -135,6 +135,9 @@ world-beta.acity.me {
 
     @dataimg path /data/img/*
     header @dataimg Cache-Control "public, max-age=31536000, immutable"
+
+    @favicon path /favicon.ico
+    header @favicon Cache-Control "public, max-age=86400"
 
     @entry path / /index.html /sw.js
     header @entry Cache-Control "no-cache"
