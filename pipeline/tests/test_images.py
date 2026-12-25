@@ -296,3 +296,139 @@ def test_prune_images_aborts_safely_on_corrupt_edition_json(tmp_path):
 
     assert images.prune_images(out, min_age_hours=24.0) == 0
     assert orphan.exists()
+
+
+class _FakeJev:
+    def __init__(self, responses=None, *, available=True, error=None, use_decide=False):
+        self.responses = list(responses or [])
+        self._available = available
+        self.error = error
+        self.calls = []
+        if use_decide:
+            self.decide = self._decide
+        else:
+            self.screen_image = self._screen_image
+
+    def available(self):
+        return self._available
+
+    def _next(self):
+        if self.error is not None:
+            raise self.error
+        return self.responses.pop(0)
+
+    def _screen_image(self, jpeg_b64, caption=""):
+        self.calls.append((jpeg_b64, caption))
+        return self._next()
+
+    def _decide(self, content, schema, task):
+        self.calls.append((content, schema, task))
+        return self._next()
+
+
+def test_jpeg_b64_for_screening_normalizes_small_and_huge_images():
+    import base64
+
+    small_im = Image.new("RGBA", (400, 250), (10, 20, 30, 128))
+    small_raw = base64.b64decode(images._jpeg_b64_for_screening(small_im))
+    small_out = Image.open(io.BytesIO(small_raw))
+    assert small_out.format == "JPEG"
+    assert small_out.mode == "RGB"
+    assert max(small_out.size) == 640
+    assert small_out.size == (640, 400)
+    assert small_im.size == (400, 250) and small_im.mode == "RGBA"
+
+    huge_im = Image.new("RGB", (2400, 1600), (200, 150, 100))
+    huge_raw = base64.b64decode(images._jpeg_b64_for_screening(huge_im))
+    huge_out = Image.open(io.BytesIO(huge_raw))
+    assert huge_out.format == "JPEG"
+    assert max(huge_out.size) == 1024
+    assert huge_out.size == (1024, 683)
+    assert huge_im.size == (2400, 1600)
+
+
+def test_jev_rejects_high_confidence_logo_caches_reason_and_falls_through(tmp_path, cache_dir, monkeypatch):
+    url_a, url_b = "https://a.test/1", "https://b.test/2"
+    img_a, img_b = "https://img.test/logo.png", "https://img.test/photo.png"
+    payloads = {img_a: image_bytes(800, 450, (255, 0, 0)), img_b: image_bytes(800, 450, (0, 128, 255))}
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory(payloads, []))
+    jev = _FakeJev([
+        {"quality": "logo_or_banner", "probs": {"logo_or_banner": 0.95, "editorial_photo": 0.05}},
+        {"quality": "editorial_photo", "probs": {"editorial_photo": 0.92, "logo_or_banner": 0.08}},
+    ])
+    row = {
+        "title": "Market Rally",
+        "sources": [
+            {"name": "Logo Press", "url": url_a, "title": "Story A", "zh": False},
+            {"name": "Photo Press", "url": url_b, "title": "Story B", "zh": False},
+        ],
+    }
+
+    stats = images.attach([row], {url_a: img_a, url_b: img_b}, tmp_path / "out", jev=jev)
+
+    assert stats["img_ok"] == 1
+    assert stats["img_rejected"] == 1
+    assert row["img"]["credit"] == "Photo Press"
+    assert len(jev.calls) == 2
+    assert jev.calls[0][1] == "Market Rally"
+    assert images._read_cache(url_a) == {"none": True, "reason": "logo_or_banner"}
+
+
+def test_jev_accepts_uncertain_logo_below_threshold_and_supports_decide_format(tmp_path, cache_dir, monkeypatch):
+    rss_url = "https://img.test/maybe.png"
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes()}, []))
+    jev = _FakeJev(
+        [{"photo_quality": {"choice": "logo_or_banner", "probabilities": {"logo_or_banner": 0.60, "editorial_photo": 0.40}}}],
+        use_decide=True,
+    )
+    row = story()
+
+    stats = images.attach([row], {"https://a.test/story": rss_url}, tmp_path / "out", jev=jev)
+
+    assert stats["img_ok"] == 1
+    assert "img_rejected" not in stats
+    assert "img" in row
+    assert len(jev.calls) == 1
+    content, schema, task = jev.calls[0]
+    assert task == "img-screen"
+    assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert "photo_quality" in schema
+
+
+def test_jev_failure_fails_open(tmp_path, cache_dir, monkeypatch):
+    rss_url = "https://img.test/ok.png"
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({rss_url: image_bytes()}, []))
+    jev = _FakeJev(error=RuntimeError("openrouter 503"))
+    row = story()
+
+    stats = images.attach([row], {"https://a.test/story": rss_url}, tmp_path / "out", jev=jev)
+
+    assert stats["img_ok"] == 1
+    assert "img_rejected" not in stats
+    assert "img" in row
+    assert len(jev.calls) == 1
+
+
+def test_cached_accepted_and_rejected_urls_do_not_reinvoke_jev(tmp_path, cache_dir, monkeypatch):
+    url_ok, url_rej = "https://a.test/ok", "https://a.test/rej"
+    img_ok, img_rej = "https://img.test/ok.png", "https://img.test/rej.png"
+    monkeypatch.setattr(images, "fetch_image", fake_image_factory({img_ok: image_bytes(), img_rej: image_bytes(900, 500)}, []))
+    out = tmp_path / "out"
+    jev = _FakeJev([
+        {"quality": "editorial_photo", "probs": {"editorial_photo": 0.99}},
+        {"quality": "broken_or_cluttered", "probs": {"broken_or_cluttered": 0.85}},
+    ])
+
+    first_ok, first_rej = story(url_ok), story(url_rej)
+    stats1 = images.attach([first_ok, first_rej], {url_ok: img_ok, url_rej: img_rej}, out, jev=jev)
+    assert stats1["img_ok"] == 1
+    assert stats1["img_rejected"] == 1
+    assert len(jev.calls) == 2
+
+    second_ok, second_rej = story(url_ok), story(url_rej)
+    stats2 = images.attach([second_ok, second_rej], {url_ok: img_ok, url_rej: img_rej}, out, jev=jev)
+    assert stats2["img_ok"] == 1
+    assert stats2["img_cache"] == 1
+    assert "img_rejected" not in stats2
+    assert "img" in second_ok and "img" not in second_rej
+    assert len(jev.calls) == 2

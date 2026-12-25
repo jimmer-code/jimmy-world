@@ -1,6 +1,7 @@
 """新闻配图：按来源取 RSS/og 图，下载转 WebP，自托管到 data/img/。"""
 from __future__ import annotations
 
+import base64
 import concurrent.futures as cf
 import hashlib
 import io
@@ -23,6 +24,20 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 BLOCKLIST = {"1649696896b03108", "0000006078120000"}
 CACHE_DIR = config.PIPELINE_DIR / ".cache" / "img"
 FLASH_SOURCES = ("7x24", "华尔街见闻")
+IMG_SCREEN_MIN_DIM = 640
+IMG_SCREEN_MAX_DIM = 1024
+IMG_SCREEN_REJECT_THRESHOLD = 0.75
+_IMG_SCREEN_SCHEMA = {
+    "photo_quality": {
+        "type": "choice",
+        "instructions": "Classify whether this image is a clean editorial news photograph suitable for a story card, vs a media brand logo / text banner / placeholder.",
+        "criteria": {
+            "editorial_photo": "Real news photograph of people, places, buildings, scenes, or clean data chart",
+            "logo_or_banner": "Publisher logo, branded text card, solid-color social card, or placeholder",
+            "broken_or_cluttered": "Heavily watermarked, distorted, or unreadable text wall",
+        },
+    }
+}
 
 
 def fetch_page(url: str, timeout: float = 8.0) -> tuple[str, bytes]:
@@ -180,18 +195,76 @@ def _usable(data: bytes) -> tuple[Image.Image, str] | None:
     return None if digest in BLOCKLIST else (im, digest)
 
 
-def _source_image(source: dict, rss_images: dict[str, str], out_dir: Path) -> tuple[dict | None, str, bool]:
+def _jpeg_b64_for_screening(im: Image.Image) -> str:
+    work = im.copy().convert("RGB")
+    w, h = work.size
+    longest = max(w, h)
+    target = 0
+    if 0 < longest < IMG_SCREEN_MIN_DIM:
+        target = IMG_SCREEN_MIN_DIM
+    elif longest > IMG_SCREEN_MAX_DIM:
+        target = IMG_SCREEN_MAX_DIM
+    if target:
+        if w >= h:
+            size = (target, max(1, round(h * target / w)))
+        else:
+            size = (max(1, round(w * target / h)), target)
+        work = work.resize(size, Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    work.save(buf, "JPEG", quality=80)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _screen_with_jev(im: Image.Image, jev, caption: str = "") -> str | None:
+    if jev is None:
+        return None
+    try:
+        if not jev.available():
+            return None
+        jpeg_b64 = _jpeg_b64_for_screening(im)
+        if hasattr(jev, "screen_image"):
+            result = jev.screen_image(jpeg_b64, caption=caption)
+        else:
+            result = jev.decide(
+                [
+                    {"type": "text", "text": f"Candidate news thumbnail. {caption}"[:240]},
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{jpeg_b64}"}},
+                ],
+                _IMG_SCREEN_SCHEMA,
+                "img-screen",
+            )
+        if not isinstance(result, dict):
+            return None
+        if "quality" in result:
+            quality = result.get("quality")
+            probs = result.get("probs") or {}
+        else:
+            pq = result.get("photo_quality")
+            if not isinstance(pq, dict):
+                return None
+            quality = pq.get("choice")
+            probs = pq.get("probabilities") or {}
+        if not isinstance(probs, dict):
+            probs = {}
+        if quality in ("logo_or_banner", "broken_or_cluttered") and float(probs.get(quality, 0.0) or 0.0) >= IMG_SCREEN_REJECT_THRESHOLD:
+            return quality
+        return None
+    except Exception:
+        return None
+
+
+def _source_image(source: dict, rss_images: dict[str, str], out_dir: Path, jev=None, caption: str = "") -> tuple[dict | None, str, bool, bool]:
     url = str(source.get("url") or "").strip()
     credit = str(source.get("name") or "").strip()
     if not url.startswith(("http://", "https://")) or not credit:
-        return None, "", False
+        return None, "", False, False
     cached = _read_cache(url)
     if cached is not None:
         if cached.get("none") is True:
-            return None, "", False
+            return None, "", False, False
         img = _cached_img(cached, out_dir, credit)
         if img:
-            return img, _cached_dhash(img, out_dir), True
+            return img, _cached_dhash(img, out_dir), True, False
     rss_url = rss_images.get(url) or ""
     try:
         got = _usable(fetch_image(rss_url)) if rss_url else None
@@ -200,36 +273,46 @@ def _source_image(source: dict, rss_images: dict[str, str], out_dir: Path) -> tu
             og_url = page_image(page, final_url)
             got = _usable(fetch_image(og_url)) if og_url and og_url != rss_url else None
     except Exception:
-        return None, "", False
+        return None, "", False, False
     if not got:
         _write_cache(url, {"none": True})
-        return None, "", False
+        return None, "", False, False
     im, digest = got
+    rejected_reason = _screen_with_jev(im, jev, caption=caption)
+    if rejected_reason:
+        _write_cache(url, {"none": True, "reason": rejected_reason})
+        return None, "", False, True
     img = _write_variants(im, credit, out_dir)
     _write_cache(url, img)
-    return img, digest, False
+    return img, digest, False, False
 
 
-def _story_image(story: dict, rss_images: dict[str, str], out_dir: Path) -> tuple[dict | None, str, bool]:
+def _story_image(story: dict, rss_images: dict[str, str], out_dir: Path, jev=None) -> tuple[dict | None, str, bool, int]:
     sources = [s for s in story.get("sources") or [] if isinstance(s, dict) and not _skip_source(s)]
+    story_title = str(story.get("title") or "").strip()
+    rejected = 0
     for source in sources[:4]:
-        img, digest, cache_hit = _source_image(source, rss_images, out_dir)
+        caption = story_title or str(source.get("title") or "").strip()
+        img, digest, cache_hit, was_rejected = _source_image(source, rss_images, out_dir, jev=jev, caption=caption)
+        if was_rejected:
+            rejected += 1
         if img:
-            return img, digest, cache_hit
-    return None, "", False
+            return img, digest, cache_hit, rejected
+    return None, "", False, rejected
 
 
-def attach(stories: list[dict], rss_images: dict[str, str], out_dir: Path) -> dict:
+def attach(stories: list[dict], rss_images: dict[str, str], out_dir: Path, jev=None) -> dict:
     out_dir = Path(out_dir)
     for story in stories:
         story.pop("img", None)
     with cf.ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda story: _story_image(story, rss_images, out_dir), stories))
-    counts = Counter(digest for img, digest, _ in results if img and digest)
+        results = list(pool.map(lambda story: _story_image(story, rss_images, out_dir, jev=jev), stories))
+    counts = Counter(digest for img, digest, _, _ in results if img and digest)
     repeated = {digest for digest, count in counts.items() if count >= 3}
-    ok = dropped = cache_hits = 0
-    for story, (img, digest, cache_hit) in zip(stories, results):
+    ok = dropped = cache_hits = rejected = 0
+    for story, (img, digest, cache_hit, rej) in zip(stories, results):
         cache_hits += int(cache_hit)
+        rejected += int(rej)
         if not img:
             continue
         if digest in repeated:
@@ -238,7 +321,10 @@ def attach(stories: list[dict], rss_images: dict[str, str], out_dir: Path) -> di
         if _files_exist(img, out_dir):
             story["img"] = img
             ok += 1
-    return {"img_ok": ok, "img_cache": cache_hits, "img_dropped": dropped}
+    stats = {"img_ok": ok, "img_cache": cache_hits, "img_dropped": dropped}
+    if rejected:
+        stats["img_rejected"] = rejected
+    return stats
 
 
 def _collect_img_refs(doc: object, refs: set[str]) -> None:
