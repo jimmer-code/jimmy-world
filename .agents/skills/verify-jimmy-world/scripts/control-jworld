@@ -1,0 +1,1100 @@
+#!/usr/bin/env python3
+"""Self-contained verification harness for jimmy-world (今日世界).
+
+Commands:
+  launch   Build web/ into an isolated dist/, seed disposable v2 data, start local HTTP server.
+  doctor   Read-only check that the launched instance is alive, serving built assets, and isolated.
+  browser  Drive real user journeys via Playwright (desktop/mobile), save ARIA/DOM/screenshot proof.
+  cli      Run a repo CLI command and capture stdout, stderr, and exit code proof.
+  cleanup  Stop ONLY the HTTP server PID started by this run and delete scratch files; keep artifacts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import http.server
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+STATE_PREFIX = Path(os.environ.get("JWORLD_VERIFY_ROOT", "/tmp"))
+PLAYWRIGHT_PY_CANDIDATES = (
+    os.environ.get("JWORLD_PLAYWRIGHT_PYTHON", ""),
+    "/Users/jimmymacmini/.venvs/main/bin/python",
+    str(REPO_ROOT / "pipeline" / ".venv" / "bin" / "python"),
+    sys.executable,
+)
+
+
+def run_dir_for(run_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", run_id)
+    return STATE_PREFIX / f"jworld-verify-{safe}"
+
+
+def load_state(run_id: str) -> dict[str, Any]:
+    path = run_dir_for(run_id) / "state.json"
+    if not path.is_file():
+        raise SystemExit(f"No verification run found for --run-id {run_id} ({path} missing). Run `launch` first.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_state(run_id: str, state: dict[str, Any]) -> None:
+    d = run_dir_for(run_id)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _write_placeholder_webp(path: Path, width: int, height: int, rgb: tuple[int, int, int]) -> None:
+    """Write a valid image (WebP if Pillow supports it, else PNG) for local lightbox/card proof."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image, ImageDraw  # type: ignore
+
+        img = Image.new("RGB", (width, height), rgb)
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([24, 24, width - 24, height - 24], outline=(245, 240, 230), width=4)
+        draw.line([(24, 24), (width - 24, height - 24)], fill=(230, 120, 90), width=3)
+        img.save(path, format="WEBP", quality=82)
+        return
+    except Exception:
+        pass
+    # Fallback minimal valid 1x1 PNG if Pillow is absent in current interpreter.
+    import base64
+
+    png_1x1 = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    path.write_bytes(png_1x1)
+
+
+def _seed_images_via_any_pillow(img_dir: Path) -> None:
+    """Create 320/640/1280px story images using Pillow from shared/project venv if available."""
+    py = None
+    for cand in PLAYWRIGHT_PY_CANDIDATES:
+        if not cand or not Path(cand).is_file():
+            continue
+        res = subprocess.run([cand, "-c", "from PIL import Image"], capture_output=True)
+        if res.returncode == 0:
+            py = cand
+            break
+    specs = [
+        ("story-1-320.webp", 320, 200, (34, 72, 118)),
+        ("story-1.webp", 640, 400, (34, 72, 118)),
+        ("story-1-1280.webp", 1280, 800, (34, 72, 118)),
+        ("story-2-320.webp", 320, 200, (124, 52, 42)),
+        ("story-2.webp", 640, 400, (124, 52, 42)),
+        ("story-2-1280.webp", 1280, 800, (124, 52, 42)),
+    ]
+    if py:
+        code = (
+            "import sys; from pathlib import Path; from PIL import Image, ImageDraw\n"
+            "d = Path(sys.argv[1]); d.mkdir(parents=True, exist_ok=True)\n"
+            f"specs = {specs!r}\n"
+            "for name, w, h, rgb in specs:\n"
+            "    im = Image.new('RGB', (w, h), rgb)\n"
+            "    dr = ImageDraw.Draw(im)\n"
+            "    dr.rectangle([16, 16, w-16, h-16], outline=(245, 240, 230), width=4)\n"
+            "    im.save(d / name, format='WEBP', quality=84)\n"
+        )
+        subprocess.run([py, "-c", code, str(img_dir)], check=True)
+    else:
+        for name, w, h, rgb in specs:
+            _write_placeholder_webp(img_dir / name, w, h, rgb)
+
+
+def build_offline_seed(data_dir: Path) -> None:
+    """Write a complete, deterministic v2 dataset (2 editions + fast-tracks + images)."""
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    iso_now = now.isoformat().replace("+00:00", "Z")
+    iso_prev = (now - dt.timedelta(hours=4)).isoformat().replace("+00:00", "Z")
+    trade_date = (now + dt.timedelta(hours=8)).strftime("%Y-%m-%d")
+    bj_now = (now + dt.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M")
+
+    editions_dir = data_dir / "editions"
+    img_dir = data_dir / "img"
+    editions_dir.mkdir(parents=True, exist_ok=True)
+    _seed_images_via_any_pillow(img_dir)
+
+    stories = [
+        {
+            "id": 1,
+            "title": "全球半导体供应链迎来新一轮资本开支扩张",
+            "brief": "多家晶圆代工与设备龙头上调年度资本开支指引，亚洲与北美产线同步扩产。",
+            "why": "上游设备订单直接映射未来四个季度的全球算力与制造周期。",
+            "market_reaction": "费城半导体指数与科创芯片板块同步走强。",
+            "watch_next": "关注下月台积电与阿斯麦月度出货读数。",
+            "cat": "tech",
+            "status": "new",
+            "tier": "deep",
+            "severity": "urgent",
+            "imp": 9,
+            "lat": 31.23,
+            "lng": 121.47,
+            "place": "上海",
+            "country": "中国",
+            "is_china": True,
+            "thread": "t-chip",
+            "sources_unique": 6,
+            "n": 11,
+            "published_at": iso_now,
+            "first_seen": iso_now,
+            "scores": {"importance": 92, "heat_trend": "up", "heat_delta_pct": 28},
+            "img": {
+                "src": "data/img/story-1.webp",
+                "sm": "data/img/story-1-320.webp",
+                "lg": "data/img/story-1-1280.webp",
+                "w": 640,
+                "h": 400,
+                "credit": "Reuters",
+                "alt": "半导体产线示意图",
+            },
+            "sources": [
+                {"name": "Reuters", "title": "Chipmakers lift annual capex outlook", "url": "https://example.com/s1-a", "published_at": iso_now},
+                {"name": "财联社", "title": "半导体设备订单环比回暖", "url": "https://example.com/s1-b", "published_at": iso_now},
+            ],
+        },
+        {
+            "id": 2,
+            "title": "红海航运绕行成本回落但保险费率仍处高位",
+            "brief": "苏伊士与曼德海峡周度通行量小幅回升，主流班轮仍保持谨慎评估。",
+            "why": "航线运价与保费直接传导至欧亚贸易交付周期与工业品通胀。",
+            "market_reaction": "欧线集运期货窄幅震荡，布伦特原油小幅回落。",
+            "watch_next": "观察主要船司下周是否调整好望角绕行安排。",
+            "cat": "economy",
+            "status": "developing",
+            "tier": "deep",
+            "imp": 8,
+            "lat": 12.6,
+            "lng": 43.3,
+            "place": "曼德海峡",
+            "country": "也门",
+            "is_china": False,
+            "thread": "t-ship",
+            "sources_unique": 4,
+            "n": 7,
+            "published_at": iso_now,
+            "first_seen": iso_prev,
+            "scores": {"importance": 85},
+            "img": {
+                "src": "data/img/story-2.webp",
+                "sm": "data/img/story-2-320.webp",
+                "lg": "data/img/story-2-1280.webp",
+                "w": 640,
+                "h": 400,
+                "credit": "AP",
+                "alt": "集装箱船航线示意图",
+            },
+            "sources": [
+                {"name": "AP", "title": "Red Sea shipping insurers hold elevated rates", "url": "https://example.com/s2-a", "published_at": iso_now},
+            ],
+        },
+        {
+            "id": 3,
+            "title": "美联储多位官员重申利率路径取决于核心通胀回落速度",
+            "brief": "多位票委在公开讲话中强调需要更多季度数据确认服务通胀降温。",
+            "why": "直接牵动美债收益率曲线定价与全球美元流动性预期。",
+            "market_reaction": "2年期美债收益率上行2个基点，美元指数温和走高。",
+            "watch_next": "留意下周核心 PCE 与非农就业初值。",
+            "cat": "economy",
+            "status": "ongoing",
+            "tier": "deep",
+            "imp": 8,
+            "lat": 38.9,
+            "lng": -77.04,
+            "place": "华盛顿",
+            "country": "美国",
+            "is_china": False,
+            "thread": "t-chip",
+            "sources_unique": 5,
+            "n": 8,
+            "published_at": iso_now,
+            "first_seen": iso_prev,
+            "scores": {"importance": 83},
+            "sources": [
+                {"name": "Bloomberg", "title": "Fed officials stress patience on rate cuts", "url": "https://example.com/s3-a", "published_at": iso_now},
+            ],
+        },
+        {
+            "id": 4,
+            "title": "国内制造业设备更新配套资金加速下达",
+            "brief": "财政与行业主管部门明确新一轮技改贴息清单，覆盖工业母机与算力设施。",
+            "why": "有助于托底制造业投资增速并改善中游装备企业订单可见度。",
+            "market_reaction": "A股工业母机与高端制造板块午后领涨。",
+            "watch_next": "跟踪各地项目申报节奏与社融中长期贷款读数。",
+            "cat": "politics",
+            "status": "new",
+            "tier": "brief",
+            "imp": 7,
+            "lat": 39.9,
+            "lng": 116.4,
+            "place": "北京",
+            "country": "中国",
+            "is_china": True,
+            "sources_unique": 3,
+            "n": 5,
+            "published_at": iso_now,
+            "first_seen": iso_now,
+            "scores": {"importance": 78},
+            "sources": [{"name": "新华社", "title": "设备更新贴息清单发布", "url": "https://example.com/s4-a"}],
+        },
+        {
+            "id": 5,
+            "title": "欧洲能源库存高于五年均值，天然气期货维持低波动",
+            "brief": "暖冬天气与液化天然气到港量充足缓解了欧洲冬季补库压力。",
+            "why": "降低欧洲制造业电力成本并稳定欧元区通胀下行预期。",
+            "cat": "economy",
+            "status": "ongoing",
+            "tier": "brief",
+            "imp": 7,
+            "lat": 50.85,
+            "lng": 4.35,
+            "place": "布鲁塞尔",
+            "country": "比利时",
+            "is_china": False,
+            "sources_unique": 3,
+            "n": 4,
+            "published_at": iso_now,
+            "first_seen": iso_prev,
+            "scores": {"importance": 74},
+            "sources": [{"name": "FT", "title": "Europe gas storage holds above seasonal norm", "url": "https://example.com/s5-a"}],
+        },
+        {
+            "id": 6,
+            "title": "日本央行关注春季薪资谈判动向，日元汇率维持区间震荡",
+            "brief": "东京核心通胀维持在目标上方，市场聚焦下一次议息会议指引。",
+            "cat": "economy",
+            "status": "developing",
+            "tier": "brief",
+            "imp": 6,
+            "lat": 35.68,
+            "lng": 139.76,
+            "place": "东京",
+            "country": "日本",
+            "is_china": False,
+            "sources_unique": 2,
+            "n": 3,
+            "published_at": iso_now,
+            "first_seen": iso_prev,
+            "scores": {"importance": 68},
+            "sources": [{"name": "Nikkei", "title": "BOJ watches wage momentum", "url": "https://example.com/s6-a"}],
+        },
+    ]
+
+    common_data = {
+        "sources_used": [
+            "公开新闻报道", "圣路易斯联储 FRED", "纽约联储（EFFR）", "美国财政部",
+            "中债登", "德国央行", "日本财务省", "欧洲央行", "Polymarket", "Kalshi",
+            "新浪行情", "东方财富", "CoinGecko", "panel.kangupiao.cn", "USGS",
+            "IMF PortWatch", "宏观边际 MacroMargin（美联储鹰鸽指数）",
+        ],
+        "ashare": {
+            "trade_date": trade_date,
+            "session": "closed",
+            "turnover_bn": 16550.9,
+            "prev_turnover_bn": 15320.0,
+            "turnover_delta_bn": 1230.9,
+            "breadth": {"up": 3820, "down": 1240, "flat": 115, "limit_up": 74, "limit_down": 5},
+            "leaders": [{"name": "半导体", "change_pct": 3.42}, {"name": "工业母机", "change_pct": 2.15}],
+            "laggards": [{"name": "煤炭", "change_pct": -1.35}, {"name": "电力", "change_pct": -0.78}],
+            "indices": [
+                {"id": "sse", "name": "上证指数", "price": 3556.08, "change_pct": -0.77, "prev_close": 3583.7, "spark": [3580, 3572, 3561, 3556.08]},
+                {"id": "chinext", "name": "创业板指", "price": 2195.38, "change_pct": -1.91, "prev_close": 2238.1, "spark": [2235, 2220, 2205, 2195.38]},
+                {"id": "star50", "name": "科创50", "price": 1222.40, "change_pct": -3.22, "prev_close": 1263.0, "spark": [1260, 1248, 1230, 1222.40]},
+            ],
+            "national_team": {"level": "likely", "title": "像在上班", "p": 0.72},
+            "policy_highlights": [{"title": "设备更新贴息清单落地", "impact": "利好高端制造与工业软件订单"}],
+        },
+        "markets": {
+            "asof": iso_now,
+            "indices": [
+                {"id": "hsi", "name": "恒生指数", "iso": "HKG", "price": 22697.41, "change_pct": 0.46, "session": "close", "bj_time": bj_now},
+                {"id": "n225", "name": "日经225", "iso": "JPN", "price": 60274.86, "change_pct": -0.56, "session": "close", "bj_time": bj_now},
+                {"id": "spx", "name": "标普500", "iso": "USA", "price": 7430.93, "change_pct": 0.71, "session": "close", "bj_time": bj_now},
+                {"id": "ndx", "name": "纳斯达克", "iso": "USA", "price": 25187.15, "change_pct": 0.63, "session": "close", "bj_time": bj_now},
+                {"id": "dji", "name": "道琼斯", "iso": "USA", "price": 50539.15, "change_pct": 0.86, "session": "close", "bj_time": bj_now},
+            ],
+            "world": [
+                {"iso": "CHN", "name": "上证指数", "price": 3556.08, "change_pct": -0.77},
+                {"iso": "USA", "name": "标普500", "price": 7430.93, "change_pct": 0.71},
+                {"iso": "HKG", "name": "恒生指数", "price": 22697.41, "change_pct": 0.46},
+                {"iso": "JPN", "name": "日经225", "price": 60274.86, "change_pct": -0.56},
+                {"iso": "DEU", "name": "德国DAX", "price": 24120.5, "change_pct": 0.34},
+                {"iso": "GBR", "name": "富时100", "price": 9180.2, "change_pct": -0.18},
+            ],
+            "commodities": [
+                {"id": "brent", "name": "布伦特原油", "price": 74.25, "change_pct": -0.62, "unit": "美元/桶"},
+                {"id": "gold", "name": "纽约黄金", "price": 2742.6, "change_pct": 0.45, "unit": "美元/盎司"},
+                {"id": "gold_cny", "name": "上海黄金", "price": 642.8, "change_pct": 0.31, "unit": "元/克"},
+                {"id": "copper", "name": "伦铜", "price": 9120.0, "change_pct": 0.88, "unit": "美元/吨"},
+            ],
+            "crypto": [
+                {"id": "btc", "name": "比特币", "price": 98420, "change_pct": 1.95, "unit": "美元"},
+                {"id": "eth", "name": "以太坊", "price": 3480, "change_pct": 1.12, "unit": "美元"},
+            ],
+            "dxy": {"name": "美元指数", "price": 106.42, "change_pct": 0.14},
+        },
+        "fx": {
+            "cny": [
+                {"code": "USD", "name": "美元", "per": 1, "rate": 7.2815, "change_pct": 0.08},
+                {"code": "EUR", "name": "欧元", "per": 1, "rate": 7.6240, "change_pct": -0.12},
+                {"code": "JPY", "name": "日元", "per": 100, "rate": 4.6512, "change_pct": -0.25},
+            ],
+            "usd": [
+                {"code": "CNY", "name": "人民币", "rate": 7.2815, "change_pct": 0.08, "date": trade_date},
+                {"code": "JPY", "name": "日元", "rate": 156.55, "change_pct": 0.32, "date": trade_date},
+            ],
+        },
+        "fed": {
+            "asof": iso_now,
+            "target_range": "3.50%–3.75%",
+            "effr": 3.64,
+            "source": "Polymarket / Kalshi",
+            "next_meeting": {
+                "date": "2027-01-27",
+                "days_away": 33,
+                "probs": [
+                    {"label": "降息 25bp", "bps": -25, "prob": 0.24},
+                    {"label": "维持不变", "bps": 0, "prob": 0.72},
+                    {"label": "加息 25bp", "bps": 25, "prob": 0.04},
+                ],
+            },
+            "path": [
+                {"date": "2027-01-27", "implied": 3.56, "hold": 0.72, "cut": 0.24},
+                {"date": "2027-03-17", "implied": 3.44, "hold": 0.45, "cut": 0.52},
+                {"date": "2027-05-05", "implied": 3.32, "hold": 0.28, "cut": 0.69},
+            ],
+            "dot_plot": {
+                "asof": "2026-12-16",
+                "years": [
+                    {"year": "2027", "median": 3.375, "prev_median": 3.625, "dots": [3.125, 3.125, 3.375, 3.375, 3.375, 3.625, 3.875]},
+                    {"year": "2028", "median": 3.125, "prev_median": 3.125, "dots": [2.875, 3.125, 3.125, 3.125, 3.375, 3.625]},
+                    {"year": "长期", "median": 3.0, "prev_median": 3.0, "dots": [2.75, 3.0, 3.0, 3.0, 3.25]},
+                ],
+            },
+        },
+        "hawk_dove": {
+            "asof": trade_date,
+            "current": 0.18,
+            "label": "中性偏鹰",
+            "series": [
+                ["2026-10-01", -0.22], ["2026-10-20", -0.10], ["2026-11-10", 0.05],
+                ["2026-12-01", 0.12], ["2026-12-20", 0.18],
+            ],
+            "marks": [{"date": "2026-12-16", "label": "FOMC"}],
+        },
+        "us_macro": {
+            "asof": trade_date,
+            "items": [
+                {"id": "cpi", "name": "CPI 同比", "value": 2.6, "prev": 2.7, "unit": "%", "date": "2026-11", "series": [3.1, 2.9, 2.8, 2.7, 2.6]},
+                {"id": "core_pce", "name": "核心 PCE", "value": 2.5, "prev": 2.6, "unit": "%", "date": "2026-11", "series": [2.8, 2.7, 2.6, 2.6, 2.5]},
+                {"id": "unemp", "name": "失业率", "value": 4.1, "prev": 4.2, "unit": "%", "date": "2026-11", "series": [4.3, 4.2, 4.2, 4.2, 4.1]},
+                {"id": "nfp", "name": "非农新增", "value": 18.5, "prev": 16.2, "unit": "万", "date": "2026-11", "series": [14.0, 15.5, 17.1, 16.2, 18.5]},
+                {"id": "gdp", "name": "GDP 季环折年", "value": 2.4, "prev": 2.3, "unit": "%", "date": "2026Q3", "series": [2.0, 2.1, 2.3, 2.4]},
+                {"id": "ism_mfg", "name": "ISM 制造业", "value": 49.6, "prev": 48.9, "unit": "", "date": "2026-11", "series": [47.8, 48.2, 48.9, 49.6]},
+                {"id": "ism_svc", "name": "ISM 服务业", "value": 52.8, "prev": 52.1, "unit": "", "date": "2026-11", "series": [51.2, 51.8, 52.1, 52.8]},
+                {"id": "retail", "name": "零售环比", "value": 0.4, "prev": 0.3, "unit": "%", "date": "2026-11", "series": [0.1, 0.2, 0.3, 0.4]},
+                {"id": "housing", "name": "新屋开工", "value": 136.0, "prev": 134.0, "unit": "万", "date": "2026-11", "series": [130, 132, 134, 136]},
+                {"id": "umich", "name": "密大信心", "value": 74.2, "prev": 72.8, "unit": "", "date": "2026-12", "series": [70.1, 71.5, 72.8, 74.2]},
+            ],
+        },
+        "yields": {
+            "us": {"date": trade_date, "m3": 4.46, "y1": 4.28, "y2": 4.18, "y5": 4.24, "y10": 4.42, "y30": 4.65},
+            "cn": {"date": trade_date, "m3": 0.96, "y1": 1.12, "y2": 1.24, "y5": 1.48, "y10": 1.72, "y30": 1.98},
+            "de": {"date": trade_date, "m3": 2.45, "y1": 2.25, "y2": 2.12, "y5": 2.18, "y10": 2.34, "y30": 2.58},
+            "jp": {"date": trade_date, "m3": 0.32, "y1": 0.55, "y2": 0.68, "y5": 0.85, "y10": 1.12, "y30": 2.25},
+        },
+        "calendar": {
+            "asof": iso_now,
+            "economic": [
+                {"id": "cal-1", "country": "美国", "title": "初请失业金人数", "time_bj": f"{trade_date} 21:30", "status": "released", "actual": "21.9万", "consensus": "22.3万", "previous": "22.0万", "importance": 3},
+                {"id": "cal-2", "country": "美国", "title": "核心 PCE 物价指数同比", "time_bj": f"{trade_date} 22:00", "status": "upcoming", "consensus": "2.5%", "previous": "2.6%", "importance": 3},
+            ],
+            "earnings": [
+                {"symbol": "NVDA", "name": "英伟达", "time_bj": f"{trade_date} 盘后", "status": "upcoming", "eps_est": "0.89"},
+            ],
+        },
+        "chokepoints": [
+            {"name": "Bab el-Mandeb Strait", "name_zh": "曼德海峡", "lng": 43.3, "lat": 12.6, "week": 24.5, "base": 52.0, "asof": trade_date, "lag_days": 5, "spark": [50, 40, 28, 24.5]},
+            {"name": "Suez Canal", "name_zh": "苏伊士运河", "lng": 32.3, "lat": 30.6, "week": 31.0, "base": 62.0, "asof": trade_date, "lag_days": 5, "spark": [60, 48, 35, 31.0]},
+            {"name": "Strait of Hormuz", "name_zh": "霍尔木兹海峡", "lng": 56.3, "lat": 26.6, "week": 82.0, "base": 80.5, "asof": trade_date, "lag_days": 5, "spark": [79, 80, 81, 82.0]},
+            {"name": "Strait of Malacca", "name_zh": "马六甲海峡", "lng": 100.8, "lat": 2.5, "week": 245.0, "base": 240.0, "asof": trade_date, "lag_days": 5, "spark": [238, 241, 243, 245.0]},
+        ],
+        "quakes": [
+            {"mag": 6.1, "place": "112 km E of Miyako, Japan", "place_zh": "日本宫古以东海域", "depth": 35.0, "lng": 143.2, "lat": 39.6, "time": int(now.timestamp() * 1000) - 7200_000},
+            {"mag": 5.3, "place": "48 km S of Hualien, Taiwan", "place_zh": "台湾花莲以南海域", "depth": 22.0, "lng": 121.6, "lat": 23.6, "time": int(now.timestamp() * 1000) - 18000_000},
+        ],
+    }
+
+    latest_id = "2026-12-25-16"
+    prev_id = "2026-12-25-12"
+
+    latest_doc = {
+        "id": latest_id,
+        "generated": iso_now,
+        "model": "fixture-v2",
+        "headline": "全球半导体资本开支扩张带动科技链走强，美联储维持耐心基调，红海航运成本缓和但保费仍高。",
+        "headline_china": "国内设备更新贴息与半导体扩产共振，A股高端制造活跃，外围关注美联储通胀读数。",
+        "top_world": [1, 2, 3, 4, 5],
+        "top_china": [1, 4, 3, 2, 6],
+        "stats": {
+            "feeds": 91,
+            "headlines": 1420,
+            "stories": len(stories),
+            "deep_stories": 3,
+            "links": 2,
+            "delta": {"new": 2, "developing": 2, "ongoing": 2},
+        },
+        "stories": stories,
+        "threads": [
+            {
+                "id": "t-chip",
+                "name": "全球算力与半导体周期",
+                "note": "晶圆厂扩产与利率预期共同塑造科技股估值锚。",
+                "story_ids": [1, 3],
+                "history": [{"edition": prev_id, "note": "设备商发布季度订单前瞻"}],
+            },
+            {
+                "id": "t-ship",
+                "name": "红海航运与欧亚供应链",
+                "note": "通行量小幅修复但船司尚未全面复航。",
+                "story_ids": [2],
+                "history": [{"edition": prev_id, "note": "保险市场维持高风险附加费"}],
+            },
+        ],
+        "links": [
+            {"a": 1, "b": 3, "kind": "market", "reason": "利率预期影响科技资本开支估值"},
+            {"a": 1, "b": 4, "kind": "same_thread", "reason": "国内设备更新覆盖半导体与算力"},
+        ],
+        "data": common_data,
+    }
+
+    prev_doc = json.loads(json.dumps(latest_doc))
+    prev_doc["id"] = prev_id
+    prev_doc["generated"] = iso_prev
+    prev_doc["headline"] = "午间快报：亚太芯片股领涨，欧洲天然气库存充裕，市场等待晚间美国宏观读数。"
+    prev_doc["headline_china"] = "午间中国视角：设备更新政策预期升温，半导体与制造板块活跃。"
+
+    index_doc = [
+        {"id": latest_id, "generated": iso_now, "headline": latest_doc["headline"]},
+        {"id": prev_id, "generated": iso_prev, "headline": prev_doc["headline"]},
+    ]
+
+    market_live = {
+        "schema": 1,
+        "asof": iso_now,
+        "cn": {
+            "session": "open",
+            "trade_date": trade_date,
+            "quote_time_bj": bj_now,
+            "turnover_bn": 12480.5,
+            "span": 240,
+            "indices": [
+                {"id": "sse", "name": "上证指数", "price": 3568.42, "change_pct": -0.43, "prev_close": 3583.7, "spark": [3580, 3574, 3565, 3568.42]},
+                {"id": "chinext", "name": "创业板指", "price": 2208.15, "change_pct": -1.34, "prev_close": 2238.1, "spark": [2235, 2222, 2201, 2208.15]},
+                {"id": "star50", "name": "科创50", "price": 1235.80, "change_pct": -2.15, "prev_close": 1263.0, "spark": [1260, 1245, 1231, 1235.80]},
+            ],
+        },
+        "us": {
+            "session": "closed",
+            "trade_date": trade_date,
+            "quote_time_bj": bj_now,
+            "indices": common_data["markets"]["indices"][2:],
+        },
+        "nt": {"date": trade_date, "level": "likely", "title": "像在上班", "p": 0.74, "prev_mkt": 15320.0},
+    }
+
+    calendar_live = {
+        "schema": 1,
+        "asof": iso_now,
+        "mode": "idle",
+        "sources": {"economic": "wscn", "earnings": "tradingview"},
+        "economic": common_data["calendar"]["economic"],
+        "earnings": common_data["calendar"]["earnings"],
+    }
+
+    (data_dir / "latest.json").write_text(json.dumps(latest_doc, ensure_ascii=False), encoding="utf-8")
+    (data_dir / "index.json").write_text(json.dumps(index_doc, ensure_ascii=False), encoding="utf-8")
+    (editions_dir / f"{latest_id}.json").write_text(json.dumps(latest_doc, ensure_ascii=False), encoding="utf-8")
+    (editions_dir / f"{prev_id}.json").write_text(json.dumps(prev_doc, ensure_ascii=False), encoding="utf-8")
+    (data_dir / "market-live.json").write_text(json.dumps(market_live, ensure_ascii=False), encoding="utf-8")
+    (data_dir / "calendar-live.json").write_text(json.dumps(calendar_live, ensure_ascii=False), encoding="utf-8")
+
+
+def seed_from_live(data_dir: Path, base_url: str = "https://world.acity.me") -> None:
+    """Download latest live JSON snapshot (plus 1 prior edition) into isolated data_dir."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "editions").mkdir(parents=True, exist_ok=True)
+    headers = {"User-Agent": "jimmy-world-verify/1.0"}
+    for name in ("latest.json", "index.json", "market-live.json", "calendar-live.json"):
+        req = urllib.request.Request(f"{base_url}/data/{name}", headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            (data_dir / name).write_bytes(r.read())
+    idx = json.loads((data_dir / "index.json").read_text(encoding="utf-8"))
+    for entry in idx[:2]:
+        eid = entry.get("id")
+        if eid:
+            req = urllib.request.Request(f"{base_url}/data/editions/{eid}.json", headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as r:
+                (data_dir / "editions" / f"{eid}.json").write_bytes(r.read())
+    # Generate local placeholder webp for any referenced story image so zero 404s occur offline.
+    latest = json.loads((data_dir / "latest.json").read_text(encoding="utf-8"))
+    img_dir = data_dir / "img"
+    needed: set[tuple[str, int, int]] = set()
+    for s in latest.get("stories", []):
+        im = s.get("img")
+        if isinstance(im, dict):
+            for key, dims in (("sm", (320, 200)), ("src", (640, 400)), ("lg", (1280, 800))):
+                rel = im.get(key)
+                if isinstance(rel, str) and rel.startswith("data/img/"):
+                    needed.add((Path(rel).name, dims[0], dims[1]))
+    if needed:
+        img_dir.mkdir(parents=True, exist_ok=True)
+        for fname, w, h in sorted(needed):
+            _write_placeholder_webp(img_dir / fname, w, h, (48, 82, 118))
+
+
+def cmd_serve_internal(args: argparse.Namespace) -> int:
+    """Run an isolated static HTTP server in the background child process."""
+    dist_dir = Path(args.dir).resolve()
+
+    class QuietHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            super().__init__(*a, directory=str(dist_dir), **kw)
+
+        def end_headers(self) -> None:
+            if self.path.startswith("/data/"):
+                self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
+        def log_message(self, fmt: str, *a: Any) -> None:
+            sys.stdout.write(f"[http] {self.address_string()} - {fmt % a}\n")
+            sys.stdout.flush()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), QuietHandler)
+
+    def _stop(_sig: int, _frame: Any) -> None:
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    try:
+        server.serve_forever()
+    except SystemExit:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def cmd_launch(args: argparse.Namespace) -> int:
+    rdir = run_dir_for(args.run_id)
+    if (rdir / "state.json").is_file():
+        old = json.loads((rdir / "state.json").read_text(encoding="utf-8"))
+        if pid_alive(int(old.get("pid", 0))):
+            raise SystemExit(
+                f"Run {args.run_id} already has a live server (pid={old['pid']} at {old['url']}). "
+                f"Run cleanup first or use a distinct --run-id."
+            )
+
+    dist_dir = rdir / "dist"
+    artifacts_dir = rdir / "artifacts"
+    if dist_dir.exists():
+        shutil.rmtree(dist_dir)
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+
+    build_cmd = [sys.executable, str(REPO_ROOT / "deploy" / "build_web.py"), "--src", str(REPO_ROOT / "web"), "--out", str(dist_dir)]
+    if args.no_bundle:
+        build_cmd.append("--no-bundle")
+    build_res = subprocess.run(build_cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+    if build_res.returncode != 0:
+        sys.stderr.write(build_res.stdout + build_res.stderr)
+        return build_res.returncode
+
+    m_ver = re.search(r"version=([a-f0-9]+)", build_res.stdout)
+    build_version = m_ver.group(1) if m_ver else "unknown"
+
+    data_dir = dist_dir / "data"
+    if args.live_data:
+        seed_from_live(data_dir)
+        seed_mode = "live-snapshot"
+    else:
+        build_offline_seed(data_dir)
+        seed_mode = "offline-fixture"
+
+    port = args.port or find_free_port()
+    log_path = rdir / "server.log"
+    log_f = open(log_path, "w", encoding="utf-8")
+    proc = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "_serve", "--dir", str(dist_dir), "--port", str(port)],
+        stdout=log_f,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    log_f.close()
+
+    url = f"http://127.0.0.1:{port}"
+    ready = False
+    for _ in range(50):
+        if not pid_alive(proc.pid):
+            break
+        try:
+            with urllib.request.urlopen(f"{url}/data/latest.json", timeout=2) as r:
+                if r.status == 200:
+                    ready = True
+                    break
+        except Exception:
+            time.sleep(0.1)
+
+    if not ready:
+        if pid_alive(proc.pid):
+            os.kill(proc.pid, signal.SIGTERM)
+        raise SystemExit(f"Server failed to become ready on {url}. See {log_path}")
+
+    git_sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(REPO_ROOT), text=True).strip()
+    state = {
+        "run_id": args.run_id,
+        "pid": proc.pid,
+        "port": port,
+        "url": url,
+        "dist_dir": str(dist_dir),
+        "artifacts_dir": str(artifacts_dir),
+        "log_path": str(log_path),
+        "build_version": build_version,
+        "git_sha": git_sha,
+        "seed_mode": seed_mode,
+        "started_at": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    save_state(args.run_id, state)
+    print(json.dumps(state, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    state = load_state(args.run_id)
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"check": name, "ok": ok, "detail": detail})
+
+    pid = int(state.get("pid", 0))
+    add("pid_alive", pid_alive(pid), f"pid={pid}")
+
+    dist_dir = Path(state["dist_dir"])
+    is_isolated = str(dist_dir).startswith(str(STATE_PREFIX)) and "web/data" not in str(dist_dir)
+    add("isolated_dist", is_isolated and dist_dir.is_dir(), str(dist_dir))
+
+    url = state["url"]
+    html = ""
+    for path in ("/", "/favicon.ico", "/data/latest.json", "/data/index.json", "/data/market-live.json", "/data/calendar-live.json"):
+        try:
+            with urllib.request.urlopen(f"{url}{path}", timeout=5) as r:
+                body = r.read()
+                if path == "/":
+                    html = body.decode("utf-8", errors="replace")
+                add(f"http:{path}", r.status == 200 and len(body) > 0, f"status={r.status} bytes={len(body)}")
+        except Exception as exc:
+            add(f"http:{path}", False, str(exc))
+
+    assets = sorted(set(re.findall(r'assets/[A-Za-z0-9._-]+\.(?:json|js|css)\b', html)))
+    add("fingerprinted_assets", len(assets) >= 4, f"found={len(assets)} version={state.get('build_version')}")
+    for asset in assets[:4]:
+        try:
+            with urllib.request.urlopen(f"{url}/{asset}", timeout=5) as r:
+                add(f"asset:{asset}", r.status == 200, f"status={r.status}")
+        except Exception as exc:
+            add(f"asset:{asset}", False, str(exc))
+
+    all_ok = all(c["ok"] for c in checks)
+    out = {
+        "run_id": args.run_id,
+        "url": url,
+        "build_version": state.get("build_version"),
+        "git_sha": state.get("git_sha"),
+        "seed_mode": state.get("seed_mode"),
+        "artifacts_dir": state.get("artifacts_dir"),
+        "healthy": all_ok,
+        "checks": checks,
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0 if all_ok else 1
+
+
+def _find_playwright_python() -> str:
+    for cand in PLAYWRIGHT_PY_CANDIDATES:
+        if not cand or not Path(cand).is_file():
+            continue
+        res = subprocess.run([cand, "-c", "import playwright.sync_api"], capture_output=True)
+        if res.returncode == 0:
+            return cand
+    raise SystemExit(
+        "Playwright is not available in any known Python interpreter. "
+        "Set JWORLD_PLAYWRIGHT_PYTHON or install playwright in ~/.venvs/main."
+    )
+
+
+def _run_browser_inside_playwright(args: argparse.Namespace) -> int:
+    from playwright.sync_api import sync_playwright  # type: ignore
+
+    state = load_state(args.run_id)
+    base_url = state["url"]
+    artifacts_root = Path(state["artifacts_dir"])
+    feat_dir = artifacts_root / re.sub(r"[^A-Za-z0-9._-]", "_", args.feature)
+    feat_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.viewport == "desktop":
+        vw, vh, mobile = 1440, 900, False
+    elif args.viewport == "mobile":
+        vw, vh, mobile = 390, 844, True
+    else:
+        w_s, h_s = args.viewport.lower().split("x", 1)
+        vw, vh = int(w_s), int(h_s)
+        mobile = vw <= 500
+
+    steps_raw = sys.stdin.read() if args.steps_json == "-" else args.steps_json
+    steps: list[dict[str, Any]] = json.loads(steps_raw) if steps_raw else []
+
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    failed_requests: list[dict[str, Any]] = []
+    trace: list[dict[str, Any]] = []
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            ctx = browser.new_context(
+                viewport={"width": vw, "height": vh},
+                has_touch=mobile,
+                is_mobile=mobile,
+            )
+            page = ctx.new_page()
+            # Isolate third-party analytics script so offline verification has zero external network noise.
+            page.route("https://analytics.kangupiao.cn/**", lambda route: route.fulfill(status=200, content_type="application/javascript", body="window.umami={track:()=>{}};"))
+            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.on(
+                "response",
+                lambda r: failed_requests.append({"status": r.status, "url": r.url})
+                if r.status >= 400 and "analytics.kangupiao.cn" not in r.url
+                else None,
+            )
+
+            target_url = f"{base_url}{args.path}"
+            resp = page.goto(target_url, wait_until="networkidle", timeout=30000)
+            page.wait_for_function("document.documentElement.classList.contains('ready')", timeout=15000)
+            page.wait_for_timeout(400)
+            trace.append({"action": "goto", "url": target_url, "status": resp.status if resp else None})
+
+            def locate(step: dict[str, Any]):
+                if "role" in step:
+                    kw: dict[str, Any] = {}
+                    if "name" in step:
+                        kw["name"] = step["name"]
+                    if step.get("exact"):
+                        kw["exact"] = True
+                    loc = page.get_by_role(step["role"], **kw)
+                elif "selector" in step:
+                    loc = page.locator(step["selector"])
+                else:
+                    raise ValueError(f"Step needs 'role' or 'selector': {step}")
+                idx = step.get("nth", 0)
+                return loc.nth(idx)
+
+            for i, step in enumerate(steps):
+                act = step["action"]
+                rec: dict[str, Any] = {"step": i + 1, "action": act}
+                if act == "click":
+                    loc = locate(step)
+                    loc.scroll_into_view_if_needed()
+                    loc.click(timeout=10000)
+                    page.wait_for_timeout(int(step.get("wait_ms", 250)))
+                    rec["target"] = step.get("name") or step.get("selector")
+                elif act == "hover":
+                    loc = locate(step)
+                    loc.scroll_into_view_if_needed()
+                    box = loc.bounding_box()
+                    assert box, f"No bounding box for hover target: {step}"
+                    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                    page.wait_for_timeout(int(step.get("wait_ms", 250)))
+                    rec["target"] = step.get("name") or step.get("selector")
+                elif act == "drag":
+                    loc = locate(step)
+                    loc.scroll_into_view_if_needed()
+                    box = loc.bounding_box()
+                    assert box, f"No bounding box for drag target: {step}"
+                    dx = float(step.get("dx", -220))
+                    dy = float(step.get("dy", 0))
+                    sx = box["x"] + box["width"] * 0.65
+                    sy = box["y"] + box["height"] * 0.5
+                    page.mouse.move(sx, sy)
+                    page.mouse.down()
+                    page.mouse.move(sx + dx, sy + dy, steps=10)
+                    page.mouse.up()
+                    page.wait_for_timeout(int(step.get("wait_ms", 250)))
+                    rec["dx"] = dx
+                    rec["dy"] = dy
+                elif act == "press":
+                    page.keyboard.press(step["key"])
+                    page.wait_for_timeout(int(step.get("wait_ms", 200)))
+                    rec["key"] = step["key"]
+                elif act == "wait":
+                    ms = int(step.get("ms", 300))
+                    page.wait_for_timeout(ms)
+                    rec["ms"] = ms
+                elif act == "goto":
+                    sub = step["path"]
+                    page.goto(f"{base_url}{sub}", wait_until="networkidle", timeout=30000)
+                    page.wait_for_function("document.documentElement.classList.contains('ready')", timeout=15000)
+                    page.wait_for_timeout(int(step.get("wait_ms", 400)))
+                    rec["path"] = sub
+                elif act == "assert_visible":
+                    loc = locate(step)
+                    ok = loc.is_visible()
+                    rec["ok"] = ok
+                    if not ok:
+                        raise AssertionError(f"Expected visible: {step}")
+                elif act == "assert_hidden":
+                    loc = locate(step)
+                    ok = not loc.is_visible()
+                    rec["ok"] = ok
+                    if not ok:
+                        raise AssertionError(f"Expected hidden: {step}")
+                elif act == "assert_text":
+                    loc = locate(step)
+                    txt = (loc.text_content() or "").strip()
+                    want = step["contains"]
+                    rec["text"] = txt[:160]
+                    if want not in txt:
+                        raise AssertionError(f"Expected {want!r} in {txt!r}")
+                elif act == "assert_eval":
+                    val = page.evaluate(step["expr"])
+                    rec["result"] = val
+                    if not val:
+                        raise AssertionError(f"assert_eval returned falsy ({val!r}) for: {step['expr']}")
+                elif act == "aria_snapshot":
+                    loc = locate(step) if ("role" in step or "selector" in step) else page.locator("body")
+                    snap = loc.aria_snapshot()
+                    fname = step.get("file", f"step-{i+1}.aria.txt")
+                    out_p = feat_dir / fname
+                    out_p.write_text(snap + "\n", encoding="utf-8")
+                    rec["file"] = str(out_p)
+                    rec["lines"] = len(snap.splitlines())
+                elif act == "screenshot":
+                    fname = step.get("file", f"step-{i+1}.png")
+                    out_p = feat_dir / fname
+                    page.screenshot(path=str(out_p), full_page=bool(step.get("full_page", False)))
+                    rec["file"] = str(out_p)
+                else:
+                    raise ValueError(f"Unknown browser step action: {act}")
+                trace.append(rec)
+
+            overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+            summary = {
+                "run_id": args.run_id,
+                "feature": args.feature,
+                "viewport": f"{vw}x{vh}",
+                "url": page.url,
+                "overflow": overflow,
+                "console_errors": console_errors,
+                "page_errors": page_errors,
+                "failed_requests": failed_requests,
+                "steps": trace,
+                "artifacts_dir": str(feat_dir),
+            }
+            trace_file = feat_dir / f"{args.trace_name}.json"
+            trace_file.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            ctx.close()
+            if overflow or console_errors or page_errors or failed_requests:
+                return 1
+            return 0
+        finally:
+            browser.close()
+
+
+def cmd_browser(args: argparse.Namespace) -> int:
+    try:
+        import playwright.sync_api  # noqa: F401
+        return _run_browser_inside_playwright(args)
+    except ImportError:
+        py = _find_playwright_python()
+        if Path(py).resolve() == Path(sys.executable).resolve():
+            raise
+        steps_payload = sys.stdin.read() if args.steps_json == "-" else args.steps_json
+        cmd = [
+            py,
+            str(Path(__file__).resolve()),
+            "browser",
+            "--run-id", args.run_id,
+            "--feature", args.feature,
+            "--viewport", args.viewport,
+            "--path", args.path,
+            "--trace-name", args.trace_name,
+            "--steps-json", "-",
+        ]
+        res = subprocess.run(cmd, input=steps_payload, text=True)
+        return res.returncode
+
+
+def cmd_cli(args: argparse.Namespace) -> int:
+    cmd = list(args.cmd)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        raise SystemExit("Provide a command after `--`.")
+    cwd = Path(args.cwd) if args.cwd else REPO_ROOT
+    t0 = time.monotonic()
+    res = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    elapsed = round(time.monotonic() - t0, 3)
+    out = {
+        "cmd": cmd,
+        "cwd": str(cwd),
+        "returncode": res.returncode,
+        "elapsed_s": elapsed,
+        "stdout": res.stdout,
+        "stderr": res.stderr,
+    }
+    if args.run_id and args.feature:
+        state = load_state(args.run_id)
+        feat_dir = Path(state["artifacts_dir"]) / re.sub(r"[^A-Za-z0-9._-]", "_", args.feature)
+        feat_dir.mkdir(parents=True, exist_ok=True)
+        p = feat_dir / f"{args.name}.cli.json"
+        p.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        out["artifact_file"] = str(p)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return res.returncode
+
+
+def cmd_cleanup(args: argparse.Namespace) -> int:
+    state = load_state(args.run_id)
+    pid = int(state.get("pid", 0))
+    stopped = False
+    if pid_alive(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        for _ in range(30):
+            if not pid_alive(pid):
+                stopped = True
+                break
+            time.sleep(0.1)
+        if not stopped and pid_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            time.sleep(0.1)
+        stopped = not pid_alive(pid)
+    else:
+        stopped = True
+
+    # Remove scratch dist & server log; NEVER remove artifacts_dir.
+    dist_dir = Path(state["dist_dir"])
+    if dist_dir.exists() and str(dist_dir).startswith(str(STATE_PREFIX)):
+        shutil.rmtree(dist_dir, ignore_errors=True)
+    log_path = Path(state.get("log_path", ""))
+    if log_path.is_file():
+        log_path.unlink(missing_ok=True)
+
+    state["cleaned_at"] = dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+    state["pid_stopped"] = stopped
+    save_state(args.run_id, state)
+
+    artifacts_dir = Path(state["artifacts_dir"])
+    surviving = sorted(str(p) for p in artifacts_dir.rglob("*") if p.is_file()) if artifacts_dir.is_dir() else []
+    print(
+        json.dumps(
+            {
+                "run_id": args.run_id,
+                "pid": pid,
+                "pid_stopped": stopped,
+                "dist_removed": not dist_dir.exists(),
+                "artifacts_dir": str(artifacts_dir),
+                "surviving_artifacts": surviving,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0 if stopped else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="control-jworld", description="Verification harness for jimmy-world.")
+    sub = parser.add_subparsers(dest="sub", required=True)
+
+    p_launch = sub.add_parser("launch", help="Build web/, seed disposable v2 data, start isolated server.")
+    p_launch.add_argument("--run-id", default=f"run-{os.getpid()}", help="Unique run identifier for isolation.")
+    p_launch.add_argument("--port", type=int, default=0, help="Port on 127.0.0.1 (0 = ephemeral free port).")
+    p_launch.add_argument("--live-data", action="store_true", help="Seed from live https://world.acity.me/data/ instead of offline fixture.")
+    p_launch.add_argument("--no-bundle", action="store_true", help="Pass --no-bundle to deploy/build_web.py.")
+    p_launch.set_defaults(func=cmd_launch)
+
+    p_doc = sub.add_parser("doctor", help="Read-only health check on a launched run.")
+    p_doc.add_argument("--run-id", required=True)
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_br = sub.add_parser("browser", help="Drive user actions in Chromium and save proof artifacts.")
+    p_br.add_argument("--run-id", required=True)
+    p_br.add_argument("--feature", required=True, help="Feature slug for artifact folder (e.g. stories-and-detail).")
+    p_br.add_argument("--viewport", default="desktop", help="desktop (1440x900), mobile (390x844), or WxH.")
+    p_br.add_argument("--path", default="/", help="Initial path/hash (e.g. / or /#e=2026-12-25-12&s=2).")
+    p_br.add_argument("--trace-name", default="trace", help="Trace JSON basename inside feature artifacts dir.")
+    p_br.add_argument("--steps-json", default="[]", help="JSON array of steps or '-' to read from stdin.")
+    p_br.set_defaults(func=cmd_browser)
+
+    p_cli = sub.add_parser("cli", help="Run a repo CLI command and capture stdout/stderr/exit code.")
+    p_cli.add_argument("--run-id", default="", help="Optional run ID to save transcript inside artifacts.")
+    p_cli.add_argument("--feature", default="", help="Optional feature folder for transcript.")
+    p_cli.add_argument("--name", default="command", help="Transcript filename stem.")
+    p_cli.add_argument("--cwd", default="", help="Working directory (defaults to repo root).")
+    p_cli.add_argument("cmd", nargs=argparse.REMAINDER)
+    p_cli.set_defaults(func=cmd_cli)
+
+    p_clean = sub.add_parser("cleanup", help="Stop only the server PID started by this run; preserve artifacts.")
+    p_clean.add_argument("--run-id", required=True)
+    p_clean.set_defaults(func=cmd_cleanup)
+
+    p_srv = sub.add_parser("_serve", help=argparse.SUPPRESS)
+    p_srv.add_argument("--dir", required=True)
+    p_srv.add_argument("--port", type=int, required=True)
+    p_srv.set_defaults(func=cmd_serve_internal)
+
+    args = parser.parse_args()
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

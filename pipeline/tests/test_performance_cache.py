@@ -174,22 +174,34 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
     html = (dist / "index.html").read_text(encoding="utf-8")
     assert 'data-countries-src="assets/countries.' in html
     assert 'data-bathy-src="assets/bathy.' in html
+    assert 'data-cities-src="assets/cities.' in html
     assert "vendor/d3-geo.min.js" not in html
     assert "css/app.css" not in html
-    assert "xmas" not in html.lower()
+    assert (dist / "favicon.ico").is_file() and (dist / "favicon.ico").stat().st_size > 0
+    for forbidden in ("xmas", "disasters", "gdacs"):
+        assert forbidden not in html.lower()
     css_file = dist / info["manifest"]["css/app.css"]
     assert "xmas" not in css_file.read_text(encoding="utf-8").lower()
     if info["bundled"]:
         assert 'src="assets/app.' in html
+        js_refs = [r for r in re.findall(r"assets/app\.[a-f0-9]+\.js", html)]
+        assert len(js_refs) == 1
+        app_js = (dist / js_refs[0]).read_text(encoding="utf-8").lower()
+        for forbidden in ("xmas", "disasters", "gdacs"):
+            assert forbidden not in app_js
 
     asset_refs = set(re.findall(r"assets/[A-Za-z0-9._-]+", html))
     assert asset_refs, "index.html 中未找到指纹资产"
+    initial_gz_bytes = len(gzip.compress(html.encode("utf-8"), compresslevel=9))
     for ref in asset_refs:
         p = dist / ref
         assert p.exists(), f"index.html 引用了不存在的资产: {ref}"
         if p.suffix in {".js", ".css", ".json"}:
             gz = p.with_name(p.name + ".gz")
             assert gz.exists() and gzip.decompress(gz.read_bytes()) == p.read_bytes()
+            if not ref.startswith(("assets/bathy.", "assets/cities.")):
+                initial_gz_bytes += gz.stat().st_size
+    assert initial_gz_bytes <= 180 * 1024, f"首屏核心 gzip 体积超预算: {initial_gz_bytes / 1024:.1f} KiB > 180 KiB"
 
     sw = (dist / "sw.js").read_text(encoding="utf-8")
     assert "__BUILD_VERSION__" not in sw
