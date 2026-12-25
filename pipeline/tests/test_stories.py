@@ -147,7 +147,6 @@ def test_filter_links():
 def test_data_summary_handles_null_layers():
     layers = {
         "quakes": [{"mag": 5.1, "place": "X", "place_zh": "某地"}],
-        "disasters": None,
         "chokepoints": [{"name_zh": "霍尔木兹海峡", "week": 10, "base": 8}],
         "yields": None,
         "fx": None,

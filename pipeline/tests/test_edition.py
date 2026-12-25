@@ -148,17 +148,18 @@ def test_load_previous_tolerates_bad_file(tmp_path: Path):
     assert ed.load_previous(tmp_path)["stories"][0]["id"] == 1
 
 
-# ---------------------------------------------------------------- 每日 7 档版次
+# ---------------------------------------------------------------- 每日 4 档版次
 
-def test_edition_id_aligns_to_seven_slots():
-    """00/05→00，06/08→06，09/11→09，12/14→12，15/17→15，18/20→18，21/23→21。"""
-    expected = {0: "00", 5: "00", 6: "06", 8: "06", 9: "09", 11: "09",
-                12: "12", 14: "12", 15: "15", 17: "15", 18: "18", 20: "18", 21: "21", 23: "21"}
+def test_edition_id_aligns_to_four_slots():
+    """00/07→08（早于首档回落 08），08/11→08，12/15→12，16/20→16，21/23→21。"""
+    expected = {0: "08", 7: "08", 8: "08", 11: "08",
+                12: "12", 15: "12", 16: "16", 20: "16", 21: "21", 23: "21"}
     for hour, slot in expected.items():
         now = datetime(2026, 11, 24, hour, 30, tzinfo=config.BEIJING)
         assert config.edition_id(now) == f"2026-11-24-{slot}", f"hour={hour}"
     # 跨时区输入也按北京时间对齐：UTC 16:30 = 北京次日 00:30
-    assert config.edition_id(datetime(2026, 11, 23, 16, 30, tzinfo=timezone.utc)) == "2026-11-24-00"
+    assert config.edition_id(datetime(2026, 11, 23, 16, 30, tzinfo=timezone.utc)) == "2026-11-24-08"
+    assert config.EDITION_SLOTS == (8, 12, 16, 21)
 
 
 def test_edition_kind_old_and_new_formats():
@@ -215,8 +216,8 @@ def test_update_index_sorts_mixed_ids(tmp_path: Path):
     ]
 
 
-def test_index_max_is_210():
-    assert config.INDEX_MAX == 210
+def test_index_max_is_120():
+    assert config.INDEX_MAX == 120
 
 
 def test_thread_note_report_clock_stripped_in_gate_and_history():

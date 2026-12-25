@@ -89,7 +89,7 @@ def apply_first_seen(
 ) -> None:
     """同一件事沿用上一版的 first_seen 与 event_key；新事件用本版生成时间。
 
-    event_key 是跨版次稳定的事件标识（RSS guid 用它，同一件事 7 档版次只推一次）：
+    event_key 是跨版次稳定的事件标识（RSS guid 用它，同一件事 4 档版次只推一次）：
     新事件 = 本版生成时间#重排前序号（版内唯一即可）；上一版没有 event_key 的旧事件沿用旧 guid「版次:序号」。
     上一版的 first_seen 若晚于本版 generated（时钟回拨/乱序跑批），钳到 generated，保证 first_seen <= generated。
     """

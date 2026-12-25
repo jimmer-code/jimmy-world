@@ -63,7 +63,6 @@ def make_edition() -> dict:
         ],
         "data": {
             "quakes": [],
-            "disasters": [],
             "chokepoints": [],
             "yields": None,
             "fx": None,

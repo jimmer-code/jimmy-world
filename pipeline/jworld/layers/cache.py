@@ -8,7 +8,7 @@ from .. import config
 from .base import _parse_when
 from .chokepoints import CHOKEPOINT_ZH
 # 低频数据层磁盘 TTL 缓存：yields/chokepoints/us_macro 按秒过期；ashare 只复用当日收盘快照。
-# markets/fx/quakes/disasters/calendar 每轮实时抓，不进缓存。
+# markets/fx/quakes/calendar 每轮实时抓，不进缓存。
 LAYER_CACHE_TTL_S = {"yields": 4 * 3600, "chokepoints": 6 * 3600, "us_macro": 6 * 3600}
 _LAYER_CACHEABLE = frozenset(LAYER_CACHE_TTL_S) | {"ashare"}
 def _layer_cache_dir(cache_dir=None) -> Path | None:
@@ -64,7 +64,7 @@ def _layer_cache_write(cache_dir: Path | None, name: str, data, now: datetime) -
         pass
 def _valid_previous(name: str, value) -> bool:
     if not value: return False
-    if name not in {"quakes", "disasters", "calendar", "fed_rates"}: return True
+    if name not in {"quakes", "calendar", "fed_rates"}: return True
     stamp = value.get("asof") if isinstance(value, dict) else None
     if not stamp and isinstance(value, list) and value:
         stamp = value[0].get("time") if isinstance(value[0], dict) else None

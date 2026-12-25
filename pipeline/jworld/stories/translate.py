@@ -1,4 +1,4 @@
-"""灾难与日程的汉化：地震/GDACS 地名、经济日程与美联储讲话。"""
+"""地震地名、经济日程与美联储讲话的汉化。"""
 
 from __future__ import annotations
 
@@ -9,39 +9,28 @@ from ..llm import LLMClient, LLMError
 from .context import _log
 
 
-def translate_hazards(client: LLMClient, quakes: Sequence[dict], disasters: Sequence[dict]) -> tuple[list[dict], list[dict]]:
-    """一次调用翻译地震和 GDACS 灾害，预警等级用固定中文映射。"""
-    if not quakes and not disasters:
-        return [], []
+def translate_hazards(client: LLMClient, quakes: Sequence[dict]) -> list[dict]:
+    """批量翻译地震英文地名。"""
+    if not quakes:
+        return []
     quake_places = sorted({q.get("place") for q in quakes if q.get("place")})
-    hazard_names = sorted({(d.get("name") or "") for d in disasters if d.get("name")})
-    countries = sorted({(d.get("country") or "") for d in disasters if d.get("country")})
     mapping = {}
-    if quake_places or hazard_names or countries:
-        prompt = {"quakes": quake_places, "disasters": hazard_names, "countries": countries}
+    if quake_places:
         try:
             doc = client.chat_json(
-                "把输入中的英文地震地名和灾害名称、国家名翻成自然简体中文。只输出 JSON："
-                "{\"quakes\":{英文:中文},\"disasters\":{英文:中文},\"countries\":{英文:中文}}",
-                json.dumps(prompt, ensure_ascii=False), "hazards-zh",
+                "把输入中的英文地震地名翻成自然简体中文。只输出 JSON："
+                "{\"quakes\":{英文:中文}}",
+                json.dumps({"quakes": quake_places}, ensure_ascii=False), "hazards-zh",
             )
             mapping = doc if isinstance(doc, dict) else {}
         except LLMError as exc:
-            _log(f"  layers: 灾害翻译失败（{exc}）")
+            _log(f"  layers: 地震翻译失败（{exc}）")
     qout = []
     for quake in quakes:
         item = dict(quake)
         item["place_zh"] = (mapping.get("quakes") or {}).get(item.get("place")) or item.get("place_zh") or None
         qout.append(item)
-    dout = []
-    levels = {"Red": "红色预警", "Orange": "橙色预警", "Green": "绿色关注"}
-    for disaster in disasters:
-        item = dict(disaster)
-        item["name_zh"] = (mapping.get("disasters") or {}).get(item.get("name")) or item.get("name") or ""
-        item["country_zh"] = (mapping.get("countries") or {}).get(item.get("country")) or item.get("country") or ""
-        item["level_zh"] = levels.get(item.get("level"), item.get("level") or "")
-        dout.append(item)
-    return qout, dout
+    return qout
 
 
 _CALENDAR_TERMS = {

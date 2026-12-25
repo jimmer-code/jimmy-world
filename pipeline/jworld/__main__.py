@@ -8,7 +8,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import config, edition as edition_mod, images, layers, news, news_store, seo_pages, stories, validate
+from . import config, edition as edition_mod, images, layers, news, news_store, stories, validate
 from .geo import Geo
 from .kit import log
 from .llm import LLMClient, prune_cache_dir
@@ -60,11 +60,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         log(f"layers: {name} = {'null' if value is None else 'ok'}")
 
     client = LLMClient()
-    q_zh, d_zh = stories.translate_hazards(client, layer_data.get("quakes") or [], layer_data.get("disasters") or [])
+    q_zh = stories.translate_hazards(client, layer_data.get("quakes") or [])
     if layer_data.get("quakes") is not None:
         layer_data["quakes"] = q_zh
-    if layer_data.get("disasters") is not None:
-        layer_data["disasters"] = d_zh
     if layer_data.get("calendar") is not None:
         layer_data["calendar"] = stories.translate_calendar(client, layer_data["calendar"])
 
@@ -92,6 +90,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         "deep_stories": result.get("deep_stories", 0),
         "ok_feeds": ok_feeds,
     }
+    if isinstance(result.get("delta"), dict):
+        stats["delta"] = result["delta"]
     doc = edition_mod.build_edition(
         edition=edition_id,
         generated=generated,
@@ -138,8 +138,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     removed = edition_mod.prune_editions(out_dir)
     if removed:
         log(f"清理旧版次 {len(removed)} 个")
-    seo_info = seo_pages.write_seo_site(out_dir, doc)
-    log(f"seo: 生成 {seo_info['written']} 个静态文件，sitemap {seo_info['sitemap_urls']} 条 URL")
+    pruned_imgs = images.prune_images(out_dir)
+    if pruned_imgs:
+        log(f"清理孤立配图 {pruned_imgs} 个")
 
     regions = Counter(s["region"] for s in result["stories"])
     log("各地区事件数：" + "、".join(f"{k} {v}" for k, v in sorted(regions.items())))
@@ -171,40 +172,18 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1
 
 
-def cmd_seo(args: argparse.Namespace) -> int:
-    out_dir = Path(args.out)
-    ed_path = Path(args.edition) if args.edition else out_dir / edition_mod.LATEST
-    doc = edition_mod.read_json(ed_path)
-    if not isinstance(doc, dict):
-        print(f"错误：找不到有效版次 JSON：{ed_path}")
-        return 1
-    info = seo_pages.write_seo_site(out_dir, doc, site_url=args.site_url)
-    if args.template and args.home_out and Path(args.template).is_file():
-        seo_pages.inject_home_file(args.template, ed_path, args.home_out, site_url=args.site_url)
-    print(f"seo 完成：written={info['written']} sitemap_urls={info['sitemap_urls']}")
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jworld", description="今日世界数据流水线")
     sub = parser.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("run", help="跑完整一轮，写版次 JSON")
     run.add_argument("--out", required=True, help="输出目录（写 latest.json / editions/ / index.json）")
-    run.add_argument("--edition", help="手动指定版次 id（默认按北京时间 align 到 7 档）")
+    run.add_argument("--edition", help="手动指定版次 id（默认按北京时间 align 到 4 档）")
     run.set_defaults(func=cmd_run)
 
     val = sub.add_parser("validate", help="校验一份版次 JSON")
     val.add_argument("file")
     val.set_defaults(func=cmd_validate)
-
-    seo = sub.add_parser("seo", help="基于现存版次生成 seo/ 静态页并可选注入首页模板")
-    seo.add_argument("--out", required=True)
-    seo.add_argument("--edition")
-    seo.add_argument("--site-url", default=seo_pages.DEFAULT_SITE_URL)
-    seo.add_argument("--template")
-    seo.add_argument("--home-out")
-    seo.set_defaults(func=cmd_seo)
     return parser
 
 

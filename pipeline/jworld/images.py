@@ -7,6 +7,7 @@ import io
 import json
 import os
 import threading
+import time
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -238,3 +239,46 @@ def attach(stories: list[dict], rss_images: dict[str, str], out_dir: Path) -> di
             story["img"] = img
             ok += 1
     return {"img_ok": ok, "img_cache": cache_hits, "img_dropped": dropped}
+
+
+def _collect_img_refs(doc: object, refs: set[str]) -> None:
+    if not isinstance(doc, dict):
+        return
+    for story in doc.get("stories") or []:
+        img = story.get("img") if isinstance(story, dict) else None
+        if not isinstance(img, dict):
+            continue
+        for key in ("src", "sm", "lg"):
+            name = _basename(img.get(key))
+            if name:
+                refs.add(name)
+
+
+def prune_images(out_dir: str | Path, min_age_hours: float = 24.0) -> int:
+    """删除 out_dir/img/ 下未被 latest.json 或 editions/*.json 引用且超过 min_age_hours 的 .webp 文件。"""
+    out_dir = Path(out_dir)
+    img_dir = out_dir / "img"
+    if not img_dir.is_dir():
+        return 0
+    refs: set[str] = set()
+    latest = out_dir / "latest.json"
+    ed_dir = out_dir / "editions"
+    sources = ([latest] if latest.is_file() else []) + (sorted(ed_dir.glob("*.json")) if ed_dir.is_dir() else [])
+    for path in sources:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 0
+        _collect_img_refs(doc, refs)
+    cutoff = time.time() - max(0.0, float(min_age_hours)) * 3600.0
+    removed = 0
+    for path in img_dir.glob("*.webp"):
+        if not path.is_file() or path.name in refs:
+            continue
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+                removed += 1
+        except OSError:
+            continue
+    return removed

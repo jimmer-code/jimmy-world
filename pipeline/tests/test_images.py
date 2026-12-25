@@ -227,3 +227,72 @@ def test_cache_entry_without_hd_variant_is_refetched(tmp_path, cache_dir, monkey
 
     assert image_calls == [rss_url, rss_url]
     assert second["img"]["lg"].endswith("-1280.webp")
+
+
+def test_prune_images_keeps_referenced_and_recent_deletes_old_orphans(tmp_path):
+    import os
+    import time
+
+    out = tmp_path / "out"
+    assert images.prune_images(out) == 0
+
+    img_dir = out / "img"
+    ed_dir = out / "editions"
+    img_dir.mkdir(parents=True)
+    ed_dir.mkdir(parents=True)
+
+    old_ts = time.time() - 48 * 3600
+    fresh_ts = time.time() - 2 * 3600
+
+    def touch(name: str, mtime: float) -> Path:
+        p = img_dir / name
+        p.write_bytes(b"webp")
+        os.utime(p, (mtime, mtime))
+        return p
+
+    keep_latest = [touch(f"aaaaaaaaaaaa{suf}.webp", old_ts) for suf in ("", "-320", "-1280")]
+    keep_ed = [touch(f"bbbbbbbbbbbb{suf}.webp", old_ts) for suf in ("", "-320", "-1280")]
+    keep_recent = touch("cccccccccccc.webp", fresh_ts)
+    keep_non_webp = touch("readme.txt", old_ts)
+    orphan_old = [touch(f"dddddddddddd{suf}.webp", old_ts) for suf in ("", "-320", "-1280")]
+
+    (out / "latest.json").write_text(json.dumps({
+        "stories": [{"img": {
+            "src": "data/img/aaaaaaaaaaaa.webp",
+            "sm": "data/img/aaaaaaaaaaaa-320.webp",
+            "lg": "data/img/aaaaaaaaaaaa-1280.webp",
+        }}]
+    }))
+    (ed_dir / "2026-12-01-08.json").write_text(json.dumps({
+        "stories": [{"img": {
+            "src": "data/img/bbbbbbbbbbbb.webp",
+            "sm": "data/img/bbbbbbbbbbbb-320.webp",
+            "lg": "data/img/bbbbbbbbbbbb-1280.webp",
+        }}]
+    }))
+
+    assert images.prune_images(out, min_age_hours=24.0) == 3
+    for p in keep_latest + keep_ed + [keep_recent, keep_non_webp]:
+        assert p.exists(), f"{p.name} 不应被删"
+    for p in orphan_old:
+        assert not p.exists(), f"{p.name} 应被清理"
+
+
+def test_prune_images_aborts_safely_on_corrupt_edition_json(tmp_path):
+    import os
+    import time
+
+    out = tmp_path / "out"
+    img_dir = out / "img"
+    ed_dir = out / "editions"
+    img_dir.mkdir(parents=True)
+    ed_dir.mkdir(parents=True)
+
+    old_ts = time.time() - 72 * 3600
+    orphan = img_dir / "eeeeeeeeeeee.webp"
+    orphan.write_bytes(b"webp")
+    os.utime(orphan, (old_ts, old_ts))
+    (ed_dir / "broken.json").write_text("{invalid")
+
+    assert images.prune_images(out, min_age_hours=24.0) == 0
+    assert orphan.exists()

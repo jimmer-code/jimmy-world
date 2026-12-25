@@ -27,3 +27,20 @@ def test_fetch_layers_failure_becomes_none(monkeypatch):
     out = layers.fetch_layers(log=False)
     assert out["quakes"] is None
     assert isinstance(out["derived_facts"], dict)
+
+
+def test_disasters_gdacs_removed_and_optional_in_schema():
+    from jworld import validate
+    from jworld.layers import hazards, runner
+    from tests.testdata import make_edition
+
+    assert not hasattr(hazards, "disasters")
+    assert all(spec.name != "disasters" for spec in runner.LAYERS)
+    assert all(name != "GDACS" for name, _ in runner.LAYER_SOURCES)
+
+    doc = make_edition()
+    assert "disasters" not in doc["data"]
+    assert validate.validate_edition(doc) == []
+
+    doc["stats"]["delta"] = {"new": 3, "updated": 2}
+    assert validate.validate_edition(doc) == []

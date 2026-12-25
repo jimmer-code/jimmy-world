@@ -102,30 +102,25 @@ def _parse_item(xml_text: str):
     return ET.fromstring(xml_text)
 
 
-# ---------------------------------------------------------------- #25 灾害翻译
+# ---------------------------------------------------------------- #25 地震翻译
 @FAST
 @given(st.lists(st.dictionaries(st.text(min_size=0, max_size=4), st.text(max_size=8), max_size=2), max_size=0))
 def test_bug25_translate_hazards_empty_inputs_make_no_calls(quakes):
-    # Bug #25 (8dc3aad) stories/translate.py:translate_hazards：没有灾害数据时不得调用 LLM
+    # Bug #25 (8dc3aad) stories/translate.py:translate_hazards：没有地震数据时不得调用 LLM
     client = FakeLLM()
-    assert translate_hazards(client, quakes, quakes) == ([], [])
+    assert translate_hazards(client, quakes) == []
     assert client.calls == []
 
 
 @FAST
-@given(safe_cjk, safe_cjk, st.sampled_from(("Red", "Orange", "Green", "Grey")))
-def test_bug25_translate_hazards_keeps_existing_chinese(place_zh, name_zh, level):
-    # Bug #25 (8dc3aad)：已是中文的地名/灾害名/国家名原样保留；预警等级走固定映射，不依赖模型
+@given(safe_cjk)
+def test_bug25_translate_hazards_keeps_existing_chinese(place_zh):
+    # Bug #25 (8dc3aad)：已是中文的地名原样保留，不原地修改输入
     client = FakeLLM(default={})
     quake = {"place": "Somewhere", "place_zh": place_zh}
-    disaster = {"name": name_zh, "name_zh": name_zh, "country": name_zh,
-                "country_zh": name_zh, "level": level}
-    qout, dout = translate_hazards(client, [quake], [disaster])
+    qout = translate_hazards(client, [quake])
     assert qout[0]["place_zh"] == place_zh
-    assert dout[0]["name_zh"] == name_zh and dout[0]["country_zh"] == name_zh
-    expected = {"Red": "红色预警", "Orange": "橙色预警", "Green": "绿色关注"}.get(level, level)
-    assert dout[0]["level_zh"] == expected
-    assert qout[0] is not quake and dout[0] is not disaster
+    assert qout[0] is not quake
 
 
 # ---------------------------------------------------------------- #29 滚动标题库
@@ -984,7 +979,7 @@ def test_bug56_edition_slot_and_kind_follow_beijing_clock(now, slot_hour, kind_h
     edition_id = config.edition_id(now)
     suffix = edition_id.rsplit("-", 1)[-1]
     assert int(suffix) in config.EDITION_SLOTS
-    assert int(suffix) == max(s for s in config.EDITION_SLOTS if s <= local.hour)
+    assert int(suffix) == max((s for s in config.EDITION_SLOTS if s <= local.hour), default=config.EDITION_SLOTS[0])
     assert edition_id.startswith(local.date().isoformat())
     assert config.edition_kind(f"2026-11-29-{kind_hour:02d}") == ("am" if kind_hour < 12 else "pm")
     assert config.edition_kind("2026-11-29-am") == "am"

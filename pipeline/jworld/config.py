@@ -115,12 +115,12 @@ DEEP_STORIES = int(os.environ.get("JW_DEEP_STORIES", "12"))
 DOMESTIC_SLOT_MIN = float(os.environ.get("JW_DOMESTIC_SLOT_MIN", "75"))
 THREAD_LEAD_IMP_GAP = float(os.environ.get("JW_THREAD_LEAD_IMP_GAP", "5"))  # 同主线重要度领先 ≥ 此值的事件直接当代表
 
-INDEX_MAX = 210  # index.json 最多保留版次（30 天 × 每天 7 版）
+INDEX_MAX = 120  # index.json 最多保留版次（30 天 × 每天 4 版）
 RETENTION_DAYS = 45  # editions/ 保留天数
 HISTORY_MAX = 6  # 主线 history 最多条数
 
 BEIJING = timezone(timedelta(hours=8))
-EDITION_SLOTS = (0, 6, 9, 12, 15, 18, 21)  # 每天 7 个版次档位（北京时间小时）
+EDITION_SLOTS = (8, 12, 16, 21)  # 每天 4 个版次档位（北京时间小时：08 盘前 / 12 午盘 / 16 收盘 / 21 美股盘前）
 REGIONS = ("asia", "europe", "mideast", "africa", "americas", "oceania", "global")
 CATS = ("conflict", "politics", "economy", "tech", "disaster", "society", "science")
 LINK_KINDS = ("cause", "same_thread", "market", "response")

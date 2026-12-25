@@ -19,7 +19,7 @@ from .facts import compute_derived_facts
 from .fed_hawk_dove import fed_hawk_dove
 from .fed_rates import fed_rates
 from .fx import fx
-from .hazards import disasters, quakes
+from .hazards import quakes
 from .markets import markets
 from .us_macro import us_macro
 from .yields import yields
@@ -29,7 +29,6 @@ class LayerSpec(NamedTuple):
     kind: str
 LAYERS = [
     LayerSpec("quakes", quakes, "list"),
-    LayerSpec("disasters", disasters, "list"),
     LayerSpec("chokepoints", chokepoints, "list"),
     LayerSpec("yields", yields, "dict"),
     LayerSpec("fx", fx, "dict"),
@@ -82,7 +81,6 @@ LAYER_SOURCES = (
     ("panel.kangupiao.cn", lambda d: _get(d, "ashare", "turnover_source") == "panel"
         or _get(d, "ashare", "breadth", "source") == "panel" or bool(_get(d, "ashare", "national_team"))),
     ("USGS", lambda d: bool(d.get("quakes"))),
-    ("GDACS", lambda d: bool(d.get("disasters"))),
     ("IMF PortWatch", lambda d: bool(d.get("chokepoints"))),
     ("宏观边际 MacroMargin（美联储鹰鸽指数）", lambda d: bool(d.get("fed_hawk_dove"))),
 )

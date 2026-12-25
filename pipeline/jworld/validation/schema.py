@@ -260,14 +260,11 @@ def _check_fed_rates(fed_rates, err) -> None:
 
 
 def _check_data(data: dict, err) -> None:
-    for key in ("quakes", "disasters", "chokepoints", "yields", "fx"):
+    for key in ("quakes", "chokepoints", "yields", "fx"):
         if key not in data:
             err(f"data.{key} 缺失（抓不到就是 null）")
     _rows(data.get("quakes"), "data.quakes", err,
           (("mag", "lat", "lng"), _is_num, "必须是数字", True))
-    _rows(data.get("disasters"), "data.disasters", err,
-          (("type",), bool, "缺少 type", True),
-          (("level_zh",), lambda v: v is None or v in ("红色预警", "橙色预警", "绿色关注"), "不合法"))
     _rows(data.get("chokepoints"), "data.chokepoints", err,
           (("name", "name_zh"), bool, "缺少 name/name_zh", True),
           (("lag_days",), lambda v: v is None or (_is_int(v) and v >= 0), "必须是非负整数"))
@@ -354,7 +351,8 @@ def validate_edition(doc, geo: Geo | None = None, warnings: list[str] | None = N
         _check_obj(stats, "stats", err,
                    (("headlines", "feeds", "stories", "links"), _is_int, "必须是整数", True),
                    (("clusters", "jev_calls", "deep_stories", "gate_violations", "gate_fixed"),
-                    lambda v: _is_int(v) and v >= 0, "必须是非负整数"))
+                    lambda v: _is_int(v) and v >= 0, "必须是非负整数"),
+                   (("delta",), lambda v: v is None or isinstance(v, dict), "必须是对象或 null"))
     if not isinstance(doc.get("model"), str) or not doc["model"]:
         err("model 必须是非空字符串")
     headline = doc.get("headline")

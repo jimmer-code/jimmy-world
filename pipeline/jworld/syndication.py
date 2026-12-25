@@ -101,7 +101,7 @@ def _description(story: dict) -> str:
 
 
 def _guid(edition_id: str, story: dict) -> str:
-    """跨版次稳定：同一件事沿用 event_key，7 档版次只推一次；旧版次没有 event_key 时退回「版次:序号」。"""
+    """跨版次稳定：同一件事沿用 event_key，4 档版次只推一次；旧版次没有 event_key 时退回「版次:序号」。"""
     return str(story.get("event_key") or f"{edition_id}:{story.get('id')}")
 
 

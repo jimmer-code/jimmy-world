@@ -126,7 +126,7 @@ def test_collect_sources_used_follows_active_layers():
         "fx": {"rate": {"CNY": 7.1}, "usd": [{"code": "CNY"}]},
         "markets": {"commodities": [{"id": "brent"}], "indices": [{"id": "spx"}], "crypto": [{"id": "btc"}], "dxy": None},
         "ashare": {"trade_date": "2026-12-01", "turnover_source": "panel"},
-        "quakes": [{"mag": 5.1}], "disasters": [{"type": "TC"}], "chokepoints": [{"name": "Suez Canal"}],
+        "quakes": [{"mag": 5.1}], "chokepoints": [{"name": "Suez Canal"}],
     }
     full = [NEWS_SOURCE] + [name for name, _ in LAYER_SOURCES]
     assert collect_sources_used(data) == full
