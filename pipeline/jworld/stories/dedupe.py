@@ -120,7 +120,7 @@ def slot_overlap(a: dict, b: dict) -> float:
     return max(title_cover, full * 2)
 
 
-_SLOT_HIGH_OVERLAP = 0.5      # 同槽高重合：Jev 合并阈值放宽到 0.62
+_SLOT_HIGH_OVERLAP = 0.5      # 同槽高重合：Jev 合并阈值放宽（relation 0.65 / legacy 0.62）
 _SLOT_FALLBACK_OVERLAP = 0.6  # 无 Jev 时同槽确定性兜底合并（要求标题与正文都高度重合）
 
 
@@ -134,8 +134,8 @@ def dedupe_stories(
     jev: JevClient | None = None,
     store: StoryMetaStore | None = None,
 ) -> list[dict]:
-    """标题字面重合高的先合并；Jev 可用时再对相似候选对做语义仲裁（>=0.72 合并，同槽高重合 >=0.62）；
-    Jev 不可用时对同槽（同 iso3 + 同 cat）且核心实体高度重合的事件确定性兜底合并。"""
+    """标题字面重合高的先合并；Jev 可用时优先用 relation 语义仲裁（p_dup>=0.75，同槽高重合>=0.65），
+    旧版替身仅实现 adjudicate_merges 时回退 >=0.72 / >=0.62；无 Jev 时同槽高重合确定性兜底。"""
     store = store or default_store()
     out: list[dict] = []
     for story in sorted(stories, key=lambda s: (-_uncapped_importance_of(s, store), -_importance_of(s))):
@@ -162,15 +162,22 @@ def dedupe_stories(
     pairs.sort(key=lambda row: (not row[0], -row[1]))   # 同槽优先进仲裁队列
     pairs = pairs[: config.JEV_DEDUP_CAP]
     probs: dict = {}
+    use_relations = use_jev and hasattr(jev, "adjudicate_relations")
     if use_jev:
-        probs = jev.adjudicate_merges([(i, j, _dedupe_rep(out[i]), _dedupe_rep(out[j])) for _, _, i, j, _ in pairs])
+        jobs = [(i, j, _dedupe_rep(out[i]), _dedupe_rep(out[j])) for _, _, i, j, _ in pairs]
+        probs = jev.adjudicate_relations(jobs) if use_relations else jev.adjudicate_merges(jobs)
     alive = [True] * len(out)
     for same_slot, _, i, j, overlap in pairs:
         if not (alive[i] and alive[j]):
             continue
         if use_jev:
-            need = 0.62 if same_slot and overlap >= _SLOT_HIGH_OVERLAP else 0.72
-            prob = probs.get((i, j), 0.0)
+            if use_relations:
+                need = 0.65 if same_slot and overlap >= _SLOT_HIGH_OVERLAP else 0.75
+                raw = probs.get((i, j)) or {}
+                prob = float(raw.get("p_dup", 0.0)) if isinstance(raw, dict) else float(raw or 0.0)
+            else:
+                need = 0.62 if same_slot and overlap >= _SLOT_HIGH_OVERLAP else 0.72
+                prob = probs.get((i, j), 0.0)
             if prob < need:
                 continue
             why = f"{prob:.2f}"

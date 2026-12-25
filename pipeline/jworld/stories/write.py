@@ -334,7 +334,8 @@ def step_c(
             items[i].get("is_opinion") or is_opinion_title(items[i].get("title_en") or items[i].get("title"))
             for i in source_ids
         )
-        store.set(story, uncapped_importance=raw_imp, uncapped_importance_china=float(raw_china) if _is_num(raw_china) else None, all_opinion=all_opinion)
+        store.set(story, uncapped_importance=raw_imp, uncapped_importance_china=float(raw_china) if _is_num(raw_china) else None,
+                  all_opinion=all_opinion, article_type=best.get("article_type", "single_hard_news"), routine_event=bool(best.get("routine_event")))
         if story["sources_unique"] <= 1:
             cap = 45.0 if all_opinion else 56.0
             story["scores"]["importance"] = min(raw_imp, cap)

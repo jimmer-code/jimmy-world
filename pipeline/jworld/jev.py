@@ -49,10 +49,10 @@ _DIM_CRITERIA = {
     ],
     CHINA_INVESTOR_DIM: [
         "1 = no plausible transmission to A-shares, HK stocks, RMB, or China-relevant commodities/macro",
-        "2 = minor single-company or niche sector relevance for Chinese investors",
+        "2 = routine single-company or single-bank equity offering, filing, or niche sector item with limited systemic spillover",
         "3 = notable A-share/HK sector move, domestic regulatory/industry policy, or regional macro signal",
-        "4 = major A-share/HK index or capital-flow driver, PBOC/CSRC/State Council policy, Fed/US yield shift, or key commodity supply shock",
-        "5 = systemic shock repricing China equities, RMB, Chinese/US rates, or core Chinese supply chains",
+        "4 = major China macro/geopolitical shock (e.g. US-China trade truce extension or tariff escalation, US AI chip legislation/export controls), PBOC/CSRC/State Council policy, Fed/US yield shift, or key commodity supply shock",
+        "5 = systemic shock repricing China equities, RMB, Chinese/US rates, or core Chinese tech/energy/supply chains across the market",
     ],
 }
 _DIM_INSTRUCTIONS = {
@@ -165,7 +165,7 @@ def world_importance(dims: dict, *, sources_unique=2, intl_sources=1, single_blo
     raw = 0.55 * eff_im + 0.25 * eff_du + 0.20 * eff_ma
     floor = 0.88 if sources_unique >= 4 else 0.78
     mg = 1.0 if ma >= 2.4 else (floor if ma <= 1.8 else floor + (ma - 1.8) / 0.6 * (1.0 - floor))
-    base = max(0.0, min(84.0, (raw - 1.2) / 3.50 * 84.0)) * mg
+    base = max(0.0, min(84.0, (raw - 1.2) / 3.20 * 84.0)) * mg
     src_bonus = 4.2 * math.log2(max(1, min(sources_unique, 24)) / 2.0) if sources_unique >= 2 else -10.0
     intl_bonus = 2.2 * math.log2(max(1, min(intl_sources, 16))) if intl_sources >= 2 else (-5.0 if intl_sources == 0 else 0.0)
     bloc_pen = -12.0 if single_bloc else 0.0
@@ -181,10 +181,38 @@ def china_importance(dims: dict, china_relevance=0.0) -> float:
     eff = max(1.0, min(5.0, ci + 0.08 * max(0.0, min(ci, mk) - 2.5)))
     inv_du = min(du, ci + 0.5)
     raw = 0.54 * eff + 0.21 * inv_du + 0.25 * ma
-    base = max(0.0, min(100.0, (raw - 1.2) / 3.15 * 100.0)) * materiality_gate(ma)
+    base = max(0.0, min(100.0, (raw - 1.2) / 2.90 * 100.0)) * materiality_gate(ma)
     if china_relevance >= 0.60 and ma >= 2.6 and ci >= 2.6:
         base += 8.0 * ((china_relevance - 0.60) / 0.40)
     return round(max(0.0, min(100.0, base)), 1)
+
+
+ARTICLE_TYPE_CRITERIA = {
+    "single_hard_news": "single concrete hard-news event, policy enactment, geopolitical move, or major market shock",
+    "multi_topic_digest": "roundup, pre-market briefing, or multi-item digest combining multiple unrelated items (e.g. 美股盘前, 早报, 要闻汇总)",
+    "commentary_opinion": "opinion piece, editorial, media commentary, or retrospective analysis commenting on an already-known event (e.g. 媒体：XX实为新瓶装旧酒)",
+    "routine_admin_or_corp": "routine corporate financing completion, single-company filing, or periodic administrative statistic readout with limited systemic impact",
+    "pr_or_noise": "ceremonial state-media promotion, sports, celebrity, or trivial local item",
+}
+_RELATION_CRITERIA = {
+    "duplicate_or_subset": "Report A and Report B describe the same specific news event, or one report is a subset, update, or recap of the same concrete event.",
+    "distinct_related": "Report A and Report B are distinct news events that merely share a broad topic, country, company, or ongoing theme.",
+    "unrelated": "Report A and Report B cover unrelated events.",
+}
+_GROUNDING_CRITERIA = {
+    "faithful": "All concrete facts, numbers, entities, dates, and claims in the card are supported by the source material.",
+    "minor_extrapolation": "Core facts match the sources, with only mild wording synthesis or non-material contextual framing.",
+    "hallucinated_or_wrong": "The card invents unsupported numbers/facts, contradicts the sources, or conflates entities/events.",
+}
+_DELTA_CRITERIA = {
+    "material_development": "The current story reports a concrete new action, decision, figure, escalation, or reversal beyond the previous edition.",
+    "same_unchanged": "The current story essentially repeats the same facts or state already covered in the previous edition.",
+}
+_PHOTO_CRITERIA = {
+    "editorial_photo": "A clean, real editorial news photograph suitable as a story thumbnail.",
+    "logo_or_banner": "A corporate logo, graphic banner, text-heavy card, screenshot, or promotional poster.",
+    "broken_or_cluttered": "A corrupt, blank, blurry, heavily watermarked, or visually cluttered unusable image.",
+}
 
 
 class JevClient:
@@ -205,7 +233,7 @@ class JevClient:
     def available(self) -> bool:
         return bool(self.api_key)
 
-    def _key(self, state: str, questions: dict) -> Path:
+    def _key(self, state: str | list | dict, questions: dict) -> Path:
         digest = hashlib.sha256(json.dumps(
             {"model": self.model, "state": state, "questions": questions},
             ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
@@ -238,7 +266,7 @@ class JevClient:
                     pass
         return payload
 
-    def decide(self, state: str, questions: dict, tag: str = "") -> dict:
+    def decide(self, state: str | list | dict, questions: dict, tag: str = "") -> dict:
         path = self._key(state, questions)
         if path.exists():
             try:
@@ -304,6 +332,55 @@ class JevClient:
         return num / 100.0 if num > 1.0 else max(0.0, min(1.0, num))
 
     @staticmethod
+    def _choice(value) -> tuple[str | None, dict[str, float], float]:
+        """解析 Jev choice 原语 → (choice_key, normalized_probs_dict, confidence)。"""
+        if isinstance(value, str):
+            key = value.strip()
+            return (key, {key: 1.0}, 1.0) if key else (None, {}, 0.0)
+        if not isinstance(value, dict):
+            return None, {}, 0.0
+        raw_choice = value.get("choice")
+        choice_key = raw_choice.strip() if isinstance(raw_choice, str) and raw_choice.strip() else None
+        raw_probs = value.get("probabilities") or value.get("probs") or value.get("distribution")
+        probs: dict[str, float] = {}
+        if isinstance(raw_probs, dict):
+            for k, v in raw_probs.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0:
+                    probs[str(k)] = float(v)
+            total = sum(probs.values())
+            if total > 0:
+                probs = {k: round(v / total, 4) for k, v in probs.items()}
+            else:
+                probs = {}
+        if choice_key is None and probs:
+            choice_key = max(probs, key=probs.get)
+        elif choice_key is not None and not probs:
+            probs = {choice_key: 1.0}
+        raw_conf = value.get("confidence")
+        if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) and math.isfinite(raw_conf):
+            conf = max(0.0, min(1.0, float(raw_conf) / 100.0 if raw_conf > 1.0 else float(raw_conf)))
+        elif choice_key is not None and probs:
+            conf = probs.get(choice_key, max(probs.values()))
+        else:
+            conf = 1.0 if choice_key else 0.0
+        return choice_key, probs, round(conf, 4)
+
+    @staticmethod
+    def _score4(value, default: float = 2.5) -> float:
+        """Jev score 原语（4 档 0..3）→ 1.0..4.0 连续期望值。"""
+        if isinstance(value, dict):
+            raw = value.get("score")
+            if raw is None:
+                raw = value.get("position")
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return round(1.0 + max(0.0, min(3.0, float(raw))), 2)
+            value = value.get("value", value.get("choice"))
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            num = float(value)
+            return round(1.0 + num, 2) if 0.0 <= num <= 3.0 else round(max(1.0, min(4.0, num)), 2)
+        return default
+
+    @staticmethod
     def _importance(value) -> tuple[str, float]:
         """将 Jev score 原语（0..3）或文本档位转为 (label, 0..10 连续分)。"""
         labels = ("low", "medium", "high", "critical")
@@ -355,10 +432,17 @@ class JevClient:
     def adjudicate_merge(self, rep_a: str, rep_b: str) -> float:
         result = self.decide(
             f"Report A: {rep_a[:450]}\nReport B: {rep_b[:450]}",
-            {"same_event": {"type": "noul", "instructions": (
-                "Do Report A and Report B describe the exact same specific news event "
-                "(same concrete incident, decision, or announcement), rather than two separate "
-                "events that merely share a broad topic, country, or company?")}},
+            {"same_event": {
+                "type": "noul",
+                "instructions": (
+                    "Do Report A and Report B describe the exact same specific news event "
+                    "(same concrete incident, decision, or announcement), rather than two separate "
+                    "events that merely share a broad topic, country, or company?"),
+                "criteria": {
+                    "true": "Same concrete incident, decision, filing, or announcement.",
+                    "false": "Two separate events that only share a broad theme, country, or entity.",
+                },
+            }},
             "merge",
         )
         for key in ("same_event", "noul", "merge", "is_same"):
@@ -380,6 +464,50 @@ class JevClient:
                     out[futures[future]] = 0.0
         return out
 
+    def adjudicate_relation(self, rep_a: str, rep_b: str) -> dict:
+        """子集感知的语义关系判定：duplicate_or_subset / distinct_related / unrelated。"""
+        result = self.decide(
+            f"Report A: {rep_a[:450]}\nReport B: {rep_b[:450]}",
+            {"relation": {
+                "type": "choice",
+                "instructions": (
+                    "Classify the relationship between Report A and Report B. Treat one report that is "
+                    "a subset, follow-up recap, or narrower angle of the exact same concrete event as duplicate_or_subset."),
+                "criteria": _RELATION_CRITERIA,
+            }},
+            "relation",
+        )
+        if not result:
+            return {"relation": "unrelated", "probs": {}, "p_dup": 0.0}
+        if "relation" in result:
+            rel, probs, _ = self._choice(result["relation"])
+            rel = rel if rel in _RELATION_CRITERIA else "unrelated"
+            p_dup = probs.get("duplicate_or_subset", 1.0 if rel == "duplicate_or_subset" else 0.0)
+            return {"relation": rel, "probs": probs, "p_dup": round(max(0.0, min(1.0, p_dup)), 4)}
+        for key in ("same_event", "noul", "merge", "is_same"):
+            if key in result:
+                p_dup = round(self._prob(result[key], 0.0), 4)
+                return {
+                    "relation": "duplicate_or_subset" if p_dup >= 0.5 else "unrelated",
+                    "probs": {"duplicate_or_subset": p_dup, "unrelated": round(1.0 - p_dup, 4)},
+                    "p_dup": p_dup,
+                }
+        return {"relation": "unrelated", "probs": {}, "p_dup": 0.0}
+
+    def adjudicate_relations(self, pairs: list[tuple[int, int, str, str]]) -> dict[tuple[int, int], dict]:
+        """并发执行子集感知语义关系判定。"""
+        if not pairs or not self.available():
+            return {}
+        out: dict[tuple[int, int], dict] = {}
+        with ThreadPoolExecutor(max_workers=max(1, config.JEV_CONCURRENCY)) as pool:
+            futures = {pool.submit(self.adjudicate_relation, rep_a, rep_b): (a, b) for a, b, rep_a, rep_b in pairs}
+            for future in as_completed(futures):
+                try:
+                    out[futures[future]] = future.result()
+                except Exception:
+                    out[futures[future]] = {"relation": "unrelated", "probs": {}, "p_dup": 0.0}
+        return out
+
     @staticmethod
     def _label(importance_score: float) -> str:
         if importance_score >= 9.7:  # 新量程下仅近乎全维度拉满的系统性冲击
@@ -387,21 +515,47 @@ class JevClient:
         return "high" if importance_score >= 7.0 else "medium" if importance_score >= 5.0 else "low"
 
     @staticmethod
-    def _assemble(dims: dict, real: float, moving: float, china_rel: float) -> dict:
+    def _assemble(dims: dict, real: float, moving: float, china_rel: float,
+                  article_type: str = "single_hard_news", article_type_conf: float = 0.0,
+                  article_type_probs: dict[str, float] | None = None, confidence: float = 0.0) -> dict:
         imp_score = round(3.0 + weighted_importance(dims, china_relevance=china_rel) / 100.0 * 7.0, 2)
-        return {"is_real_news": real, "market_moving": moving, "china_relevance": china_rel, **dims,
-                "importance": JevClient._label(imp_score), "importance_score": imp_score}
+        return {
+            "is_real_news": real, "market_moving": moving, "china_relevance": china_rel, **dims,
+            "importance": JevClient._label(imp_score), "importance_score": imp_score,
+            "article_type": article_type, "article_type_conf": article_type_conf,
+            "article_type_probs": dict(article_type_probs) if article_type_probs else {},
+            "confidence": confidence,
+        }
 
     def score_clusters(self, clusters, items) -> list[dict]:
-        """一次 decide() 并行评估 4 个世界维度 + 中国投资者原子分 + is_real_news / china_relevance。"""
+        """一次 decide() 并行评估 4 个世界维度 + 中国投资者原子分 + is_real_news / china_relevance / article_type。"""
         questions = {
-            "is_real_news": {"type": "noul", "instructions": (
-                "Is this a genuine hard news event (geopolitics, policy, macro economy, financial market, "
-                "major tech/science, disaster) rather than opinion/commentary, sports, celebrity, PR, or trivial local crime? "
-                "Treat ceremonial or promotional state-media roundups lacking a concrete new decision, date, figure, "
-                "or named action as PR rather than genuine hard news.")},
-            "china_relevance": {"type": "noul", "instructions": (
-                "Is this event directly relevant to China, Chinese markets/A-shares, Chinese policy, or major Chinese companies?")},
+            "is_real_news": {
+                "type": "noul",
+                "instructions": (
+                    "Is this a genuine hard news event (geopolitics, policy, macro economy, financial market, "
+                    "major tech/science, disaster) rather than opinion/commentary, sports, celebrity, PR, or trivial local crime? "
+                    "Treat ceremonial or promotional state-media roundups lacking a concrete new decision, date, figure, "
+                    "or named action as PR rather than genuine hard news."),
+                "criteria": {
+                    "true": "Concrete hard-news event with new facts, decisions, figures, or market impact.",
+                    "false": "Opinion/commentary, multi-topic digest, ceremonial state-media promotion, sports, celebrity, PR, or trivial local item.",
+                },
+            },
+            "china_relevance": {
+                "type": "noul",
+                "instructions": (
+                    "Is this event directly relevant to China, Chinese markets/A-shares, Chinese policy, or major Chinese companies?"),
+                "criteria": {
+                    "true": "Directly affects China, A-shares/HK stocks, RMB, Chinese policy, or major Chinese firms/supply chains.",
+                    "false": "No direct or material tie to China, its markets, policy, or major Chinese firms.",
+                },
+            },
+            "article_type": {
+                "type": "choice",
+                "instructions": _BLIND_INSTRUCTION + " Classify the primary editorial type of this cluster.",
+                "criteria": ARTICLE_TYPE_CRITERIA,
+            },
         }
         unlensed = config.JEV_LENS in ("", "global", "dual")
         for dim in SCORE_DIMS:
@@ -435,10 +589,23 @@ class JevClient:
                 fill = round(sum(present) / len(present), 2) if present else 3.0
                 dims = {dim: (base_parsed[dim] if base_parsed[dim] is not None else fill) for dim in SCORE_DIMS}
             dims[CHINA_INVESTOR_DIM] = parsed[CHINA_INVESTOR_DIM] if parsed[CHINA_INVESTOR_DIM] is not None else dims["market_impact"]
+            atype, aprobs, aconf = self._choice(result.get("article_type"))
+            if atype not in ARTICLE_TYPE_CRITERIA:
+                atype, aprobs, aconf = "single_hard_news", {}, 0.0
+            score_confs = [
+                max(0.0, min(1.0, float(raw["confidence"]) / 100.0 if raw["confidence"] > 1.0 else float(raw["confidence"])))
+                for dim in (*SCORE_DIMS, CHINA_INVESTOR_DIM)
+                if isinstance((raw := result.get(dim)), dict)
+                and isinstance(raw.get("confidence"), (int, float))
+                and not isinstance(raw.get("confidence"), bool)
+            ]
+            mean_conf = round(sum(score_confs) / len(score_confs), 4) if score_confs else 0.0
             return index, self._assemble(
                 dims, self._prob(result.get("is_real_news"), 0.5),
                 self._prob(result.get("market_moving"), (dims["market_impact"] - 1) / 4),
-                self._prob(result.get("china_relevance"), 0.2))
+                self._prob(result.get("china_relevance"), 0.2),
+                article_type=atype, article_type_conf=aconf,
+                article_type_probs=aprobs, confidence=mean_conf)
 
         out: list[dict | None] = [None] * len(clusters)
         if self.available() and clusters:
@@ -470,18 +637,43 @@ class JevClient:
 
     # ---------------------------------------------------------------- 成对校准
     def compare_pair(self, text_a: str, text_b: str, *, lens: str | None = None) -> float:
-        """A 比 B 更具实质重要性的概率 0..1；无 key / 失败返回 0.5。"""
+        """A 比 B 更具实质重要性的对称概率 pA + 0.5*pTie ∈ [0, 1]；无 key / 失败返回 0.5。"""
         if not self.available():
             return 0.5
         result = self.decide(
             f"Event A: {text_a[:400]}\nEvent B: {text_b[:400]}",
-            {"a_more_important": {"type": "noul", "instructions": (
-                "Which event is itself more substantively important for global affairs or financial markets? "
-                "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
-                "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
-                "or speculation. Answer true if Event A is the more substantively important one." + lens_suffix(lens=lens))}},
+            {"more_important": {
+                "type": "choice",
+                "instructions": (
+                    "Which event is itself more substantively important for global affairs or financial markets? "
+                    "Prioritize landed concrete actions (sanctions in force, military strikes, signed deals, "
+                    "enacted policy, major market dislocations) over pure verbal responses, rhetoric, warnings, "
+                    "or speculation. Choose A if Event A is more important, B if Event B is more important, "
+                    "or tie if roughly equal." + lens_suffix(lens=lens)),
+                "criteria": {
+                    "A": "Event A is clearly more substantively important than Event B.",
+                    "B": "Event B is clearly more substantively important than Event A.",
+                    "tie": "Event A and Event B are roughly comparable in substantive importance.",
+                },
+            }},
             "pair",
         )
+        if "more_important" in result:
+            choice, probs, _ = self._choice(result["more_important"])
+            if probs:
+                norm = {k.strip().lower(): v for k, v in probs.items()}
+                p_a = norm.get("a", 0.0)
+                p_tie = norm.get("tie", 0.0)
+                if "a" in norm or "b" in norm or "tie" in norm:
+                    return round(max(0.0, min(1.0, p_a + 0.5 * p_tie)), 4)
+            if choice:
+                low = choice.strip().lower()
+                if low == "a":
+                    return 1.0
+                if low == "b":
+                    return 0.0
+                if low == "tie":
+                    return 0.5
         for key in ("a_more_important", "noul", "answer", "decision"):
             if key not in result:
                 continue
@@ -496,13 +688,13 @@ class JevClient:
         return 0.5
 
     def calibrate_top_pairs(self, candidates, *, max_pairs: int = config.JEV_PAIR_CAP,
-                            span: float = 6.0, lens: str | None = None) -> list[float]:
-        """对头部候选做轻量成对比较，返回每个候选的有界校准偏移 [-span, +span]。
+                            span: float = 12.0, lens: str | None = None) -> list[float]:
+        """对头部 Top 15 候选做轻量成对比较，返回每个候选的有界校准偏移 [-span, +span]。
 
         candidates 里每项是带 "text" 键的 dict 或直接是文本。每对交换 A/B 位置各测一次消除位置偏差；
         胜率经 Beta(2,2) 平滑后映射到偏移量。无 key 返回全 0。
         """
-        n = min(len(candidates), 10)
+        n = min(len(candidates), 15)
         offsets = [0.0] * len(candidates)
         if n < 2 or not self.available():
             return offsets
@@ -532,6 +724,140 @@ class JevClient:
         if lens is None:
             return (self.compare_pair(text_i, text_j) + (1.0 - self.compare_pair(text_j, text_i))) / 2.0
         return (self.compare_pair(text_i, text_j, lens=lens) + (1.0 - self.compare_pair(text_j, text_i, lens=lens))) / 2.0
+
+    # ---------------------------------------------------------------- 下游共享审计/增量/图片筛查
+    def audit_story(self, source_block: str, card: dict) -> dict:
+        """单次并发 decide() 审计成卡质量：事实支撑度、接地等级、单事件标题洁净度、编辑价值。"""
+        if not self.available():
+            return {}
+        card_text = (
+            f"Title: {card.get('title', '')}\n"
+            f"Brief: {card.get('brief', '')}\n"
+            f"Why: {card.get('why', '')}\n"
+            f"Market reaction: {card.get('market_reaction', '')}\n"
+            f"Watch next: {card.get('watch_next', '')}"
+        )
+        state = f"Card:\n{card_text[:1000]}\n\nSources:\n{source_block[:2400]}"
+        questions = {
+            "facts_supported": {
+                "type": "noul",
+                "instructions": "Are all concrete facts, numbers, dates, and entities in the card supported by the Sources?",
+                "criteria": {
+                    "true": "Every material factual claim and number is grounded in the Sources.",
+                    "false": "One or more factual claims, numbers, or causal links are unsupported or contradicted.",
+                },
+            },
+            "grounding_grade": {
+                "type": "choice",
+                "instructions": "Grade how faithfully the card adheres to the Sources.",
+                "criteria": _GROUNDING_CRITERIA,
+            },
+            "clean_single_event_title": {
+                "type": "noul",
+                "instructions": "Is the card title cleanly focused on a single concrete news event without roundup framing or clickbait?",
+                "criteria": {
+                    "true": "Crisp, factual headline describing one specific event.",
+                    "false": "Multi-topic mashup, vague commentary/digest label, or sensationalized phrasing.",
+                },
+            },
+            "editorial_value": {
+                "type": "score",
+                "instructions": "Rate the reader-facing clarity and editorial value of this story card.",
+                "criteria": [
+                    "1 = unusable, confusing, or trivial noise",
+                    "2 = thin or redundant summary with weak reader takeaway",
+                    "3 = clear, accurate, useful briefing item",
+                    "4 = crisp, high-signal, well-grounded news card",
+                ],
+            },
+        }
+        result = self.decide(state, questions, "audit")
+        if not result:
+            return {}
+        grade, grade_probs, _ = self._choice(result.get("grounding_grade"))
+        grade = grade if grade in _GROUNDING_CRITERIA else "minor_extrapolation"
+        return {
+            "facts_supported": round(self._prob(result.get("facts_supported"), 0.5), 4),
+            "grounding_grade": grade,
+            "grounding_probs": grade_probs,
+            "clean_title": round(self._prob(result.get("clean_single_event_title"), 0.5), 4),
+            "editorial_value": self._score4(result.get("editorial_value"), 2.5),
+        }
+
+    def audit_stories(self, jobs: list[tuple[int, str, dict]]) -> dict[int, dict]:
+        """并发审计多张故事卡。"""
+        if not jobs or not self.available():
+            return {}
+        out: dict[int, dict] = {}
+        with ThreadPoolExecutor(max_workers=max(1, config.JEV_CONCURRENCY)) as pool:
+            futures = {pool.submit(self.audit_story, src, card): sid for sid, src, card in jobs}
+            for future in as_completed(futures):
+                try:
+                    res = future.result()
+                except Exception:
+                    res = {}
+                if res:
+                    out[futures[future]] = res
+        return out
+
+    def adjudicate_delta(self, prev_text: str, curr_text: str) -> dict:
+        """跨版次增量判定：material_development vs same_unchanged。"""
+        if not self.available():
+            return {}
+        result = self.decide(
+            f"Previous edition:\n{prev_text[:600]}\n\nCurrent edition:\n{curr_text[:600]}",
+            {"edition_delta": {
+                "type": "choice",
+                "instructions": "Does the current edition report a material new development compared with the previous edition?",
+                "criteria": _DELTA_CRITERIA,
+            }},
+            "delta",
+        )
+        if not result:
+            return {}
+        delta, probs, _ = self._choice(result.get("edition_delta"))
+        delta = delta if delta in _DELTA_CRITERIA else "same_unchanged"
+        p_dev = probs.get("material_development", 1.0 if delta == "material_development" else 0.0)
+        return {"delta": delta, "p_dev": round(max(0.0, min(1.0, p_dev)), 4), "probs": probs}
+
+    def adjudicate_deltas(self, jobs: list[tuple[int, str, str]]) -> dict[int, dict]:
+        """并发执行跨版次增量判定。"""
+        if not jobs or not self.available():
+            return {}
+        out: dict[int, dict] = {}
+        with ThreadPoolExecutor(max_workers=max(1, config.JEV_CONCURRENCY)) as pool:
+            futures = {pool.submit(self.adjudicate_delta, prev, curr): sid for sid, prev, curr in jobs}
+            for future in as_completed(futures):
+                try:
+                    res = future.result()
+                except Exception:
+                    res = {}
+                if res:
+                    out[futures[future]] = res
+        return out
+
+    def screen_image(self, jpeg_b64: str, caption: str = "") -> dict:
+        """多模态缩略图质量筛查：editorial_photo / logo_or_banner / broken_or_cluttered。"""
+        if not self.available() or not jpeg_b64:
+            return {}
+        state = [
+            {"type": "text", "text": f"Candidate news thumbnail. {caption}"[:240]},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{jpeg_b64}"}},
+        ]
+        result = self.decide(
+            state,
+            {"photo_quality": {
+                "type": "choice",
+                "instructions": "Classify whether this candidate image is a clean editorial news photo suitable for a story card thumbnail.",
+                "criteria": _PHOTO_CRITERIA,
+            }},
+            "image",
+        )
+        if not result:
+            return {}
+        quality, probs, conf = self._choice(result.get("photo_quality"))
+        quality = quality if quality in _PHOTO_CRITERIA else "broken_or_cluttered"
+        return {"quality": quality, "probs": probs, "confidence": conf}
 
 
 _default = JevClient()

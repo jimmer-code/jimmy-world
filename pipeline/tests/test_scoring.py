@@ -184,7 +184,7 @@ def test_calibrate_top_pairs_bounded_and_position_debiased():
     client.compare_pair = biased
     offsets = client.calibrate_top_pairs(cands)
     assert len(offsets) == len(cands)
-    assert all(-6.0 <= o <= 6.0 for o in offsets)
+    assert all(-12.0 <= o <= 12.0 for o in offsets)
     # 每对都被交换位置测了两次
     pair_set = {frozenset(pair) for pair in seen}
     assert len(seen) == 2 * len(pair_set)
@@ -207,7 +207,7 @@ def test_calibrate_position_aware_mock_offsets(tmp_path: Path):
     first = client.calibrate_top_pairs([{"text": "x"}, {"text": "y"}])
     assert first[0] > 0 and first[1] < 0
     # 同一对交换位置的两次 decide 都会走缓存/调用，偏移有界
-    assert -6.0 <= first[1] <= 6.0
+    assert -12.0 <= first[1] <= 12.0
 
 
 # ---------------------------------------------------------------- heat 与 hot 榜
@@ -593,3 +593,165 @@ def test_investor_lens_preserves_major_events_without_price_transmission(monkeyp
     assert jev_mod.lens_suffix("market_impact") == "" and "general reader" in jev_mod.lens_suffix("impact")
     monkeypatch.setattr(jev_mod.config, "JEV_LENS", "global")
     assert jev_mod.lens_suffix("impact") == "" and jev_mod.lens_suffix() == ""
+
+
+def test_compare_pair_symmetric_choice_and_legacy_fallback():
+    client = JevClient(api_key="fake")
+    seen_q = {}
+
+    def choice_decide(state, questions, tag=""):
+        seen_q.update(questions)
+        if "Event A: tie" in state:
+            return {"more_important": {"choice": "tie", "probabilities": {"A": 0.2, "B": 0.2, "tie": 0.6}}}
+        return {"more_important": {"choice": "A", "probabilities": {"A": 0.7, "B": 0.1, "tie": 0.2}}}
+
+    client.decide = choice_decide
+    assert client.compare_pair("shock", "routine") == 0.8  # 0.7 + 0.5 * 0.2
+    assert set(seen_q["more_important"]["criteria"]) == {"A", "B", "tie"}
+    assert client.compare_pair("tie-a", "tie-b") == 0.5
+
+    client.decide = lambda state, q, tag="": {"a_more_important": {"noul": 0.73}}
+    assert client.compare_pair("legacy-a", "legacy-b") == 0.73
+
+
+def test_calibrate_top_pairs_window_15_and_span_12():
+    cands = [{"text": f"ev{i}"} for i in range(17)]
+    client = JevClient(api_key="fake")
+    calls = []
+
+    def fake_compare(a, b, *, lens=None):
+        calls.append((a, b))
+        ia = int(a.removeprefix("ev"))
+        ib = int(b.removeprefix("ev"))
+        return 0.9 if ia < ib else 0.1
+
+    client.compare_pair = fake_compare
+    offsets = client.calibrate_top_pairs(cands)
+    assert len(offsets) == 17
+    assert len(calls) == 2 * 26  # capped at JEV_PAIR_CAP=26, debiased both directions
+    assert all(-12.0 <= o <= 12.0 for o in offsets)
+    assert offsets[15] == 0.0 and offsets[16] == 0.0
+    assert offsets[0] == 4.8  # Beta(2,2): (1.8+1)/(2+2)=0.7 → (0.7-0.5)*2*12 = 4.8 (2x old span=6)
+
+
+def test_china_importance_recalibrated_reach():
+    high_shock = {"impact": 4.2, "materiality": 4.0, "durability": 3.9, "market_impact": 3.6, "china_investor_impact": 3.95}
+    low_bank = {"impact": 2.4, "materiality": 3.4, "durability": 2.0, "market_impact": 2.1, "china_investor_impact": 2.0}
+    hi = jev_mod.china_importance(high_shock, china_relevance=0.9)
+    lo = jev_mod.china_importance(low_bank, china_relevance=0.8)
+    assert hi >= 90.0 and hi <= 100.0
+    assert lo < 50.0 and hi > lo + 40.0
+    assert "trade truce" in jev_mod._DIM_CRITERIA[jev_mod.CHINA_INVESTOR_DIM][3]
+    assert "bank equity offering" in jev_mod._DIM_CRITERIA[jev_mod.CHINA_INVESTOR_DIM][1]
+
+
+def test_dedupe_stories_uses_adjudicate_relations_thresholds():
+    class FakeRelationJev:
+        def __init__(self, p_dup):
+            self.p_dup = p_dup
+            self.used_relations = False
+            self.used_merges = False
+
+        def available(self):
+            return True
+
+        def adjudicate_relations(self, pairs):
+            self.used_relations = True
+            return {(a, b): {"relation": "duplicate_or_subset", "probs": {}, "p_dup": self.p_dup} for a, b, _, _ in pairs}
+
+        def adjudicate_merges(self, pairs):
+            self.used_merges = True
+            return {(a, b): 0.99 for a, b, _, _ in pairs}
+
+    # Same slot, low overlap (< 0.5) -> needs p_dup >= 0.75
+    low_pair = [_card(0, "美国加征芯片关税", imp=8), _card(1, "白宫批准新出口管制方案", imp=7)]
+    j_reject = FakeRelationJev(0.73)
+    assert len(stories.dedupe_stories(low_pair, jev=j_reject)) == 2
+    assert j_reject.used_relations and not j_reject.used_merges
+    assert len(stories.dedupe_stories(low_pair, jev=FakeRelationJev(0.76))) == 1
+
+    # Same slot, high overlap (>= 0.5) -> needs p_dup >= 0.65
+    hi_pair = [_card(0, "黄仁勋重返英伟达担任CEO", imp=9), _card(1, "英伟达宣布黄仁勋复职CEO", imp=8)]
+    assert len(stories.dedupe_stories(hi_pair, jev=FakeRelationJev(0.64))) == 2
+    assert len(stories.dedupe_stories(hi_pair, jev=FakeRelationJev(0.66))) == 1
+
+
+def test_cluster_and_rank_filters_taxonomy_demotes_routine_and_calibrates_top15(monkeypatch):
+    from jworld.stories.context import StoryMetaStore
+
+    total = 45
+    items = []
+    clusters = []
+    for i in range(total):
+        items.append({"title": f"标题{i}a", "summary": f"摘要{i}a", "source": "Reuters", "url": f"u{i}a", "hours_ago": 1.0, "region": "americas"})
+        items.append({"title": f"标题{i}b", "summary": f"摘要{i}b", "source": "AP", "url": f"u{i}b", "hours_ago": 1.5, "region": "americas"})
+        clusters.append({
+            "ids": [2 * i, 2 * i + 1], "rep_idx": 2 * i, "sources_n": 2, "min_hours_ago": 1.0, "n": 2,
+            "region_hint": "americas", "is_china_hint": False, "has_zh": False, "tightness": 0.9,
+        })
+
+    class FakeCluster:
+        @staticmethod
+        def cluster_items(rows):
+            return {"clusters": clusters, "gray_pairs": [], "vectors": []}
+
+    class FakeJev:
+        calls = cache_hits = 0
+
+        def __init__(self):
+            self.cal_args = []
+
+        def available(self):
+            return True
+
+        def adjudicate_merges(self, jobs):
+            return {}
+
+        def score_clusters(self, pool, src_items):
+            out = []
+            for idx in range(len(pool)):
+                if idx == 0:
+                    atype, conf, imp = "multi_topic_digest", 0.85, 4.9
+                elif idx == 1:
+                    atype, conf, imp = "commentary_opinion", 0.72, 4.9
+                elif idx == 2:
+                    atype, conf, imp = "pr_or_noise", 0.65, 4.9
+                elif idx == 3:
+                    atype, conf, imp = "routine_admin_or_corp", 0.70, 4.9
+                else:
+                    atype, conf, imp = "single_hard_news", 0.90, 4.0 - idx * 0.02
+                out.append({
+                    "is_real_news": 0.9, "china_relevance": 0.2,
+                    "impact": imp, "materiality": imp, "durability": imp,
+                    "market_impact": imp, "china_investor_impact": imp,
+                    "article_type": atype, "article_type_conf": conf,
+                })
+            return out
+
+        def calibrate_top_pairs(self, candidates, *, span=12.0, lens=None, max_pairs=26):
+            self.cal_args.append((len(candidates), span, lens, candidates[0]["text"]))
+            return [0.0] * len(candidates)
+
+    fake_jev = FakeJev()
+    res = stories.cluster_and_rank(items, fake_jev, FakeCluster)
+    titles = {c["e"] for c in res["cands"]}
+    assert "标题0a" not in titles and "标题1a" not in titles and "标题2a" not in titles
+    routine = next(c for c in res["cands"] if c["e"] == "标题3a")
+    assert routine["routine_event"] is True and routine["article_type"] == "routine_admin_or_corp"
+    routine_idx = res["cands"].index(routine)
+    assert routine_idx not in res["deep_ids"]
+    assert fake_jev.cal_args[0][:3] == (15, 12.0, "global")
+    assert fake_jev.cal_args[1][:3] == (15, 12.0, "investor")
+    assert " | " in fake_jev.cal_args[0][3]  # joined multiple items
+
+    # pick_top demotes routine_event behind non-routine multi-source stories
+    store = StoryMetaStore()
+    rows = [_card(i, f"硬新闻{i}", imp=8, n=2) for i in range(6)]
+    r_story = _card(99, "常规银行定增完成", imp=10, n=2)
+    r_story["scores"]["importance"] = 99.0
+    store.set(r_story, routine_event=True)
+    top = stories.pick_top([r_story, *rows], n=5, store=store)
+    assert 99 not in top
+    # When fewer than 5 non-routine multi-source stories exist, routine fills in
+    short_top = stories.pick_top([r_story, *rows[:4]], n=5, store=store)
+    assert 99 in short_top
