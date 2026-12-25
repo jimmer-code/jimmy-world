@@ -4,6 +4,11 @@
 
 ## 发布与运维
 
-- `bash deploy/publish.sh [all|web|pipeline|caddy|beta]`。大改动先发 `beta`（https://world-beta.acity.me）验收再推正式站；手动跑一轮灰度流水线用 `ssh instabox-agent-browser-x1dg 'bash /data/home/world-beta/run-beta.sh'`。
+- `bash deploy/publish.sh [all|web|pipeline|caddy|beta]`。大改动先发 `beta`（https://world-beta.acity.me）验收再推正式站；手动跑一轮灰度流水线用 `ssh dev-mini 'bash /Users/jimmy/workspace/jimmy-world-beta/run-beta.sh'`。
 - 首尔双快轨 systemd 服务 `world-calendar-live`、`world-market-live`，用 `bash deploy/calendar-live/deploy.sh`、`bash deploy/market-live/deploy.sh` 发布。
+
+## 运维登记
+
+- ops-hub：`~/ops-hub/portfolio.yaml` 的 `jimmy-world` 条目。
+- 生产站点：`https://world.acity.me`（灰度 `https://world-beta.acity.me`），由 `dev-mini`（`launchd com.jimmy.jimmy-world`）定时生成并同步至首尔 `tencent` 静态托管。
 - 改了部署、域名或路径，同步 `~/ops-hub/portfolio.yaml` 的 `jimmy-world` 条目并跑 `ops docs`。

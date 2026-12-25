@@ -179,6 +179,7 @@ def test_inject_homepage_is_idempotent_and_preserves_spa_anchors():
     once = seo_pages.inject_homepage(tpl, ed)
     twice = seo_pages.inject_homepage(once, ed)
     assert once == twice, "首页注入必须严格幂等"
+    assert "<title>今日世界</title>" in once
     assert 'id="ssrDigest"' in once
     assert "国际大事测试总述" in once
     assert "美阿签署协议 &lt;测试&gt;" in once

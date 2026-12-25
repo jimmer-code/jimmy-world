@@ -396,8 +396,7 @@ def inject_homepage(template_html: str, ed: dict, *, site_url: str = DEFAULT_SIT
         f'<h2>今日世界十大要闻</h2><ol>{story_li}</ol>\n<h2>核心事件主线</h2><ul>{thread_li}</ul>\n'
         f'<h2>结构化市场与全球数据</h2>{note_html}\n</section>\n<!-- ssr-snapshot:end -->'
     )
-    out = re.sub(r"<title>.*?</title>", f"<title>{BRAND} — {escape(day)} 全球要闻、A股复盘、美股日程与航运数据</title>",
-                 template_html, count=1, flags=re.S)
+    out = re.sub(r"<title>.*?</title>", f"<title>{BRAND}</title>", template_html, count=1, flags=re.S)
     if "<!-- seo-head:start -->" in out:
         out = re.sub(r"<!-- seo-head:start -->[\s\S]*?<!-- seo-head:end -->", lambda _: head_block, out, count=1)
     else:

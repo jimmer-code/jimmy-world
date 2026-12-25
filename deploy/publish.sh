@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# 从 Mac 发布：网页构建产物 → 腾讯云首尔 /var/www/world（不动 data/）；流水线代码 → InstaBox /data/home/world/app。
+# 从 Mac 发布：网页构建产物 → 腾讯云首尔 /var/www/world（不动 data/）；流水线代码 → dev-mini ~/workspace/jimmy-world/app。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . deploy/lib.sh
 WEB_HOST="ubuntu@43.131.233.151"
-BOX=instabox-agent-browser-x1dg
+BOX="dev-mini"
+REMOTE_ROOT="/Users/jimmy/workspace/jimmy-world"
+REMOTE_BETA_ROOT="/Users/jimmy/workspace/jimmy-world-beta"
 DIST=""
 
 cleanup() {
@@ -62,14 +64,14 @@ if [[ $what == caddy ]]; then
   echo "caddy 已更新并重载"
 fi
 if [[ $what == pipeline || $what == all ]]; then
-  ssh "$BOX" 'mkdir -p /data/home/world/app/web/data /data/home/world/log'
+  ssh "$BOX" "mkdir -p '$REMOTE_ROOT/app/web/data' '$REMOTE_ROOT/log'"
   SHA=$(stamp_git_sha)
-  rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:/data/home/world/app/pipeline/"
-  verify_git_sha /data/home/world/app/pipeline "$SHA"
-  rsync -az web/data/countries.json "$BOX:/data/home/world/app/web/data/countries.json"
-  rsync -az deploy/run-remote.sh deploy/lib.sh "$BOX:/data/home/world/"
-  ssh "$BOX" 'cd /data/home/world/app/pipeline && (test -d .venv || uv venv -q) && uv pip install -q -e . && chmod +x /data/home/world/run-remote.sh'
-  echo "pipeline 已发布"
+  rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:$REMOTE_ROOT/app/pipeline/"
+  verify_git_sha "$REMOTE_ROOT/app/pipeline" "$SHA"
+  rsync -az web/data/countries.json "$BOX:$REMOTE_ROOT/app/web/data/countries.json"
+  rsync -az deploy/run-remote.sh deploy/lib.sh "$BOX:$REMOTE_ROOT/"
+  ssh "$BOX" "export PATH=\"/opt/homebrew/bin:/usr/local/bin:\$PATH\"; cd '$REMOTE_ROOT/app/pipeline' && (test -d .venv || uv venv -q --python 3.12) && uv pip install -q -e . && chmod +x '$REMOTE_ROOT/run-remote.sh'"
+  echo "pipeline 已发布 → $BOX:$REMOTE_ROOT"
 fi
 if [[ $what == beta || $what == beta-web ]]; then
   DIST=$(mktemp -d "${TMPDIR:-/tmp}/jworld-beta-dist.XXXXXX")
@@ -89,12 +91,12 @@ if [[ $what == beta || $what == beta-web ]]; then
   echo "beta-web 已发布 → /var/www/world-beta"
 fi
 if [[ $what == beta || $what == beta-pipeline ]]; then
-  ssh "$BOX" 'mkdir -p /data/home/world-beta/app/web/data /data/home/world-beta/data/editions /data/home/world-beta/log'
+  ssh "$BOX" "mkdir -p '$REMOTE_BETA_ROOT/app/web/data' '$REMOTE_BETA_ROOT/data/editions' '$REMOTE_BETA_ROOT/log'"
   SHA=$(stamp_git_sha)
-  rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:/data/home/world-beta/app/pipeline/"
-  verify_git_sha /data/home/world-beta/app/pipeline "$SHA"
-  rsync -az web/data/countries.json "$BOX:/data/home/world-beta/app/web/data/countries.json"
-  rsync -az deploy/run-beta.sh deploy/lib.sh "$BOX:/data/home/world-beta/"
-  ssh "$BOX" 'cd /data/home/world-beta/app/pipeline && (test -d .venv || uv venv -q) && uv pip install -q -e . && chmod +x /data/home/world-beta/run-beta.sh'
-  echo "beta-pipeline 已发布 → /data/home/world-beta"
+  rsync -az --delete --exclude .venv/ --exclude .cache/ --exclude __pycache__/ pipeline/ "$BOX:$REMOTE_BETA_ROOT/app/pipeline/"
+  verify_git_sha "$REMOTE_BETA_ROOT/app/pipeline" "$SHA"
+  rsync -az web/data/countries.json "$BOX:$REMOTE_BETA_ROOT/app/web/data/countries.json"
+  rsync -az deploy/run-beta.sh deploy/lib.sh "$BOX:$REMOTE_BETA_ROOT/"
+  ssh "$BOX" "export PATH=\"/opt/homebrew/bin:/usr/local/bin:\$PATH\"; cd '$REMOTE_BETA_ROOT/app/pipeline' && (test -d .venv || uv venv -q --python 3.12) && uv pip install -q -e . && chmod +x '$REMOTE_BETA_ROOT/run-beta.sh'"
+  echo "beta-pipeline 已发布 → $BOX:$REMOTE_BETA_ROOT"
 fi
