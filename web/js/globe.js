@@ -327,7 +327,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       s.pan = [a.pan0[0] * (1 - e), a.pan0[1] * (1 - e)];
       if (t >= 1) s.anim = null;
       active = true;
-    } else if (s.auto && s.view === "globe" && now - s.lastInput > IDLE_MS && s.sel == null) {
+    } else if (s.auto && s.view === "globe" && now - s.lastInput > IDLE_MS && s.sel == null && !tip?.classList.contains("pin")) {
       s.rot[0] += (AUTO_DEG_PER_S * dt) / 1000;
       active = true;
     }
@@ -409,7 +409,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   }
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { s.hover = null; hideTip(); redraw(); } });
+  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !tip?.classList.contains("pin")) { s.hover = null; hideTip(); redraw(); } });
 
   // 滚轮默认留给页面滚动：按住 Ctrl/⌘，或刚与地球交互过（4 秒内）才缩放
   let hintTimer = 0;
@@ -428,7 +428,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
 
   const clampK = (k) => Math.max(MIN_K, Math.min(MAX_K, k));
 
-  function hitItem(xy) {
+  function hitItem(xy, pad = 0) {
     for (let i = s.labHits.length - 1; i >= 0; i--) {
       const { it, b } = s.labHits[i];
       if (xy[0] >= b.x && xy[0] <= b.x + b.w && xy[1] >= b.y && xy[1] <= b.y + b.h) return { it };
@@ -436,7 +436,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     let best = null, bd = Infinity;
     for (const h of s.hits) {
       const d = Math.hypot(h.x - xy[0], h.y - xy[1]);
-      if (d <= h.r && d < bd) { best = h; bd = d; }
+      if (d <= Math.max(h.r, pad) && d < bd) { best = h; bd = d; }
     }
     return best;
   }
@@ -450,6 +450,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   }
 
   function hoverAt(xy) {
+    if (tip?.classList.contains("pin")) return; // 已钉住的信息卡不随悬停改变，点空白处收起
     const h = hitItem(xy);
     let next = null;
     if (h) next = { kind: "item", item: h.it };
@@ -465,34 +466,36 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     if (changed) redraw();
   }
 
+  // 非要闻点（航运 / 地震 / 股市国家）点按后钉住信息卡，onPick 可返回附加操作 HTML
   function pickAt(xy, type) {
-    const h = hitItem(xy);
+    const h = hitItem(xy, type === "mouse" ? 0 : 14);
     if (h) {
-      if (type !== "mouse") showTip(xy, h.it.tip);
-      onPick?.(h.it);
+      const extra = onPick?.(h.it);
+      if (h.it.kind !== "story") showTip(xy, h.it.tip + (extra || ""), true);
       return;
     }
     const f = hitCountry(xy);
     if (f) {
       s.hover = { kind: "country", feature: f };
-      showTip(xy, onHover?.("country", f.properties));
+      showTip(xy, onHover?.("country", f.properties), true);
       redraw();
       return;
     }
     hideTip();
   }
 
-  function showTip(xy, html) {
+  function showTip(xy, html, pin = false) {
     if (!tip || !html) return hideTip();
     tip.innerHTML = html;
     tip.hidden = false;
+    tip.classList.toggle("pin", pin);
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     let x = xy[0] + 14, y = xy[1] + 14;
     if (x + tw > s.w - 8) x = xy[0] - tw - 14;
     if (y + th > s.h - 8) y = xy[1] - th - 14;
     tip.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
   }
-  function hideTip() { if (tip) tip.hidden = true; }
+  function hideTip() { if (tip) { tip.hidden = true; tip.classList.remove("pin"); } }
 
   /* ---------- 可见性 ---------- */
   new ResizeObserver(() => { fit(); redraw(); }).observe(host);

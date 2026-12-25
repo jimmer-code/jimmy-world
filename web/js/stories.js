@@ -40,7 +40,8 @@ const trend = (s) => {
 function imgTag(img, sizes, cls = "s-img") {
   if (!img?.src) return "";
   const set = [img.sm && `${esc(img.sm)} 320w`, `${esc(img.src)} 640w`, img.lg && `${esc(img.lg)} 1280w`].filter(Boolean).join(", ");
-  return `<img class="${cls}" src="${esc(img.src)}" srcset="${set}" sizes="${sizes}" width="${img.w || 640}" height="${img.h || 400}" alt="${esc(img.alt || "")}" loading="lazy" decoding="async">`;
+  const lg = cls === "d-img" ? ` data-lg="${esc(img.lg || img.src)}" data-credit="${esc(img.credit || "")}" tabindex="0" role="button" aria-label="查看大图"` : "";
+  return `<img class="${cls}"${lg} src="${esc(img.src)}" srcset="${set}" sizes="${sizes}" width="${img.w || 640}" height="${img.h || 400}" alt="${esc(img.alt || "")}" loading="lazy" decoding="async">`;
 }
 
 export function heroHTML(ed, lens) {
@@ -65,18 +66,18 @@ export function deltaHTML(ed, isLatest) {
   return `<span class="dl-lbl">${prev}</span>
     <button type="button" class="dl dl-new" data-filter="new"><b>${d.new}</b> 新增</button>
     <button type="button" class="dl dl-developing" data-filter="developing"><b>${d.developing}</b> 有进展</button>
-    <span class="dl dl-ongoing"><b>${d.ongoing}</b> 持续</span>`;
+    <button type="button" class="dl dl-ongoing" data-filter="ongoing"><b>${d.ongoing}</b> 持续</button>`;
 }
 
 export const FILTERS = [
-  ["all", "全部"], ["new", "新增"], ["developing", "有进展"], ["china", "中国相关"],
+  ["all", "全部"], ["new", "新增"], ["developing", "有进展"], ["ongoing", "持续"], ["china", "中国相关"],
   ["conflict", "冲突"], ["politics", "政治"], ["economy", "经济"], ["tech", "科技"], ["society", "社会"], ["science", "科学"], ["disaster", "灾害"],
 ];
 
 export function filterStories(ed, f) {
   const list = [...(ed.stories || [])].sort((a, b) => (b.scores?.importance ?? b.imp * 10) - (a.scores?.importance ?? a.imp * 10));
   if (f === "all") return list;
-  if (f === "new" || f === "developing") return list.filter((s) => s.status === f);
+  if (f === "new" || f === "developing" || f === "ongoing") return list.filter((s) => s.status === f);
   if (f === "china") return list.filter((s) => s.is_china);
   return list.filter((s) => s.cat === f);
 }

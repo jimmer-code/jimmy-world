@@ -1,7 +1,7 @@
 // 宏观：美联储利率预期与点阵图、官员鹰鸽指数、美国经济读数、国债收益率曲线、日程（叠加 calendar-live）。
 
 import { esc, fmt, num } from "./util.js";
-import { spark, curves, series } from "./charts.js";
+import { spark, curves, series, hitCol } from "./charts.js";
 
 export function fedHTML(ed) {
   const f = ed?.data?.fed_rates;
@@ -37,7 +37,9 @@ function dotHTML(dp) {
     const cx = L + cw * (i + 0.5);
     const dots = (c.dots || []).map(([v, n]) => Array.from({ length: n }, (_, k) => `<circle cx="${(cx + (k - (n - 1) / 2) * 6.2).toFixed(1)}" cy="${sy(v).toFixed(1)}" r="2.6"/>`).join("")).join("");
     const med = num(c.median) != null ? `<line class="med" x1="${cx - cw * 0.42}" x2="${cx + cw * 0.42}" y1="${sy(c.median)}" y2="${sy(c.median)}"/>` : "";
-    return `${med}${dots}<text class="ax" x="${cx}" y="${H - 6}" text-anchor="middle">${esc(c.label)}</text>`;
+    const n = (c.dots || []).reduce((k, d) => k + d[1], 0), vs = (c.dots || []).map((d) => d[0]);
+    const tip = `${c.label} 年底利率预测\n中位数 ${fmt(c.median, 3)}%${num(c.prev_median) != null ? `（上次 ${fmt(c.prev_median, 3)}%）` : ""}\n${n} 位官员 · 区间 ${fmt(Math.min(...vs), 3)}–${fmt(Math.max(...vs), 3)}%`;
+    return `${hitCol(cx - cw / 2, cx + cw / 2, H - B + 16, tip, "col")}${med}${dots}<text class="ax" x="${cx}" y="${H - 6}" text-anchor="middle">${esc(c.label)}</text>`;
   }).join("");
   return `<div class="dots"><h4>FOMC 点阵图 <small>${esc(dp.label || "")} · ${dp.participants || ""} 位官员 · 横线为中位数</small></h4><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="FOMC 点阵图">${g}${body}</svg></div>`;
 }
@@ -52,7 +54,7 @@ export function hawkHTML(ed) {
     <div class="hd-top"><b class="num hd-v">${h.index > 0 ? "+" : ""}${fmt(h.index, 2)}</b><span class="hd-s ${h.index > 0 ? "up" : "down"}">${stance}</span>
       <span class="muted">较上次议息 ${h.change_since_meeting > 0 ? "+" : ""}${fmt(h.change_since_meeting, 2)} · 分歧度 ${fmt(h.dispersion, 2)}</span></div>
     <div class="hd-scale"><span>鸽 −10</span><div class="hd-track"><i style="left:${pos}%"></i></div><span>+10 鹰</span></div>
-    ${series(h.history, { marks })}
+    ${series(h.history, { marks, tip: ([d, v]) => `${d} · 鹰鸽指数 ${v > 0 ? "+" : ""}${fmt(v, 2)}（${v > 0.5 ? "偏鹰" : v < -0.5 ? "偏鸽" : "中性"}）` })}
     <p class="note">近一年走势，竖线为加息 / 降息的议息会议。</p>`;
 }
 
@@ -62,7 +64,9 @@ export function usMacroHTML(ed) {
   return `<div class="pane-h"><h3>美国经济</h3><span class="sess">${esc(m.source_label || "")}</span></div>
     <div class="mac-grid">${m.items.map((i) => {
       const c = num(i.change);
-      return `<a class="mac" href="${esc(i.url || "#")}" target="_blank" rel="noopener noreferrer">
+      const sp = (i.spark || []).map(num).filter((v) => v != null);
+      const tip = `${i.name} ${fmt(i.value, 2)}${i.unit || ""}（${(i.period || "").slice(0, 7)}）\n前值 ${fmt(i.prev, 2)}${i.unit || ""}${c == null ? "" : ` · 变动 ${c > 0 ? "+" : ""}${fmt(c, 2)}`}${sp.length > 1 ? `\n近 ${sp.length} 期区间 ${fmt(Math.min(...sp), 2)}–${fmt(Math.max(...sp), 2)}` : ""}`;
+      return `<a class="mac" href="${esc(i.url || "#")}" target="_blank" rel="noopener noreferrer" data-tip="${esc(tip)}">
         <span class="mac-n">${esc(i.name)}</span>
         <span class="mac-v num">${fmt(i.value, Math.abs(i.value) >= 100 ? 1 : i.unit === "%" ? 1 : 1)}<small>${esc(i.unit || "")}</small></span>
         <span class="mac-c num muted">${c == null ? "" : `${c > 0 ? "+" : c < 0 ? "−" : "±"}${Math.abs(c).toFixed(Math.abs(c) < 1 ? 2 : 1)}`} · ${esc((i.period || "").slice(0, 7))}</span>
@@ -76,7 +80,7 @@ const YC = { US: ["美国", "c-us"], CN: ["中国", "c-cn"], DE: ["德国", "c-d
 export function yieldsHTML(ed) {
   const y = ed?.data?.yields;
   if (!y) return "";
-  const list = Object.entries(YC).filter(([k]) => y[k]?.curve?.length).map(([k, [name, cls]]) => ({ name: name.slice(0, 1), full: name, cls, pts: y[k].curve.map((c) => [c[1], c[2]]), raw: y[k] }));
+  const list = Object.entries(YC).filter(([k]) => y[k]?.curve?.length).map(([k, [name, cls]]) => ({ name: name.slice(0, 1), full: name, cls, pts: y[k].curve.map((c) => [c[1], c[2], c[0]]), date: y[k].date, raw: y[k] }));
   if (!list.length) return "";
   const ten = (raw) => raw.curve.find((c) => c[0] === "10Y")?.[2];
   const note = ed.data_notes?.yields || ed.data?.derived_facts?.us_yield_curve?.text || "";

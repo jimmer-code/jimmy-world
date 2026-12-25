@@ -1,13 +1,14 @@
 // 入口：状态、渲染编排、路由（#s=<事件> / #e=<版次>）、版次切换、快轨叠加与交互绑定。
 
-import { $, esc, editionLabel, track, bjDateTime, reducedMotion } from "./util.js";
+import { $, esc, editionLabel, track, bjDateTime, reducedMotion, flashTo } from "./util.js";
 import { loadLatest, loadIndex, loadEdition, getJSON, createPoller, marketWait, calendarWait } from "./data.js";
 import { createGlobe } from "./globe.js";
 import { heroHTML, deltaHTML, filtersHTML, gridHTML, detailHTML, threadsHTML, storyMap, filterStories, topIds, editionMeta } from "./stories.js";
-import { tickerHTML, ashareHTML, ashareSectorsHTML, usHTML, worldHTML, commoditiesHTML, fxHTML, worldFills, worldTip, marketIsLive } from "./markets.js";
+import { tickerHTML, bindTicker, ashareHTML, ashareSectorsHTML, usHTML, worldHTML, commoditiesHTML, fxHTML, worldFills, worldTip, marketIsLive } from "./markets.js";
+import { bindChartTips } from "./charts.js";
 import { fedHTML, hawkHTML, usMacroHTML, yieldsHTML, calendarHTML } from "./macro.js";
 import { MODES, layerFor, legendHTML, chokeHTML, quakeHTML } from "./layers.js";
-import { bindDialog, open, archiveHTML, drawPoster, changelogHTML } from "./panels.js";
+import { bindDialog, open, archiveHTML, drawPoster, changelogHTML, openLightbox, bindNav } from "./panels.js";
 
 const LS = { lens: "jw.lens", theme: "jw.theme" };
 const store = {
@@ -24,6 +25,7 @@ const isLatest = () => !!state.ed && !!state.latest && state.ed.id === state.lat
 const root = document.documentElement;
 const DEFAULT_FOOT_SRC = $("footSrc")?.textContent || "";
 let globe = null; // d3 就绪后在 start() 里创建
+const ticker = bindTicker($("tickerBox"));
 
 /* ---------- 快轨 ---------- */
 const market = createPoller("data/market-live.json", marketWait, () => renderLive());
@@ -94,7 +96,7 @@ function setPane(id, html) {
 function renderLive() {
   if (!state.ed) return;
   const live = isLatest() ? market.doc : null;
-  $("ticker").innerHTML = tickerHTML(state.ed, live);
+  ticker.update(tickerHTML(state.ed, live));
   setPane("paneA", ashareHTML(state.ed, live));
   setPane("paneUS", usHTML(state.ed, live));
   const pill = $("livePill");
@@ -279,6 +281,9 @@ const shareUrl = (withStory) => {
 /* ---------- 事件绑定 ---------- */
 document.addEventListener("click", (e) => {
   const t = e.target;
+  if (t.closest(".d-pic img")) { openLightbox($("lightDlg"), t.closest(".d-pic img")); return; }
+  const jump = t.closest("[data-jump]");
+  if (jump) { flashTo(document.querySelector(jump.dataset.jump) || document.querySelector(jump.dataset.jump.split(" ")[0])); return; }
   const act = t.closest("[data-act]");
   if (act) {
     const a = act.dataset.act;
@@ -318,10 +323,7 @@ document.addEventListener("click", (e) => {
   const thread = t.closest("[data-thread]");
   if (thread) {
     closeStory();
-    const el = document.getElementById(`th-${thread.dataset.thread}`);
-    el?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
-    el?.classList.add("flash");
-    setTimeout(() => el?.classList.remove("flash"), 1600);
+    flashTo(document.getElementById(`th-${thread.dataset.thread}`), { block: "start" });
     return;
   }
   const mode = t.closest("[data-mode]");
@@ -365,8 +367,9 @@ $("topList").addEventListener("pointerleave", () => globe.highlight(null));
 
 scrim.addEventListener("click", () => closeStory());
 document.addEventListener("keydown", (e) => {
-  if (detail.hidden || e.target.closest("input, textarea")) return;
+  if (detail.hidden || e.target.closest("input, textarea, dialog")) return;
   if (e.key === "Escape") closeStory();
+  else if (e.key === "Enter" && e.target.matches(".d-img")) openLightbox($("lightDlg"), e.target);
   else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); stepStory(1); }
   else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); stepStory(-1); }
 });
@@ -386,7 +389,9 @@ $("edPrev").addEventListener("click", () => stepEdition(1));
 $("edNext").addEventListener("click", () => stepEdition(-1));
 $("toLatest").addEventListener("click", () => showEdition(state.latest.id));
 
-for (const id of ["archiveDlg", "shareDlg", "sponsorDlg", "changelogDlg"]) bindDialog($(id));
+for (const id of ["archiveDlg", "shareDlg", "sponsorDlg", "changelogDlg", "lightDlg"]) bindDialog($(id));
+bindChartTips($("macro"));
+bindNav(document.querySelector(".hero"), $("toTop"), [...document.querySelectorAll(".secnav a")]);
 
 $("edPick").addEventListener("click", () => {
   $("archiveBody").innerHTML = archiveHTML(state.index, state.ed?.id, state.latest?.id);
@@ -399,7 +404,8 @@ $("shareBtn").addEventListener("click", async () => {
   await document.fonts?.ready;
   const cv = $("poster");
   drawPoster(cv, state.ed, state.lens, isDark());
-  $("posterDl").href = cv.toDataURL("image/png");
+  // 微信 WebView 长按 <canvas> 不出「保存图片」，所以把海报放进 <img> 展示
+  $("posterImg").src = $("posterDl").href = cv.toDataURL("image/png");
   $("posterDl").download = `今日世界-${state.ed.id}.png`;
   $("nativeShare").hidden = !navigator.share;
   open($("shareDlg"), "share");
@@ -411,11 +417,14 @@ $("nativeShare").addEventListener("click", () => {
 });
 $("posterDl").addEventListener("click", () => track("share-poster"));
 
-const openSponsor = () => {
-  const img = $("sponsorQr");
-  if (!img.src) img.src = "img/qr-alipay.jpg";
+const warmSponsor = () => { const img = $("sponsorQr"); if (!img.src) img.src = "img/qr-alipay.jpg"; return img; };
+// 收款码解码完成再弹出，避免空白一闪（最多等 800ms）
+const openSponsor = async () => {
+  const img = warmSponsor();
+  await Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
   open($("sponsorDlg"), "sponsor");
 };
+for (const id of ["sponsorBtn", "sponsorBtn2"]) $(id).addEventListener("pointerenter", warmSponsor, { once: true });
 $("sponsorBtn").addEventListener("click", openSponsor);
 $("sponsorBtn2").addEventListener("click", openSponsor);
 const openChangelog = () => { $("changelogBody").innerHTML = changelogHTML(); open($("changelogDlg"), "changelog"); };
@@ -499,6 +508,8 @@ function start() {
   globe = createGlobe($("globe"), {
     onPick(it) {
       if (it.kind === "story") openStory(it.id, { from: "globe" });
+      const list = it.kind === "choke" ? ["paneCP", "choke", "航运"] : it.kind === "quake" ? ["paneQK", "quake", "地震"] : null;
+      if (list) return `<button type="button" class="gtip-act" data-jump="#${list[0]} [data-${list[1]}='${it.idx}']">在${list[2]}列表中查看 ↓</button>`;
     },
     onHover(kind, props) {
       if (kind !== "country" || !state.ed) return "";

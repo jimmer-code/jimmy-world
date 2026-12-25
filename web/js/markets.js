@@ -1,6 +1,6 @@
 // 市场：行情条、A 股（叠加实时快轨）、美股、全球股市与大宗、汇率。实时数据只在最新版次传入。
 
-import { esc, fmt, chg, pct, dir, yi, num, bjDateTime } from "./util.js";
+import { esc, fmt, chg, pct, dir, yi, num, bjDateTime, reducedMotion, flashTo } from "./util.js";
 import { spark } from "./charts.js";
 
 const SESSION = { open: "盘中", lunch: "午间休市", pre: "盘前", closed: "已收盘", close: "收盘", prev_close: "上一交易日收盘", intraday: "盘中" };
@@ -21,8 +21,9 @@ export const usLive = (live, now = Date.now()) => (freshLive(live, now) && live.
 export const marketIsLive = (live, now = Date.now()) =>
   !!live && now - Date.parse(live.asof || "") < LIVE_MAX_AGE && ["cn", "us"].some((k) => isLiveSession(live[k]?.session));
 
-function tickItem(name, price, change, digits) {
-  return `<li><span class="tk-n">${esc(name)}</span><span class="tk-p num">${fmt(price, digits)}</span>${chg(change)}</li>`;
+// pane：点击后跳到 #markets 里对应的卡片
+function tickItem(name, price, change, digits, pane) {
+  return `<li><button type="button" class="tk" data-pane="${pane}" data-name="${esc(name)}"><span class="tk-n">${esc(name)}</span><span class="tk-p num">${fmt(price, digits)}</span>${chg(change)}</button></li>`;
 }
 
 export function tickerHTML(ed, live, now = Date.now()) {
@@ -31,16 +32,16 @@ export function tickerHTML(ed, live, now = Date.now()) {
   const cn = cnLive(ed, live, now), us = usLive(live, now);
   const pick = (arr, ids) => ids.map((id) => (arr || []).find((x) => x.id === id)).filter(Boolean);
   const cnIdx = cn ? pick(cn.indices, ["sse", "chinext", "star50"]) : pick(ed?.data?.ashare?.indices, ["sse", "chinext"]);
-  for (const i of cnIdx) out.push(tickItem(i.name, i.price, i.change_pct, 2));
+  for (const i of cnIdx) out.push(tickItem(i.name, i.price, i.change_pct, 2, "paneA"));
   const hsi = pick(m.indices, ["hsi", "n225"]);
-  for (const i of hsi) out.push(tickItem(i.name, i.price, i.change_pct, 2));
+  for (const i of hsi) out.push(tickItem(i.name, i.price, i.change_pct, 2, "paneG"));
   const usIdx = us ? us.indices : pick(m.indices, ["spx", "ndx", "dji"]);
-  for (const i of usIdx) out.push(tickItem(i.name, i.price, i.change_pct, 2));
-  for (const c of pick(m.commodities, ["brent", "gold", "gold_cny", "copper"])) out.push(tickItem(c.name, c.price, c.change_pct, 2));
-  for (const c of m.crypto || []) out.push(tickItem(c.name, c.price, c.change_pct, 0));
-  if (m.dxy) out.push(tickItem(m.dxy.name, m.dxy.price, m.dxy.change_pct, 2));
+  for (const i of usIdx) out.push(tickItem(i.name, i.price, i.change_pct, 2, "paneUS"));
+  for (const c of pick(m.commodities, ["brent", "gold", "gold_cny", "copper"])) out.push(tickItem(c.name, c.price, c.change_pct, 2, "paneCom"));
+  for (const c of m.crypto || []) out.push(tickItem(c.name, c.price, c.change_pct, 0, "paneCom"));
+  if (m.dxy) out.push(tickItem(m.dxy.name, m.dxy.price, m.dxy.change_pct, 2, "paneCom"));
   const cny = (ed?.data?.fx?.usd || []).find((x) => x.code === "CNY");
-  if (cny) out.push(tickItem("美元/人民币", cny.rate, cny.change_pct, 4));
+  if (cny) out.push(tickItem("美元/人民币", cny.rate, cny.change_pct, 4, "paneFX"));
   return out.join("");
 }
 
@@ -143,3 +144,128 @@ export function worldFills(ed) {
 
 export const worldTip = (w, zh) =>
   w ? `<b>${esc(zh || w.iso)} · ${esc(w.name)}</b><span class="num">${fmt(w.price, 2)}</span> <span class="chg ${dir(w.change_pct)}">${pct(w.change_pct)}</span><small>${SESSION[w.session] || ""} ${esc(w.bj_time?.slice(5) || "")}</small>` : "";
+
+/* ---------- 行情条交互：溢出时匀速循环滚动，悬停 / 聚焦 / 拖动 / 滑动即暂停，可拖、可点、可步进 ---------- */
+const TK_SPEED = 32; // px/s
+const TK_IDLE = 2500; // 手动操作后多久恢复滚动
+
+export function bindTicker(box) {
+  const vp = box.querySelector(".tk-vp"), list = vp.querySelector("ul"), play = box.querySelector('[data-tk="play"]');
+  let html = "", w1 = 0, pos = 0, last = 0, raf = 0, idleUntil = 0, hover = false, focus = false, visible = true;
+  let userPaused = reducedMotion();
+  let drag = null, dragged = false, wrapTimer = 0;
+
+  const loops = () => box.classList.contains("loop");
+  const running = () => loops() && !userPaused && !hover && !focus && !drag && visible && !document.hidden;
+  const syncBtn = () => {
+    play.setAttribute("aria-pressed", String(!userPaused));
+    play.setAttribute("aria-label", userPaused ? "继续滚动行情" : "暂停滚动行情");
+    play.hidden = !loops();
+  };
+  const wrap = () => { if (loops() && w1 && vp.scrollLeft >= w1) vp.scrollLeft -= w1; };
+
+  function tick(t) {
+    raf = 0;
+    if (!running()) return;
+    if (t < idleUntil) { last = 0; raf = requestAnimationFrame(tick); return; }
+    if (!last) pos = vp.scrollLeft;
+    pos += last ? (TK_SPEED * Math.min(64, t - last)) / 1000 : 0;
+    if (w1 && pos >= w1) pos -= w1;
+    vp.scrollLeft = pos;
+    last = t;
+    raf = requestAnimationFrame(tick);
+  }
+  const kick = () => { last = 0; if (!raf && running()) raf = requestAnimationFrame(tick); };
+  const touch = () => { idleUntil = performance.now() + TK_IDLE; last = 0; kick(); };
+
+  // 内容溢出才复制一份做无缝循环；数据未变不动 DOM，滚动相位保持不变
+  function measure() {
+    const one = list.querySelector(".tk-copy") ? list.scrollWidth / 2 : list.scrollWidth;
+    const over = one > vp.clientWidth + 4;
+    if (over !== loops()) {
+      const x = vp.scrollLeft;
+      list.innerHTML = over ? html + html.replace(/<li>/g, '<li class="tk-copy" aria-hidden="true">').replace(/<button /g, '<button tabindex="-1" ') : html;
+      vp.scrollLeft = x;
+    }
+    box.classList.toggle("loop", over);
+    w1 = over ? list.scrollWidth / 2 : 0;
+    wrap();
+    syncBtn();
+    kick();
+  }
+
+  function update(next) {
+    if (next === html) return;
+    html = next;
+    const x = vp.scrollLeft;
+    box.classList.remove("loop");
+    list.innerHTML = html;
+    measure();
+    vp.scrollLeft = Math.min(x, Math.max(0, list.scrollWidth - vp.clientWidth));
+  }
+
+  function step(dir) {
+    const d = Math.max(120, vp.clientWidth * 0.6) * dir;
+    if (dir < 0 && loops() && vp.scrollLeft + d < 0) vp.scrollLeft += w1;
+    vp.scrollBy({ left: d, behavior: reducedMotion() ? "auto" : "smooth" });
+    touch();
+  }
+
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tk]");
+    if (b) {
+      const k = b.dataset.tk;
+      if (k === "play") { userPaused = !userPaused; syncBtn(); kick(); } else step(k === "next" ? 1 : -1);
+      return;
+    }
+    const it = e.target.closest(".tk");
+    if (!it || dragged) return;
+    const pane = document.getElementById(it.dataset.pane);
+    const target = pane && !pane.hidden ? pane : document.getElementById("markets");
+    const row = pane && [...pane.querySelectorAll(".ix, li")].find((r) => r.querySelector(".ix-h span, .g-n")?.textContent.trim() === it.dataset.name);
+    flashTo(row || target);
+  });
+
+  // 鼠标拖动；触屏交给原生横滑
+  vp.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) { touch(); return; }
+    drag = { x: e.clientX, left: vp.scrollLeft, id: e.pointerId };
+    dragged = false;
+  });
+  vp.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!dragged && Math.abs(dx) > 4) { dragged = true; vp.setPointerCapture(e.pointerId); box.classList.add("dragging"); }
+    if (dragged) {
+      let left = drag.left - dx;
+      if (loops() && w1) { if (left < 0) { left += w1; drag.left += w1; } else if (left >= w1) { left -= w1; drag.left -= w1; } }
+      vp.scrollLeft = left;
+    }
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    box.classList.remove("dragging");
+    setTimeout(() => { dragged = false; }, 0);
+    touch();
+  };
+  vp.addEventListener("pointerup", endDrag);
+  vp.addEventListener("pointercancel", endDrag);
+  vp.addEventListener("dragstart", (e) => e.preventDefault());
+  // 只接管横向滚轮（触控板横扫 / Shift+滚轮），纵向滚轮照常滚页面
+  vp.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) touch(); }, { passive: true });
+  vp.addEventListener("touchstart", touch, { passive: true });
+  vp.addEventListener("scroll", () => { clearTimeout(wrapTimer); wrapTimer = setTimeout(() => { if (!raf) wrap(); }, 160); }, { passive: true });
+
+  box.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { hover = true; } });
+  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { hover = false; kick(); } });
+  box.addEventListener("focusin", (e) => { focus = !e.target.closest("[data-tk]"); });
+  box.addEventListener("focusout", () => { focus = false; kick(); });
+  new IntersectionObserver(([en]) => { visible = en.isIntersecting; kick(); }).observe(box);
+  const ro = new ResizeObserver(() => requestAnimationFrame(measure));
+  ro.observe(vp);
+  ro.observe(list);
+  document.addEventListener("visibilitychange", kick);
+  syncBtn();
+  return { update, get running() { return !!raf && running(); } };
+}

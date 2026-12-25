@@ -92,7 +92,12 @@
     </div>
   </section>
 
-  <div class="ticker" aria-label="行情"><ul id="ticker"></ul></div>
+  <div class="ticker" id="tickerBox" role="region" aria-label="行情">
+    <button type="button" class="tk-btn tk-prev" data-tk="prev" aria-label="向左滚动行情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
+    <div class="tk-vp"><ul id="ticker"></ul></div>
+    <button type="button" class="tk-btn tk-next" data-tk="next" aria-label="向右滚动行情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+    <button type="button" class="tk-btn tk-play" data-tk="play" aria-pressed="true" aria-label="暂停滚动行情" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-pause" d="M9 6.5v11M15 6.5v11"/><path class="i-play" d="M8.5 6v12l10-6z"/></svg></button>
+  </div>
 
   <div class="boot-error" id="bootError" hidden>
     <p>数据加载失败，请检查网络后重试。</p>
@@ -170,13 +175,14 @@
 <dialog class="modal" id="shareDlg" aria-labelledby="shareH">
   <header class="m-h"><h2 id="shareH">分享今日世界</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
   <div class="m-b share-b">
-    <canvas id="poster" class="poster" aria-label="分享海报预览"></canvas>
+    <canvas id="poster" hidden></canvas>
+    <img id="posterImg" class="poster" alt="今日世界分享海报">
     <div class="share-acts">
       <a class="btn primary" id="posterDl" download="今日世界.png" href="#">保存海报</a>
       <button type="button" class="btn" id="copyLink">复制链接</button>
       <button type="button" class="btn" id="nativeShare" hidden>系统分享</button>
     </div>
-    <p class="note">微信内可长按海报保存。</p>
+    <p class="note">手机上可长按海报保存或转发。</p>
   </div>
 </dialog>
 
@@ -188,6 +194,13 @@
     <a class="btn" href="img/qr-alipay.jpg" download="今日世界-支付宝收款码.jpg">保存收款码</a>
   </div>
 </dialog>
+
+<dialog class="lightbox" id="lightDlg" aria-label="查看大图">
+  <button type="button" class="ib lb-x" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+  <figure><img alt=""><figcaption hidden></figcaption></figure>
+</dialog>
+
+<button type="button" class="totop" id="toTop" aria-label="回到顶部与地球" title="回到顶部与地球" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14.5l6-6 6 6"/></svg><span>地球</span></button>
 
 <dialog class="modal" id="changelogDlg" aria-labelledby="changelogH">
   <header class="m-h"><h2 id="changelogH">更新日志</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>

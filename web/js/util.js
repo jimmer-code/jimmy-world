@@ -112,6 +112,16 @@ export function track(name, data) {
 
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// 平滑滚到目标并短暂高亮（scrollEl 缺省为 el 本身）
+export function flashTo(el, { scrollEl = el, block = "center" } = {}) {
+  if (!el) return;
+  scrollEl.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block });
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1800);
+}
+
 export function sentence(text, max = 80) {
   const s = String(text || "").trim();
   if (s.length <= max) return s;

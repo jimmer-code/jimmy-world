@@ -1,4 +1,4 @@
-// 弹层：往期版次、分享海报、请喝咖啡、更新日志。全部基于原生 <dialog>，点背景关闭。
+// 弹层：往期版次、分享海报、请喝咖啡、更新日志、图片灯箱。全部基于原生 <dialog>，点背景关闭。另含长页导航（回到顶部 + 栏目高亮）。
 
 import { esc, bjDate, bjTime, editionSlot, editionLabel, track } from "./util.js";
 import { topIds, storyMap } from "./stories.js";
@@ -15,6 +15,34 @@ export function bindDialog(dlg) {
 export function open(dlg, name) {
   if (!dlg.open) dlg.showModal();
   track(`open-${name}`);
+}
+
+/* ---------- 图片灯箱 ---------- */
+export function openLightbox(dlg, img) {
+  const big = dlg.querySelector("img");
+  big.src = img.dataset.lg || img.currentSrc || img.src;
+  big.alt = img.alt || "";
+  const cap = dlg.querySelector("figcaption");
+  cap.textContent = img.dataset.credit ? `图源 ${img.dataset.credit}` : "";
+  cap.hidden = !img.dataset.credit;
+  open(dlg, "lightbox");
+}
+
+/* ---------- 长页导航：过了首屏出现「回到地球」，桌面栏目条随滚动高亮当前栏目 ---------- */
+export function bindNav(hero, btn, links) {
+  new IntersectionObserver(([en]) => { btn.hidden = en.isIntersecting; }).observe(hero);
+  btn.addEventListener("click", () => {
+    scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    track("to-top");
+  });
+  const byId = new Map(links.map((a) => [a.hash.slice(1), a]));
+  const seen = new Map();
+  const io = new IntersectionObserver((ens) => {
+    for (const en of ens) seen.set(en.target.id, en.isIntersecting);
+    const cur = [...byId.keys()].find((id) => seen.get(id));
+    for (const [id, a] of byId) if (id === cur) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  for (const id of byId.keys()) { const el = document.getElementById(id); if (el) io.observe(el); }
 }
 
 /* ---------- 往期 ---------- */
