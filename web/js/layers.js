@@ -25,6 +25,9 @@ export function newsItems(ed, lens, col) {
       label: rank >= 0 ? String(rank + 1) : "",
       ring: s.severity === "urgent",
       kind: "story",
+      // 地球标题标签：五件大事恒有，其次紧急、再其次重要度 ≥6；pri < 0 不出标签
+      title: s.title, rank: rank + 1, cat: s.cat,
+      pri: rank >= 0 ? 1000 - rank : s.severity === "urgent" ? 500 + s.imp : s.imp >= 6 ? s.imp : -1,
       tip: `<b>${esc(s.title)}</b><small>${STATUS[s.status] ? `${STATUS[s.status]} · ` : ""}${CAT[s.cat] || ""} · ${esc(s.place || "")}</small>`,
     };
   });
@@ -67,7 +70,7 @@ export function layerFor(mode, ed, lens, col) {
 }
 
 export function legendHTML(mode, ed) {
-  if (mode === "news") return `<span class="lg-t">圆点颜色 = 类别，数字 = 今日排名，外圈脉动 = 紧急</span>`;
+  if (mode === "news") return `<span class="lg-t">圆点颜色 = 类别，数字 = 今日排名，外圈脉动 = 紧急，点标题看详情</span>`;
   if (mode === "stocks") return `<span class="lg-t">各国主要股指涨跌</span><span class="lg-ramp"><i class="down"></i>跌<i class="flat"></i>平<i class="up"></i>涨</span>`;
   if (mode === "ships") {
     const c = ed.data?.chokepoints?.[0];
@@ -80,7 +83,7 @@ export function chokeHTML(ed) {
   const list = [...(ed.data?.chokepoints || [])].map((c, i) => ({ c, i, r: ratio(c) })).sort((a, b) => Math.abs(b.r - 1) - Math.abs(a.r - 1));
   if (!list.length) return "";
   return `<div class="pane-h"><h3>航运咽喉</h3><span class="sess">IMF PortWatch · 截至 ${esc(list[0].c.asof || "")}</span></div>
-    <p class="note">按偏离前四周均值的幅度排序，点击在地球上定位。</p>
+    <p class="note">按偏离前四周均值的幅度排序 · 共 ${list.length} 条，点击在地球上定位。</p>
     <ul class="cp-list">${list.map(({ c, i, r }) => `<li><button type="button" data-choke="${i}">
       <span class="cp-n">${esc(c.name_zh || c.name)}</span>
       ${spark(c.spark, { w: 90, h: 22, fill: false, cls: "neutral" })}
@@ -93,5 +96,6 @@ export function quakeHTML(ed, now = Date.now()) {
   const q = [...(ed.data?.quakes || [])].map((x, i) => ({ x, i })).sort((a, b) => b.x.mag - a.x.mag);
   if (!q.length) return "";
   return `<div class="pane-h"><h3>地震</h3><span class="sess">USGS · 近 24 小时 M4.5+</span></div>
+    <p class="note">按震级排序 · 共 ${q.length} 次，点击在地球上定位。</p>
     <ul class="qk-list">${q.map(({ x, i }) => `<li><button type="button" data-quake="${i}"><b class="qk-m num${x.mag >= 6 ? " big" : ""}">${fmt(x.mag, 1)}</b><span class="qk-p">${esc(x.place_zh || x.place)}</span><span class="muted">${fmt(x.depth, 0)} km · ${ago(x.time, now)}</span></button></li>`).join("")}</ul>`;
 }

@@ -38,6 +38,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     countries: null, bathy: null, layer: { mode: "news", items: [], fills: null },
     sel: null, hover: null, hl: null, auto: !reducedMotion(), lastInput: 0, anim: null,
     visible: true, raf: 0, last: 0, hits: [], col: {}, dirty: true,
+    lab: new Map(), labHits: [], fading: false, lastDraw: 0, ui: [], uiT: -1e9,
   };
 
   const proj = () => (s.view === "globe" ? ortho : flat);
@@ -49,8 +50,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       ocean: v("--g-ocean"), ocean2: v("--g-ocean-2"), ocean3: v("--g-ocean-3"), land: v("--g-land"), border: v("--g-border"),
       grat: v("--g-grat"), night: v("--g-night"), rim: v("--g-rim"), halo: v("--g-halo"), ink: v("--ink"), paper: v("--bg"),
       up: v("--up"), down: v("--down"), flat: v("--muted"), accent: v("--accent"), sel: v("--g-sel"),
+      panel: v("--panel"), rule: v("--rule"), sans: v("--sans") || "sans-serif",
       cat: Object.fromEntries(["conflict", "politics", "economy", "tech", "disaster", "society", "science"].map((c) => [c, v(`--c-${c}`)])),
     };
+    textW.cache.clear();
     s.dirty = true;
   }
 
@@ -63,6 +66,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     canvas.height = Math.round(s.h * s.dpr);
     canvas.style.width = `${s.w}px`;
     canvas.style.height = `${s.h}px`;
+    s.uiT = -1e9;
     s.dirty = true;
   }
 
@@ -145,6 +149,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     const c = s.col;
     const { mode, items } = s.layer;
     s.hits = [];
+    const anchors = [], obst = [];
     const zoomBoost = Math.sqrt(Math.min(s.k, 4));
     const list = [...items].sort((a, b) => (a.z || 0) - (b.z || 0));
     const pulse = reducedMotion() ? 0.5 : (now % 2000) / 2000;
@@ -173,7 +178,136 @@ export function createGlobe(host, { onPick, onHover } = {}) {
         ctx.fillText(it.label, x, y + 0.5);
       }
       s.hits.push({ it, x, y, r: Math.max(r, 7) + 3 });
+      if (mode !== "news") continue;
+      if (it.label) obst.push({ x, y, r: r + 2 });
+      if (it.pri >= 0 || it.id === s.sel) anchors.push({ it, x, y, r, fade: limbFade(p, it) });
     }
+    drawLabels(anchors, obst, now);
+  }
+
+  /* ---------- 标题标签：贪心放置 + 上一帧位置优先（迟滞），互不重叠、避开控件与排名圆点 ---------- */
+  function textW(t, font) {
+    const key = font + t;
+    let w = textW.cache.get(key);
+    if (w == null) { ctx.font = font; w = ctx.measureText(t).width; textW.cache.set(key, w); }
+    return w;
+  }
+  textW.cache = new Map();
+
+  const clipTitle = (t, n) => {
+    const cs = [...String(t || "")];
+    if (cs.length <= n) return cs.join("");
+    for (let i = n - 1; i >= 6; i--) if (/[\s，、：:；,]/.test(cs[i])) return cs.slice(0, i).join("");
+    return cs.slice(0, n - 1).join("") + "…";
+  };
+
+  // 3D 视角下越靠近球缘越淡（66° 起渐隐，80° 外不出标签）；平面图恒为 1
+  function limbFade(p, it) {
+    if (s.view !== "globe") return 1;
+    const r = p.rotate();
+    const d = d3.geoDistance([it.lng, it.lat], [-r[0], -r[1]]);
+    return Math.max(0, Math.min(1, (1.4 - d) / 0.25));
+  }
+
+  function uiRects(now) {
+    if (now - s.uiT < 800) return s.ui;
+    s.uiT = now;
+    const hr = host.getBoundingClientRect();
+    s.ui = [...host.querySelectorAll(".g-modes, .g-ctrl, .g-legend")].map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width && r.height).map((r) => ({ x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height }));
+    return s.ui;
+  }
+
+  const boxHit = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+  const circHit = (c, b) => Math.hypot(c.x - Math.max(b.x, Math.min(c.x, b.x + b.w)), c.y - Math.max(b.y, Math.min(c.y, b.y + b.h))) < c.r;
+
+  // 紧贴圆点的位置用窄卡（圆点自带排名数字），带引线的位置用加排名徽标的宽卡
+  function slots(a, wn, wl, h, outward) {
+    const g = a.r + 5, L = 18, step = h + 5;
+    const R = (dy, lead) => ({ x: a.x + g + (lead ? L : 0), y: a.y - h / 2 + dy, w: lead ? wl : wn, h, lead });
+    const Lf = (dy, lead) => ({ x: a.x - g - (lead ? L : 0) - (lead ? wl : wn), y: a.y - h / 2 + dy, w: lead ? wl : wn, h, lead });
+    const [A, B] = outward ? [Lf, R] : [R, Lf];
+    const out = [A(0), B(0)];
+    for (const st of [1, 2, 3, 4]) {
+      for (const sg of [-1, 1]) out.push(A(sg * st * step, 1), B(sg * st * step, 1));
+      if (st === 1) out.push({ x: a.x - wl / 2, y: a.y - g - 14 - h, w: wl, h, lead: 1 }, { x: a.x - wl / 2, y: a.y + g + 14, w: wl, h, lead: 1 });
+    }
+    return out;
+  }
+
+  function drawLabels(anchors, obst, now) {
+    const dt = Math.min(120, now - (s.lastDraw || now));
+    s.lastDraw = now;
+    s.labHits = [];
+    s.fading = false;
+    if (!anchors.length) { s.lab.clear(); return; }
+    const c = s.col;
+    const small = s.w < 560;
+    const h = small ? 22 : 24, n = small ? 11 : 15;
+    const fs = small ? 12 : 12.5;
+    const max = small ? (s.w < 420 ? 4 : 5) : Math.max(5, Math.min(9, Math.round(Math.min(s.w, s.h) / 95)));
+    const ui = uiRects(now), m = 8;
+    const [cx] = proj().translate();
+    const placed = [];
+    const free = (b) => b.x >= m && b.y >= m && b.x + b.w <= s.w - m && b.y + b.h <= s.h - m
+      && !placed.some((o) => boxHit(b, o.b, 4)) && !ui.some((u) => boxHit(b, u, 6)) && !obst.some((o) => circHit(o, b));
+    const pri = (it) => (it.id === s.sel ? 1e4 : it.pri);
+    anchors.sort((x, y) => pri(y.it) - pri(x.it));
+    for (const a of anchors) {
+      if (placed.length >= max) break;
+      if (a.fade < 0.3) continue;
+      const it = a.it;
+      const text = clipTitle(it.title, n);
+      const rank = it.rank > 0;
+      const font = `${rank ? 600 : 500} ${fs}px ${c.sans}`;
+      const tw = Math.ceil(textW(text, font));
+      const opts = slots(a, tw + (rank ? 10 : 19) + 10, tw + (rank ? h + 2 : 19) + 10, h, a.x < cx);
+      const prev = s.lab.get(it.id);
+      const order = prev && opts[prev.k] ? [prev.k, ...opts.keys()] : [...opts.keys()];
+      const k = order.find((i) => free(opts[i]));
+      if (k == null) continue;
+      const b = opts[k];
+      placed.push({ a, b, k, text, font, mark: rank ? (b.lead ? "badge" : "") : "dot", alpha: prev ? prev.alpha : 0 });
+    }
+    const next = new Map();
+    const hot = (id) => id === s.sel || id === s.hl || (s.hover?.kind === "item" && s.hover.item.id === id);
+    for (const L of placed) {
+      L.alpha = reducedMotion() ? 1 : Math.min(1, L.alpha + dt / 220);
+      if (L.alpha < 1) s.fading = true;
+      next.set(L.a.it.id, { k: L.k, alpha: L.alpha });
+      const { a, b } = L;
+      const color = a.it.color || c.accent;
+      const on = hot(a.it.id);
+      ctx.globalAlpha = L.alpha * a.fade;
+      if (b.lead) {
+        const ex = Math.max(b.x, Math.min(a.x, b.x + b.w)), ey = Math.max(b.y, Math.min(a.y, b.y + b.h));
+        const d = Math.hypot(ex - a.x, ey - a.y) || 1;
+        ctx.beginPath(); ctx.moveTo(a.x + ((ex - a.x) / d) * (a.r + 1.5), a.y + ((ey - a.y) / d) * (a.r + 1.5)); ctx.lineTo(ex, ey);
+        ctx.strokeStyle = on ? c.ink : c.flat; ctx.lineWidth = 1; ctx.stroke();
+      }
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,.14)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(b.x, b.y, b.w, b.h, h / 2) : ctx.rect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = on ? c.ink : c.panel; ctx.fill();
+      ctx.restore();
+      if (!on) { ctx.strokeStyle = c.rule; ctx.lineWidth = 1; ctx.stroke(); }
+      const my = b.y + h / 2;
+      if (L.mark) {
+        ctx.beginPath();
+        if (L.mark === "badge") ctx.arc(b.x + h / 2, my, h / 2 - 4, 0, TAU); else ctx.arc(b.x + 11, my, 3.5, 0, TAU);
+        ctx.fillStyle = color; ctx.fill();
+      }
+      ctx.textBaseline = "middle"; ctx.textAlign = "center";
+      if (L.mark === "badge") {
+        ctx.font = `600 10px "JetBrains Mono", ui-monospace, monospace`; ctx.fillStyle = "#fff";
+        ctx.fillText(String(a.it.rank), b.x + h / 2, my + 0.5);
+      }
+      ctx.font = L.font; ctx.textAlign = "left"; ctx.fillStyle = on ? c.paper : c.ink;
+      ctx.fillText(L.text, b.x + (L.mark === "badge" ? h + 2 : L.mark ? 19 : 10), my + 0.5);
+      ctx.globalAlpha = 1;
+      s.labHits.push({ it: a.it, b });
+    }
+    s.lab = next;
   }
 
   function frame(now) {
@@ -197,11 +331,11 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       active = true;
     }
     const hasPulse = !reducedMotion() && s.layer.items.some((i) => i.ring);
-    if (active || s.dirty || hasPulse) {
+    if (active || s.dirty || hasPulse || s.fading) {
       draw(now);
       s.dirty = false;
     }
-    if (active || hasPulse || s.dragging) schedule();
+    if (active || hasPulse || s.dragging || s.fading) schedule();
   }
 
   function schedule() {
@@ -294,6 +428,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   const clampK = (k) => Math.max(MIN_K, Math.min(MAX_K, k));
 
   function hitItem(xy) {
+    for (let i = s.labHits.length - 1; i >= 0; i--) {
+      const { it, b } = s.labHits[i];
+      if (xy[0] >= b.x && xy[0] <= b.x + b.w && xy[1] >= b.y && xy[1] <= b.y + b.h) return { it };
+    }
     let best = null, bd = Infinity;
     for (const h of s.hits) {
       const d = Math.hypot(h.x - xy[0], h.y - xy[1]);
@@ -370,7 +508,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       s.bathy = (b?.layers || []).sort((x, y) => x.d - y.d).map((l) => ({ type: "MultiPolygon", coordinates: l.c }));
       redraw();
     },
-    setLayer(mode, items, fills = null) { s.layer = { mode, items, fills }; s.hover = null; hideTip(); redraw(); },
+    setLayer(mode, items, fills = null) { s.layer = { mode, items, fills }; s.hover = null; s.uiT = -1e9; hideTip(); redraw(); },
     setView(v) {
       s.view = v; s.k = 1; s.pan = [0, 0]; s.anim = null; hideTip(); redraw();
     },

@@ -113,13 +113,15 @@
   <section class="sec" id="markets" aria-labelledby="marketsH">
     <header class="sec-h"><h2 id="marketsH">市场</h2><p class="sec-sub">红涨绿跌。最新一期在交易时段自动刷新实时行情。</p></header>
     <div class="panes p-markets">
-      <div class="pane pane-main" id="paneA"></div>
+      <div class="stack stack-main">
+        <div class="pane" id="paneA"></div>
+        <div class="pane" id="paneA2"></div>
+      </div>
       <div class="stack">
         <div class="pane" id="paneUS"></div>
         <div class="pane" id="paneCom"></div>
         <div class="pane" id="paneFX"></div>
       </div>
-      <div class="pane pane-main" id="paneA2"></div>
       <div class="pane pane-full" id="paneG"></div>
     </div>
   </section>
@@ -127,12 +129,12 @@
   <section class="sec" id="macro" aria-labelledby="macroH">
     <header class="sec-h"><h2 id="macroH">宏观</h2><p class="sec-sub">美联储、美国经济、国债与未来 24 小时日程。</p></header>
     <div class="panes p-macro">
-      <div class="pane pane-main pane-tall" id="paneFed"></div>
+      <div class="pane pane-main" id="paneFed"></div>
       <div class="stack">
-        <div class="pane" id="paneCal"></div>
         <div class="pane" id="paneHD"></div>
         <div class="pane" id="paneYC"></div>
       </div>
+      <div class="pane pane-full" id="paneCal"></div>
       <div class="pane pane-full" id="paneMac"></div>
     </div>
   </section>

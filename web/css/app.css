@@ -259,13 +259,16 @@ button.dl:hover { border-color: var(--ink-2); }
 .th-hist p { font-size: 13.5px; color: var(--muted); }
 
 /* ---------- 数据面板 ---------- */
-.panes { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: start; }
+/* 每行左右两列等高（stretch）：叠放列里最后一张可见卡片吃掉剩余高度，卡片之间不留空洞 */
+.panes { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
 .pane { grid-column: span 6; background: var(--panel); border: 1px solid var(--rule-2); border-radius: var(--r); padding: 18px 20px 20px; min-width: 0; }
-.pane-main { grid-column: span 7; }
-.pane-tall { grid-row: span 2; }
+.pane-main, .stack-main { grid-column: span 7; }
 .pane-full { grid-column: span 12; }
-.stack { grid-column: span 5; grid-row: span 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.p-markets .pane-main + .stack + .pane-main { grid-row: 2; grid-column: 1 / span 7; }
+.stack { grid-column: span 5; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.stack.stack-main { grid-column: span 7; }
+.stack > .pane:not([hidden]):not(:has(~ .pane:not([hidden]))) { flex-grow: 1; }
+.p-macro:has(> #paneFed[hidden]) > .stack { grid-column: span 12; flex-direction: row; display: flex; }
+.p-macro:has(> #paneFed[hidden]) > .stack > .pane { flex: 1 1 0; }
 .pane-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
 .pane-h h3 { font-size: 17px; font-weight: 800; }
 .pane-h h3 small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 4px; }
@@ -339,6 +342,10 @@ button.dl:hover { border-color: var(--ink-2); }
 .fed-path li { padding: 8px 10px; border-radius: 8px; background: var(--panel-2); display: grid; gap: 1px; font-size: 13px; }
 .fed-path time { font: 600 12px var(--mono); color: var(--muted); }
 .dots { margin-top: 18px; }
+/* 宏观首行：点阵图、收益率注释贴底，等高拉伸多出的空间落在段落之间而非卡片底部 */
+#paneFed, #paneYC { display: flex; flex-direction: column; justify-content: space-between; }
+#paneCal .cal { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); column-gap: 32px; }
+#paneCal .cal-i:last-child { border-bottom: 1px solid var(--rule-2); }
 .dots svg, .curves, .series { width: 100%; height: auto; }
 .dots circle { fill: var(--c-politics); opacity: .85; }
 .dots .med { stroke: var(--accent); stroke-width: 2; }
@@ -359,7 +366,8 @@ button.dl:hover { border-color: var(--ink-2); }
 .series .area { fill: var(--ink); opacity: .07; }
 .series .mk { stroke: var(--accent); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: .7; }
 
-.mac-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.mac-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 1680px) { .mac-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
 .mac { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px 8px; border-radius: 10px; border: 1px solid var(--rule-2); text-decoration: none; transition: border-color .15s; }
 .mac:hover { border-color: var(--ink-2); }
 .mac-n { font-size: 12.5px; color: var(--muted); }
@@ -398,8 +406,11 @@ button.dl:hover { border-color: var(--ink-2); }
 .cal .empty { padding: 12px 0; font-size: 14px; }
 
 /* 航运 / 地震 */
-.cp-list, .qk-list { display: grid; max-height: 520px; overflow: auto; scrollbar-width: thin; }
-.cp-list button, .qk-list button { width: 100%; display: grid; align-items: center; gap: 12px; padding: 8px 6px; border-bottom: 1px solid var(--rule-2); font-size: 13.5px; border-radius: 4px; }
+/* 两张卡同结构（标题 + 说明 + 列表），行高固定 44px、最多露 12 行，两边底边对齐且不切半行 */
+.cp-list, .qk-list { --row: 44px; display: grid; grid-auto-rows: var(--row); align-content: start; max-height: calc(var(--row) * 12); overflow: auto; scrollbar-width: thin; }
+.cp-list button, .qk-list button { width: 100%; height: var(--row); display: grid; align-items: center; gap: 12px; padding: 0 6px; border-bottom: 1px solid var(--rule-2); font-size: 13.5px; border-radius: 4px; }
+.p-planet .note { margin: -4px 0 8px; }
+.cp-n, .qk-p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-list button { grid-template-columns: 1fr 90px 92px 52px; }
 .cp-list button:hover, .qk-list button:hover { background: var(--panel-2); }
 .cp-n { font-weight: 600; }
@@ -499,7 +510,7 @@ button.dl:hover { border-color: var(--ink-2); }
 }
 @media (max-width: 1100px) {
   .stack { display: contents; }
-  .p-markets .pane-main + .stack + .pane-main { grid-row: auto; grid-column: span 2; }
+  .stack-main > .pane, #paneUS { grid-column: span 2; }
   .hero { grid-template-columns: 1fr; min-height: 0; gap: 0; }
   .hero-text { padding-bottom: 8px; }
   .hero-globe { order: -1; padding: 12px 0 0; }
@@ -539,8 +550,9 @@ button.dl:hover { border-color: var(--ink-2); }
   .card-img { grid-row: auto; }
   .threads { grid-template-columns: 1fr; }
   .panes { grid-template-columns: 1fr; }
-  .pane, .pane-main, .pane-full, .p-markets .pane-main + .stack + .pane-main { grid-column: span 1; padding: 16px; }
-  .ix-row { grid-template-columns: 1fr 1fr; }
+  .pane, .pane-main, .pane-full, .stack-main > .pane, #paneUS { grid-column: span 1; padding: 16px; }
+  #paneCal .cal { grid-template-columns: 1fr; }
+  .ix-row, .mac-grid { grid-template-columns: 1fr 1fr; }
   .a-stats, .sectors, .fx-cols { grid-template-columns: 1fr; }
   .g-world { columns: 1; }
   .fed-now { grid-template-columns: 1fr 1fr; }
