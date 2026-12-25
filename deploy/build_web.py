@@ -146,7 +146,7 @@ def _missing_anchor(file: str, anchor: str) -> SystemExit:
 def _replace_anchor(text: str, old: str, new: str, file: str) -> str:
     if old not in text:
         raise _missing_anchor(file, old)
-    return text.replace(old, new, 1)
+    return text.replace(old, new)
 
 
 def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = True) -> dict:
@@ -161,73 +161,48 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     manifest: dict[str, str] = {}
 
     font_map: dict[str, str] = {}
-    fonts_dir = src / "fonts"
-    if fonts_dir.exists():
-        for fp in sorted(fonts_dir.glob("*.woff2")):
-            font_map[fp.name] = _emit(assets, manifest, f"fonts/{fp.name}", fp.read_bytes())
+    for fp in sorted((src / "fonts").glob("*.woff2")):
+        font_map[fp.name] = _emit(assets, manifest, f"fonts/{fp.name}", fp.read_bytes())
 
     d3_hashed = _emit(assets, manifest, "vendor/d3-geo.min.js", (src / "vendor" / "d3-geo.min.js").read_bytes(), "d3-geo")
-
     countries_hashed = _emit(assets, manifest, "data/countries.json", (src / "data" / "countries.json").read_bytes())
-
-    surface_attrs = ""
-    for name in ("cities", "bathy"):
-        data_src = src / "data" / f"{name}.json"
-        if data_src.exists():
-            hashed = _emit(assets, manifest, f"data/{name}.json", data_src.read_bytes())
-            surface_attrs += f' data-{name}-src="assets/{hashed}"'
-
-    img_src = src / "img"
-    if img_src.exists():
-        shutil.copytree(img_src, out / "img")
+    bathy_hashed = _emit(assets, manifest, "data/bathy.json", (src / "data" / "bathy.json").read_bytes())
 
     css_text = (src / "css" / "app.css").read_text(encoding="utf-8")
-    xmas_css = src / "css" / "xmas.css"
-    if xmas_css.exists():
-        css_text += "\n" + xmas_css.read_text(encoding="utf-8")
     for orig_name, hashed_name in font_map.items():
         css_text = css_text.replace(f"../fonts/{orig_name}", hashed_name)
     css_hashed = _emit(assets, manifest, "css/app.css", _minify_css(css_text.encode("utf-8"), esbuild_cmd, bundle), "app")
 
     js_bundled = _bundle_js(src / "js" / "main.js", esbuild_cmd, bundle)
-    bundled_mode = js_bundled is not None
-    js_hashed = None
-    if bundled_mode:
-        js_hashed = _emit(assets, manifest, "js/main.js", js_bundled, "app")
-    else:
+    js_hashed = _emit(assets, manifest, "js/main.js", js_bundled, "app") if js_bundled is not None else None
+    if js_hashed is None:
         shutil.copytree(src / "js", out / "js")
+
+    for name in ("img",):
+        if (src / name).exists():
+            shutil.copytree(src / name, out / name)
+    shutil.copy2(src / "favicon.ico", out / "favicon.ico")
 
     html = (src / "index.html").read_text(encoding="utf-8")
     html = _replace_anchor(
         html,
-        '<html lang="zh-CN" data-theme="light">',
-        f'<html lang="zh-CN" data-theme="light" data-countries-src="assets/{countries_hashed}"{surface_attrs}>',
+        '<html lang="zh-CN">',
+        f'<html lang="zh-CN" data-countries-src="assets/{countries_hashed}" data-bathy-src="assets/{bathy_hashed}">',
         "index.html",
     )
+    html = _replace_anchor(html, 'href="css/app.css"', f'href="assets/{css_hashed}"', "index.html")
+    html = _replace_anchor(html, 'src="vendor/d3-geo.min.js"', f'src="assets/{d3_hashed}"', "index.html")
+    html = _replace_anchor(html, 'href="data/countries.json"', f'href="assets/{countries_hashed}"', "index.html")
     for orig_name, hashed_name in font_map.items():
         html = html.replace(f'href="fonts/{orig_name}"', f'href="assets/{hashed_name}"')
-    html = html.replace('href="data/countries.json"', f'href="assets/{countries_hashed}"')
-    html = _replace_anchor(html, 'href="css/app.css"', f'href="assets/{css_hashed}"', "index.html")
-    html = _replace_anchor(html, '<link rel="stylesheet" href="css/xmas.css">', "", "index.html")
-    html = _replace_anchor(html, 'src="vendor/d3-geo.min.js"', f'src="assets/{d3_hashed}"', "index.html")
-    if bundled_mode and js_hashed:
-        html, preload_blocks = re.subn(
-            r"<!-- dev-modulepreload:start -->[\s\S]*?<!-- dev-modulepreload:end -->",
-            f'<link rel="modulepreload" href="assets/{js_hashed}">',
-            html,
-        )
-        if not preload_blocks:
-            raise _missing_anchor("index.html", "<!-- dev-modulepreload:end -->")
+    if js_hashed:
         html = _replace_anchor(html, 'src="js/main.js"', f'src="assets/{js_hashed}"', "index.html")
     (out / "index.html").write_text(html, encoding="utf-8")
-    (out / "index.tpl.html").write_text(html, encoding="utf-8")
 
     build_ver = short_hash(json.dumps(manifest, sort_keys=True).encode("utf-8"))
     precache = [f"assets/{css_hashed}", f"assets/{d3_hashed}", f"assets/{countries_hashed}"]
     if js_hashed:
         precache.append(f"assets/{js_hashed}")
-    if "jetbrains-mono-latin-600-normal.woff2" in font_map:
-        precache.append(f"assets/{font_map['jetbrains-mono-latin-600-normal.woff2']}")
     sw_out = _replace_anchor((src / "sw.js").read_text(encoding="utf-8"), "__BUILD_VERSION__", build_ver, "sw.js")
     sw_out = _replace_anchor(sw_out, "/*__PRECACHE_URLS__*/ []", json.dumps(precache, ensure_ascii=False), "sw.js")
     (out / "sw.js").write_text(sw_out, encoding="utf-8")
@@ -249,7 +224,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
 
     return {
         "version": build_ver,
-        "bundled": bundled_mode,
+        "bundled": js_hashed is not None,
         "manifest": manifest,
         "precache": precache,
         "sizes": sizes,
