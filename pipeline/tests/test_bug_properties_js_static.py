@@ -1355,27 +1355,23 @@ def test_bug59_atomic_write_json_is_world_readable():
 
 
 def test_bug82_deploy_rsync_sets_permissions():
-    """#59/#82 (d2f4669)：远端数据落地权限由 rsync --chmod=D755,F644 兜底（含 lib.sh 共享 sync_edition）。"""
-    lib_sh = ROOT / "deploy" / "lib.sh"
-    lib_text = lib_sh.read_text(encoding="utf-8") if lib_sh.exists() else ""
+    """#59/#82 (d2f4669)：远端数据落地权限由 lib.sh _rsync_chmod_args()（GNU rsync 传 --chmod=D755,F644，macOS openrsync 跳过）兜底。"""
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert "_rsync_chmod_args()" in lib_text
+    helper_block = lib_text.split("_rsync_chmod_args()", 1)[1].split("\n}", 1)[0]
+    assert "--chmod=D755,F644" in helper_block
+    assert "openrsync" in helper_block
+    sync_block = lib_text.split("sync_edition()", 1)[1].split("\n}", 1)[0]
+    assert "chmod_arg=$(_rsync_chmod_args)" in sync_block
+    cmds = [c.strip() for c in sync_block.replace("\\\n", " ").splitlines() if c.strip().startswith("rsync ")]
+    assert len(cmds) >= 2, "lib.sh:sync_edition 没找到远端数据上传"
+    for ln in cmds:
+        assert '${extra[@]+"${extra[@]}"}' in ln, f"lib.sh:sync_edition 缺少权限参数传递：{ln}"
+        assert "--delete" in ln, f"lib.sh:sync_edition 缺少 --delete：{ln}"
     for script in (RUN_REMOTE_SH, RUN_BETA_SH):
         text = script.read_text(encoding="utf-8")
-        if "sync_edition" in text and lib_text:
-            assert "lib.sh" in text, f"{script.name} 调用 sync_edition 但未 source lib.sh"
-            block = lib_text.split("sync_edition()", 1)[1].split("\n}", 1)[0]
-            cmds = [c.strip() for c in block.replace("\\\n", " ").splitlines() if "rsync" in c]
-            assert len(cmds) >= 2, f"lib.sh:sync_edition 没找到两条远端数据上传"
-            for ln in cmds:
-                assert "--chmod=D755,F644" in ln, f"lib.sh:sync_edition 缺少 --chmod：{ln}"
-        else:
-            lines = text.splitlines()
-            uploads = [
-                ln for ln in lines
-                if "rsync" in ln and ln.split()[-1].strip('"').startswith("$TENCENT_HOST:$REMOTE")
-            ]
-            assert len(uploads) >= 2, f"{script.name} 没找到两条远端数据上传"
-            for ln in uploads:
-                assert "--chmod=D755,F644" in ln, f"{script.name} 的数据上传缺少 --chmod：{ln.strip()}"
+        assert "lib.sh" in text and "sync_edition" in text
+        assert "rsync -az \"$TENCENT_HOST:$REMOTE/img/\"" in text, f"{script.name} 必须先拉回 img/ 再清理与 --delete 同步"
 
 
 def _lines(path: Path) -> list[str]:
@@ -1393,8 +1389,8 @@ def test_bug81_publish_creates_remote_dirs_before_rsync():
         raise AssertionError(f"publish.sh 缺少 {what}")
 
     for target, label in [
-        ("/data/home/world/app/web/data", "正式流水线 countries 目录"),
-        ("/data/home/world-beta/app/web/data", "灰度流水线 countries 目录"),
+        ("$REMOTE_ROOT/app/web/data", "正式流水线 countries 目录"),
+        ("$REMOTE_BETA_ROOT/app/web/data", "灰度流水线 countries 目录"),
         ("/var/www/world-beta/data/", "灰度站点数据目录"),
     ]:
         mk = idx(lambda ln, t=target: "mkdir" in ln and t in ln, f"{label} 的 mkdir")
@@ -1468,6 +1464,20 @@ def test_bug83_caddy_cache_tiers():
             assert short, f"{host}: {path} 缺少 no-cache"
         entries = [(paths, block) for paths, block in matchers.values() if "/index.html" in paths]
         assert entries and all("no-cache" in block for _, block in entries), f"{host}: 入口没有 no-cache"
+
+
+def test_caddy_hardening_and_seo_cleanup():
+    sites = _caddy_sites(CADDY.read_text(encoding="utf-8"))
+    prod, beta = sites["world.acity.me"], sites["world-beta.acity.me"]
+    for host, body in sites.items():
+        assert "@seo_live" not in body and "@seo_editions" not in body, f"{host}: 旧 SEO 路由未移除"
+        assert "rewrite * /data/llms.txt" in body, f"{host}: 缺少 /llms.txt 重写"
+        assert "@robots path /robots.txt" in body, f"{host}: 缺少内联 /robots.txt"
+        assert "@favicon path /favicon.ico" in body, f"{host}: 缺少 /favicon.ico 缓存"
+    assert 'X-Robots-Tag "noindex, nofollow"' in beta
+    assert "noindex" not in prod
+    assert "world-sync/1.0*" in prod and "403" in prod
+    assert 'header User-Agent "Mozilla/5.0"' in prod and "path /data/*.json" in prod
 
 
 def test_bug92_umami_manual_tracking():

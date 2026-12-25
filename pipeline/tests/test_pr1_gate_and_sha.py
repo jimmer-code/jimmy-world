@@ -190,9 +190,9 @@ def test_publish_syncs_git_sha_marker_and_verifies_remote_parity():
     assert '"$actual" != "$expected"' in text
     assert "--chmod" not in text
 
-    for remote in ("/data/home/world/app/pipeline", "/data/home/world-beta/app/pipeline"):
+    for remote in ("$REMOTE_ROOT/app/pipeline", "$REMOTE_BETA_ROOT/app/pipeline"):
         rsync_line = f'pipeline/ "$BOX:{remote}/"'
-        verify_line = f"verify_git_sha {remote} "
+        verify_line = f'verify_git_sha "{remote}" '
         assert rsync_line in text
         assert verify_line in text
         assert text.index(rsync_line) < text.index(verify_line)
