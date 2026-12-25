@@ -200,9 +200,9 @@ _RELATION_CRITERIA = {
     "unrelated": "Report A and Report B cover unrelated events.",
 }
 _GROUNDING_CRITERIA = {
-    "faithful": "All concrete facts, numbers, entities, dates, and claims in the card are supported by the source material.",
-    "minor_extrapolation": "Core facts match the sources, with only mild wording synthesis or non-material contextual framing.",
-    "hallucinated_or_wrong": "The card invents unsupported numbers/facts, contradicts the sources, or conflates entities/events.",
+    "faithful": "Core event, key actors, and direction match the source headlines/excerpts (extra details or figures from full articles are expected and acceptable).",
+    "minor_extrapolation": "Core event matches the sources, with mild background interpretation or contextual framing.",
+    "hallucinated_or_wrong": "Contradicts the source headlines, swaps countries/entities/officials, or fabricates a major unstated deal, policy, or reversal.",
 }
 _DELTA_CRITERIA = {
     "material_development": "The current story reports a concrete new action, decision, figure, escalation, or reversal beyond the previous edition.",
@@ -741,10 +741,14 @@ class JevClient:
         questions = {
             "facts_supported": {
                 "type": "noul",
-                "instructions": "Are all concrete facts, numbers, dates, and entities in the card supported by the Sources?",
+                "instructions": (
+                    "Note that Sources are headlines/excerpts while the writer also read full articles. "
+                    "Are the card's core event, key actors, and direction consistent with the Sources, "
+                    "without contradicting them, swapping actors/countries, or fabricating an unrelated major outcome?"
+                ),
                 "criteria": {
-                    "true": "Every material factual claim and number is grounded in the Sources.",
-                    "false": "One or more factual claims, numbers, or causal links are unsupported or contradicted.",
+                    "true": "Core event, actors, and direction align with the Sources (additional figures/details from full articles are fine).",
+                    "false": "Contradicts the Sources, swaps countries/officials/entities, or fabricates a major unstated action or outcome.",
                 },
             },
             "grounding_grade": {
