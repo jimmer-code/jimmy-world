@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 今日世界：在 dev-mini 上跑一轮流水线，把数据同步到腾讯云首尔的静态站。
-# launchd（北京时间）：00 / 06 / 09 / 12 / 15 / 18 / 21 点，每天 7 档版次。
+# launchd（北京时间）：08 / 12 / 16 / 21 点，每天 4 档版次。
 set -euo pipefail
 umask 022
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
@@ -25,21 +25,18 @@ trap 'release_lock "jimmy-world"' EXIT
 trap 'notify "流水线失败 exit=$? @ $(date -u +%FT%TZ)"' ERR
 
 echo "=== world $(date -u +%FT%TZ) start ==="
-mkdir -p "$OUT/editions" "$OUT/seo"
-# 先从线上拉回历史版次与当前指纹化首页模板，本地目录重置时也不会清空往期归档
+mkdir -p "$OUT/editions" "$OUT/img"
+# 先从线上拉回历史版次与配图，本地目录重置时也不会清空往期归档或误删在用配图
 rsync -az "$TENCENT_HOST:$REMOTE/editions/" "$OUT/editions/" || true
+rsync -az "$TENCENT_HOST:$REMOTE/img/" "$OUT/img/" || true
 rsync -az "$TENCENT_HOST:$REMOTE/index.json" "$OUT/index.json" || true
 [[ -f "$OUT/latest.json" ]] || rsync -az "$TENCENT_HOST:$REMOTE/latest.json" "$OUT/latest.json" || true
-rsync -az "$TENCENT_HOST:/var/www/world/index.tpl.html" "$OUT/seo/index.tpl.html" || true
 # 上一版从线上拉回来（主线延续要用），本地有就用本地
 cd "$ROOT/app/pipeline"
 .venv/bin/python -m jworld run --out "$OUT"
 .venv/bin/python -m jworld validate "$OUT/latest.json"
-.venv/bin/python -m jworld seo --out "$OUT" --site-url "https://world.acity.me" \
-  --template "$OUT/seo/index.tpl.html" --home-out "$OUT/seo/home.html"
 
-# 预压缩静态数据与 SEO 页面（.gz / .zst / .br），配合 Caddy precompressed 零 CPU 返回最小体积
+# 预压缩静态数据（.gz / .zst / .br），配合 Caddy precompressed 零 CPU 返回最小体积
 precompress_edition "$OUT"
 sync_edition "$OUT" "$TENCENT_HOST" "$REMOTE"
-sync_home_html "$OUT" "$TENCENT_HOST" /var/www/world
 echo "=== world $(date -u +%FT%TZ) done ==="

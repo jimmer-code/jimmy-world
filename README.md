@@ -4,7 +4,7 @@
 
 [![今日世界](.github/assets/screenshot.jpg)](https://world.acity.me)
 
-以亚洲为中心的「今天世界上发生了什么」。每天两版中文要闻，摊在一个可以转动的 3D 地球上，旁边是实时大盘、A 股复盘、美股日程、美联储预期和航运咽喉数据。
+以亚洲为中心的「今天世界上发生了什么」。每天四版中文要闻（北京时间 08 / 12 / 16 / 21 点），摊在一个可以转动的 3D 地球上，旁边是实时大盘、A 股复盘、美股日程、美联储预期和航运咽喉数据。
 
 **线上：<https://world.acity.me>**
 
@@ -46,7 +46,7 @@ cd ../web && python3 -m http.server 8080            # 打开 http://127.0.0.1:80
 
 ## English
 
-**World Today** is an Asia-centred daily news atlas in Chinese. Two editions a day are laid out on an interactive 3D globe, next to live markets, an A-share recap, the US calendar, Fed expectations and shipping chokepoint data. Live at <https://world.acity.me>.
+**World Today** is an Asia-centred daily news atlas in Chinese. Four editions a day (08:00 / 12:00 / 16:00 / 21:00 CST) are laid out on an interactive 3D globe, next to live markets, an A-share recap, the US calendar, Fed expectations and shipping chokepoint data. Live at <https://world.acity.me>.
 
 The core design rule: **facts come from code, prose comes from the model.** Price direction, trading sessions, timestamps and derived numbers are computed deterministically in Python. The LLM only ranks, writes, dedupes and translates, and every edition must pass 14 fact gates (schema checks, number and entity provenance, rhetoric cleanup) before it ships. 750+ tests, including architecture guards, property tests and Z3 proofs, run in about six seconds.
 
