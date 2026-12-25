@@ -93,23 +93,20 @@ def test_hawk_dove_rendered_inside_fed_card():
     hd = parse_hawk_dove(DOC, now=NOW)
     dove = {**hd, "index": -2.4, "change_since_meeting": -0.3}
     script = r'''
-const { fedCard } = await import(process.argv[1]);
-const { hawkDoveHtml } = await import(process.argv[2]);
-const [fed, hd, dove] = JSON.parse(process.argv[3]);
-const card = fedCard({ data: { fed_rates: fed, fed_hawk_dove: hd } });
-const plain = fedCard({ data: { fed_rates: fed } });
-const d = hawkDoveHtml(dove);
+const { hawkHTML } = await import(process.argv[1]);
+const [hd, dove] = JSON.parse(process.argv[2]);
+const card = hawkHTML({ data: { fed_hawk_dove: hd } });
+const d = hawkHTML({ data: { fed_hawk_dove: dove } });
 console.log(JSON.stringify({
-  inCard: card.includes("官员鹰鸽指数") && card.includes("+3.19") && card.includes("偏鹰") && card.includes("has-dots"),
-  stats: card.includes("较 10月28日议息会议") && card.includes("+0.58") && card.includes("官员分歧"),
-  chart: card.includes("hd-svg") && card.includes("hd-mk is-hike") && card.includes("hd-mk is-cut"),
-  credit: card.includes("鹰鸽指数来源：宏观边际 MacroMargin") && card.includes("ocmacro.com"),
-  plain: !plain.includes("官员鹰鸽指数") && !plain.includes("has-dots") && !plain.includes("fed-right"),
-  dove: d.includes("−2.40") && d.includes("偏鸽") && d.includes("−0.30"),
-  empty: hawkDoveHtml(null) === "" && hawkDoveHtml({ index: "x" }) === "",
+  hasTitle: card.includes("官员鹰鸽指数") && card.includes("+3.19") && card.includes("偏鹰"),
+  stats: card.includes("较上次议息") && card.includes("+0.58") && card.includes("分歧度"),
+  chart: card.includes('class="series"') && card.includes('class="mk"'),
+  credit: card.includes("宏观边际 MacroMargin"),
+  dove: d.includes("-2.40") && d.includes("偏鸽") && d.includes("-0.30"),
+  empty: hawkHTML({ data: {} }) === "" && hawkHTML({ data: { fed_hawk_dove: { index: "x" } } }) === "",
 }));'''
     web = Path(__file__).resolve().parents[2] / "web" / "js"
-    res = subprocess.run([NODE, "--input-type=module", "-e", script, (web / "fedwatch.js").as_uri(), (web / "hawkdove.js").as_uri(),
-                          json.dumps([fed, hd, dove], ensure_ascii=False)], capture_output=True, text=True, timeout=30)
+    res = subprocess.run([NODE, "--input-type=module", "-e", script, (web / "macro.js").as_uri(),
+                          json.dumps([hd, dove], ensure_ascii=False)], capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     assert all(json.loads(res.stdout).values()), res.stdout

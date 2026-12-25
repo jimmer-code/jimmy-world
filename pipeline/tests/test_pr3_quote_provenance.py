@@ -144,9 +144,11 @@ def test_collect_sources_used_follows_active_layers():
 
 def test_static_footer_lists_registry_in_order():
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    foot = re.search(r'<p id="footSources">(?P<text>[^<]*)</p>', html)
-    assert foot, "页脚来源段落缺少 id=footSources"
-    assert foot.group("text") == "数据来源：" + "、".join([NEWS_SOURCE] + [name for name, _ in LAYER_SOURCES])
+    foot = re.search(r'<p class="foot-src" id="footSrc">(?P<text>[^<]*)</p>', html)
+    assert foot, "页脚来源段落缺少 id=footSrc"
+    text = foot.group("text")
+    assert "GDACS" not in text
+    assert text == "数据来源：" + "、".join([NEWS_SOURCE] + [name for name, _ in LAYER_SOURCES])
 
 
 def test_fetch_layers_attaches_sources_used(monkeypatch):
@@ -241,61 +243,61 @@ ED = {
 
 def _render() -> dict:
     script = r'''
-const baro = await import(process.argv[1]); const usm = await import(process.argv[2]);
-const ed = JSON.parse(process.argv[3]);
-const plain = JSON.parse(process.argv[3]); delete plain.data.markets.dxy.source; delete plain.data.markets.dxy.bj_time; delete plain.data.markets.dxy.prev_close;
-const noFx = JSON.parse(process.argv[3]); delete noFx.data.fx;
-console.log(JSON.stringify({ baro: baro.renderBarometer(ed, null), pulse: baro.renderPulse(ed, null),
-  plain: baro.renderBarometer(plain, null), noFx: baro.renderBarometer(noFx, null), usm: usm.usMacroCard(ed) }));'''
-    res = subprocess.run([NODE, "--input-type=module", "-e", script, (WEB_JS / "barometer.js").as_uri(),
-                          (WEB_JS / "usmacro.js").as_uri(), json.dumps(ED, ensure_ascii=False)],
+const mk = await import(process.argv[1]);
+const mac = await import(process.argv[2]);
+const lay = await import(process.argv[3]);
+const ed = JSON.parse(process.argv[4]);
+console.log(JSON.stringify({
+  ticker: mk.tickerHTML(ed, null),
+  com: mk.commoditiesHTML(ed),
+  fx: mk.fxHTML(ed),
+  yields: mac.yieldsHTML(ed),
+  usm: mac.usMacroHTML(ed),
+  choke: lay.chokeHTML(ed),
+  shipItems: lay.shipItems(ed, { cat: { conflict: "#c00", science: "#0a0", tech: "#06c" } }),
+}));'''
+    res = subprocess.run([NODE, "--input-type=module", "-e", script,
+                          (WEB_JS / "markets.js").as_uri(),
+                          (WEB_JS / "macro.js").as_uri(),
+                          (WEB_JS / "layers.js").as_uri(),
+                          json.dumps(ED, ensure_ascii=False)],
                          capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
 
 
-def _tile(html: str, tile_id: str) -> str:
-    match = re.search(rf'<article class="tile[^"]*" id="{tile_id}">(?P<body>[\s\S]*?)</article>', html)
-    assert match, tile_id
-    return match.group("body")
-
-
 @pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
 def test_frontend_cards_show_quote_provenance():
     out = _render()
-    nb = "\u00a0"  # 段内不换行空格：只在「·」处折行，「12/1 18:00」不被拆开
-    markets = _tile(out["baro"], "baro-markets")
-    assert f"<small>美元/桶 · ICE期货 · 12/1{nb}18:00</small>" in markets
-    assert f"<small>元/克 · 上金所{nb}Au99.99现货 · 12/1{nb}15:30</small>" in markets
-    assert "<small>美元/盎司</small>" in markets  # 旧字段缺失时只剩单位
-    dxy = f"新浪DINIW · 12/1{nb}18:00 · 昨收{nb}104.43"
-    assert f"<small>{dxy}</small>" not in markets  # fx 卡在旁边已展示 DXY，markets 不再相邻重复
-    assert "美元指数" not in markets
-    fx = _tile(out["baro"], "baro-fx")
-    assert f"美元指数<small>{dxy}</small>" in fx
-    no_fx_markets = _tile(out["noFx"], "baro-markets")
-    assert f"美元指数<small>{dxy}</small>" in no_fx_markets  # fx 缺失时 DXY 口径完整回落到 markets
-    assert "美元指数</span>" in _tile(out["plain"], "baro-fx")  # 旧版次 DXY 无口径时不出空 small
-    pills = re.findall(r'<span class="pl-k">([^<]*)</span>[\s\S]*?<span class="pl-s">([^<]*)</span>', out["pulse"])
-    assert ("原油", "12/1 18:00 盘中") in pills and ("黄金", "12/1 15:30 收盘") in pills
+    assert "布伦特原油" in out["com"] and "美元/桶" in out["com"] and "91.74" in out["com"]
+    assert "上海黄金" in out["com"] and "元/克" in out["com"] and "780.00" in out["com"]
+    assert "白银" in out["com"] and "美元/盎司" in out["com"]
+    assert "美元指数" in out["com"] and "104.17" in out["com"]
+    assert "美元" in out["fx"] and "7.1000" in out["fx"]
+    assert "布伦特原油" in out["ticker"] and "美元指数" in out["ticker"]
+    for part in (out["com"], out["fx"], out["ticker"]):
+        assert "undefined" not in part and "NaN" not in part
 
 
 @pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
 def test_frontend_yields_and_ships_explain_lag():
     out = _render()
-    foot = re.search(r'<p class="fx-foot">([^<]*)</p>', _tile(out["baro"], "baro-yields")).group(1)
-    assert foot == ("单位 %，圆点是 10 年期；官方收盘收益率曲线（与盘中二级市场报价不同），日期为各国最近工作日；"
-                    "日本较最新曲线晚 3 天")
-    ships = _tile(out["baro"], "baro-ships")
-    assert '<span class="sub">数据滞后 9 天 · IMF 卫星统计例行滞后 7–10 天</span>' in ships
+    assert "国债收益率曲线" in out["yields"]
+    assert "美国" in out["yields"] and "4.30%" in out["yields"]
+    assert "日本" in out["yields"] and "1.90%" in out["yields"]
+    assert "德国" in out["yields"] and "2.60%" in out["yields"]
+    assert "IMF PortWatch · 截至 2026-11-22" in out["choke"]
+    assert "苏伊士运河" in out["choke"]
+    assert "滞后 9 天" in out["shipItems"][0]["tip"]
 
 
 @pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
 def test_frontend_usmacro_renders_cpi_note():
     usm = _render()["usm"]
-    assert '<span class="pill">最新可算读数</span>' in usm and "最新公布值" not in usm
-    assert '<span class="usm-h usm-note">10月因2025年同期缺值无同比，暂示9月同比；10月环比+0.35%</span>' in usm
-    assert '<span class="usm-h">美联储最看重的通胀指标</span>' in usm
+    assert "美国经济" in usm and "圣路易斯联储 FRED" in usm
+    assert "CPI 同比" in usm and "3.7" in usm and "2026-09" in usm
+    assert "核心 PCE 同比" in usm and "3.3" in usm and "2026-10" in usm
+    assert '<svg class="spark' in usm
 
 
 def _treasury_xml(rows: list[tuple[str, float]]) -> bytes:

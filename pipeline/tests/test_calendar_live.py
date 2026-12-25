@@ -426,68 +426,58 @@ def test_macro_releases_fact_and_fact_view_line():
     assert texts[0] in lines
 
 
-# ---------------------------------------------------------------- 前端合并与往期隔离（node 跑 web/js/livecal.js）
+# ---------------------------------------------------------------- 前端渲染与往期隔离（node 跑 web/js/macro.js & data.js）
 JS_CASES = r"""
-const m = await import(process.argv[1]);
+const { calendarHTML } = await import(process.argv[1]);
+const { calendarWait } = await import(process.argv[2]);
 const now = Date.parse("2026-11-25T13:32:00Z");
-const cal = { economic: [
-  { id: "wscn-1", title: "10月核心PCE物价指数环比", release_at: "2026-11-25T13:30:00Z", status: "upcoming", forecast: "0.3%" },
-  { title: "旧版次没有 id", time_bj: "2026-11-25 23:30" },
-], earnings: [
-  { id: "earn-DELL-2026-11-24", name: "戴尔", symbol: "DELL", release_at: "2026-11-24T21:05:00Z", status: "pending" },
-] };
-const live = { schema: 1, asof: "2026-11-25T13:31:00Z", economic: [
-  { id: "wscn-1", title: "Core PCE", release_at: "2026-11-25T13:30:00Z", status: "released", actual: "0.4%", surprise: "beat", surprise_zh: "高于预期" },
-  { id: "wscn-9", title: "新进窗口", release_at: "2026-11-25T15:00:00Z", status: "upcoming" },
-], earnings: [
-  { id: "earn-DELL-2026-11-24", name: "DELL", symbol: "DELL", status: "released", eps_actual: "$6.90", surprise_zh: "高于预期" },
-] };
-const latest = m.mergeCalendar(cal, live, { latest: true, nowMs: now });
-const past = m.mergeCalendar(cal, live, { latest: false, nowMs: now });
-const stale = m.mergeCalendar(cal, { ...live, asof: "2026-11-25T10:00:00Z" }, { latest: true, nowMs: now });
-const out = {
-  latest_status: latest.economic.find((x) => x.id === "wscn-1").status,
-  latest_actual: latest.economic.find((x) => x.id === "wscn-1").actual,
-  latest_title: latest.economic.find((x) => x.id === "wscn-1").title,
-  appended: latest.economic.map((x) => x.id ?? null),
-  earn_name: latest.earnings[0].name, earn_eps: latest.earnings[0].eps_actual,
-  past_same: past === cal, stale_same: stale === cal,
-  past_view: m.viewStatus(cal.economic[0], { latest: false, nowMs: now }),
-  past_released: m.viewStatus({ status: "released" }, { latest: false, nowMs: now }),
-  local_pending: m.viewStatus(cal.economic[0], { latest: true, nowMs: now }),
-  legacy: m.viewStatus(cal.economic[1], { latest: true, nowMs: now }),
-  countdown: m.countdown({ release_at: "2026-11-25T13:55:00Z" }, now),
-  countdown_far: m.countdown({ release_at: "2026-11-25T15:00:00Z" }, now),
-  earn_label: m.pendingLabel(cal.earnings[0], "earnings", now),
-  eco_label: m.pendingLabel(cal.economic[0], "economic", now),
-  plan_pending: m.pollPlan(cal, { latest: true, nowMs: now }),
-  plan_past: m.pollPlan(cal, { latest: false, nowMs: now }),
-  plan_far: m.pollPlan({ economic: [{ status: "upcoming", release_at: "2026-11-25T20:00:00Z" }] }, { latest: true, nowMs: now }),
-  plan_soon: m.pollPlan({ economic: [{ status: "upcoming", release_at: "2026-11-25T13:36:00Z" }] }, { latest: true, nowMs: now }),
-  plan_hour: m.pollPlan({ economic: [{ status: "upcoming", release_at: "2026-11-25T14:20:00Z" }] }, { latest: true, nowMs: now }),
-  plan_late_earn: m.pollPlan({ earnings: [cal.earnings[0]] }, { latest: true, nowMs: now }),
+const ed = { data: { calendar: {
+  window_label: "未来 24 小时",
+  economic: [
+    { id: "wscn-1", title: "10月核心PCE物价指数环比", country_zh: "美国", release_at: "2026-11-25T13:30:00Z", time_bj: "2026-11-25 21:30", status: "upcoming", forecast: "0.3%" },
+  ],
+  earnings: [
+    { id: "earn-DELL-2026-11-24", name: "戴尔", symbol: "DELL", release_at: "2026-11-24T21:05:00Z", time_bj: "2026-11-25 05:05", status: "pending" },
+  ],
+  fed_speakers: [
+    { speaker: "鲍威尔", title: "货币政策讲话", time: "2026-11-25T16:00:00Z", time_bj: "2026-11-26 00:00" },
+  ],
+} } };
+const live = {
+  schema: 1, asof: "2026-11-25T13:31:00Z",
+  sources: { economic: "wscn", earnings: "tradingview" },
+  economic: [
+    { id: "wscn-1", title: "10月核心PCE物价指数环比", country_zh: "美国", release_at: "2026-11-25T13:30:00Z", time_bj: "2026-11-25 21:30", status: "released", actual: "0.4%", forecast: "0.3%", surprise: "beat", surprise_zh: "高于预期" },
+    { id: "wscn-9", title: "新进窗口", country_zh: "美国", release_at: "2026-11-25T15:00:00Z", time_bj: "2026-11-25 23:00", status: "upcoming" },
+  ],
+  earnings: [
+    { id: "earn-DELL-2026-11-24", name: "戴尔", symbol: "DELL", release_at: "2026-11-24T21:05:00Z", time_bj: "2026-11-25 05:05", status: "released" },
+  ],
 };
-console.log(JSON.stringify(out));
+const liveHtml = calendarHTML(ed, live, now);
+const pastHtml = calendarHTML(ed, null, now);
+console.log(JSON.stringify({
+  liveHtml, pastHtml,
+  waitPending: calendarWait({ economic: [{ status: "pending" }] }, now),
+  waitSoon: calendarWait({ economic: [{ status: "upcoming", release_at: "2026-11-25T13:36:00Z" }] }, now),
+  waitFar: calendarWait({ economic: [{ status: "upcoming", release_at: "2026-11-25T20:00:00Z" }] }, now),
+  waitNextSoon: calendarWait({ next_release_at: "2026-11-25T13:40:00Z" }, now),
+}));
 """
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="需要 node 跑前端纯函数")
 def test_frontend_merge_and_past_edition_isolation():
-    res = subprocess.run(["node", "--input-type=module", "-e", JS_CASES, WEB_JS.as_uri()],
+    js_dir = Path(__file__).resolve().parents[2] / "web" / "js"
+    res = subprocess.run(["node", "--input-type=module", "-e", JS_CASES,
+                          (js_dir / "macro.js").as_uri(), (js_dir / "data.js").as_uri()],
                          capture_output=True, text=True, timeout=30, check=True)
     out = json.loads(res.stdout)
-    assert out["latest_status"] == "released" and out["latest_actual"] == "0.4%"
-    assert out["latest_title"] == "10月核心PCE物价指数环比"           # 版次中文标题不被英文覆盖
-    assert out["appended"] == ["wscn-1", "wscn-9", None]              # 快轨新条目追加并按时间排
-    assert out["earn_name"] == "戴尔" and out["earn_eps"] == "$6.90"
-    assert out["past_same"] is True and out["stale_same"] is True      # 往期 / 失效快轨：原样返回
-    assert out["past_view"] is None and out["past_released"] == "released"
-    assert out["local_pending"] == "pending" and out["legacy"] is None
-    assert out["countdown"] == "还有 23 分" and out["countdown_far"] == ""
-    assert out["earn_label"] == "待同步" and out["eco_label"] == "待公布"
-    assert out["plan_pending"] == {"fetch": True, "tick": True}
-    assert out["plan_past"] == {"fetch": False, "tick": False}
-    assert out["plan_far"] == {"fetch": False, "tick": False}
-    assert out["plan_soon"] == {"fetch": True, "tick": True}
-    assert out["plan_hour"] == {"fetch": False, "tick": True}
-    assert out["plan_late_earn"] == {"fetch": False, "tick": True}
+    assert "0.4%" in out["liveHtml"] and "高于预期" in out["liveHtml"] and "新进窗口" in out["liveHtml"]
+    assert "实时更新" in out["liveHtml"] and "鲍威尔" in out["liveHtml"]
+    assert "0.4%" not in out["pastHtml"] and "新进窗口" not in out["pastHtml"]
+    assert "实时更新" not in out["pastHtml"] and "未来 24 小时" in out["pastHtml"]
+    assert out["waitPending"] == 60_000
+    assert out["waitSoon"] == 60_000
+    assert out["waitNextSoon"] == 60_000
+    assert out["waitFar"] == 600_000

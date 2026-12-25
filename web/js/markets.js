@@ -76,7 +76,7 @@ export function ashareHTML(ed, live, now = Date.now()) {
     </div>
     ${b ? `<div class="breadth"><div class="lbl">${esc(a.trade_date)} 涨跌家数 <span class="muted">涨停 ${b.limit_up} · 跌停 ${b.limit_down}</span></div>
       <div class="br-bar"><i class="up" style="flex:${b.up}"></i><i class="flat" style="flex:${b.flat || 0}"></i><i class="down" style="flex:${b.down}"></i></div>
-      <div class="br-n"><span class="up">涨 ${b.up}</span><span class="muted">平 ${b.flat || 0}</span><span class="down">跌 ${b.down}</span></div></div>` : ""}
+      <div class="br-n"><span class="up">涨 ${b.up}</span>${b.flat ? `<span class="muted">平 ${b.flat}</span>` : ""}<span class="down">跌 ${b.down}</span></div></div>` : ""}
 `;
 }
 

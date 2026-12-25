@@ -48,22 +48,20 @@ def _js_import_specs(path: Path) -> set[str]:
 
 
 def test_dev_modulepreload_matches_main_import_graph():
-    html = (WEB / "index.html").read_text(encoding="utf-8")
-    block = re.search(r"<!-- dev-modulepreload:start -->([\s\S]*?)<!-- dev-modulepreload:end -->", html)
-    assert block, "index.html 缺少 dev-modulepreload 区块"
-    preloaded = set(re.findall(r'<link rel="modulepreload" href="([^"]+)">', block.group(1)))
-
+    """All local ES module imports from main.js resolve cleanly inside web/js/."""
     graph, todo = set(), ["js/main.js"]
     while todo:
         rel = todo.pop()
         if rel in graph:
             continue
+        assert (WEB / rel).is_file(), f"main.js 引入了不存在的模块：{rel}"
         graph.add(rel)
         for spec in _js_import_specs(WEB / rel):
             if spec.startswith("."):
                 todo.append(os.path.normpath(f"{Path(rel).parent}/{spec}"))
-    assert graph - preloaded == set(), f"这些模块被 main.js 引入但没写进 dev-modulepreload：{sorted(graph - preloaded)}"
-    assert preloaded - graph == set(), f"dev-modulepreload 里有 main.js 不再引入的模块，删掉：{sorted(preloaded - graph)}"
+    all_modules = {p.relative_to(WEB).as_posix() for p in (WEB / "js").rglob("*.js")}
+    assert graph == all_modules, f"未从 main.js 到达的孤儿模块：{sorted(all_modules - graph)}"
+    assert len(graph) == 10
 
 
 def test_web_loads_no_third_party_resources():
@@ -113,80 +111,47 @@ def test_slim_d3_geo_exports_all_used_symbols():
 
 @pytest.mark.skipif(NODE is None, reason="需要 node")
 def test_data_cache_policies_and_swr_boot():
-    mod_uri = (WEB / "js" / "data-cache.js").as_uri()
+    mod_uri = (WEB / "js" / "data.js").as_uri()
     out = json.loads(_run_node(
         r"""
         const calls = [];
         let failOnce = true;
+        globalThis.document = { hidden: false, addEventListener: () => {} };
         globalThis.fetch = async (url, init = {}) => {
           calls.push({ url, init });
           if (url === "data/fail-once.json" && failOnce) {
             failOnce = false;
             return { ok: false, status: 500 };
           }
-          if (url === "data/latest-same.json") {
-            return { ok: true, json: async () => ({ id: "2026-11-25-15", generated: "2026-11-25T07:00:00Z" }) };
-          }
-          if (url === "data/latest-new.json") {
-            return { ok: true, json: async () => ({ id: "2026-11-25-18", generated: "2026-11-25T10:00:00Z" }) };
-          }
           return { ok: true, json: async () => ({ url, ok: true }) };
-        };
-
-        const store = new Map();
-        globalThis.caches = {
-          async open() {
-            return {
-              async match(key) {
-                const entry = store.get(key);
-                if (!entry) return undefined;
-                return { headers: new Map(Object.entries(entry.headers)), json: async () => JSON.parse(entry.body) };
-              },
-              async put(key, res) {
-                store.set(key, {
-                  headers: { "X-Saved-At": res.headers.get("X-Saved-At") },
-                  body: await res.text(),
-                });
-              },
-            };
-          },
         };
 
         const m = await import(process.argv[1]);
 
-        const [a, b] = await Promise.all([m.fetchImmutableJSON("data/countries.json"), m.fetchImmutableJSON("data/countries.json")]);
+        const [a, b] = await Promise.all([
+          m.getJSON("data/countries.json", { memo: true }),
+          m.getJSON("data/countries.json", { memo: true }),
+        ]);
         let failed = false;
-        try { await m.fetchImmutableJSON("data/fail-once.json"); } catch { failed = true; }
-        const retried = await m.fetchImmutableJSON("data/fail-once.json");
+        try { await m.getJSON("data/fail-once.json", { memo: true }); } catch { failed = true; }
+        const retried = await m.getJSON("data/fail-once.json", { memo: true });
 
-        await m.fetchLiveJSON("data/market-live.json", { revalidate: true, priority: "low" });
-        await m.fetchLiveJSON("data/latest.json", { revalidate: false, priority: "high" });
-
-        await m.writeSnapshot("latest", { id: "2026-11-25-15", generated: "2026-11-25T07:00:00Z" });
-        const paintsSame = [];
-        await m.bootLatest({
-          countriesP: Promise.resolve({ features: [] }),
-          latestUrl: "data/latest-same.json",
-          onPaint: ({ ed, initial }) => paintsSame.push({ id: ed.id, initial }),
-        });
-
-        await m.writeSnapshot("latest", { id: "2026-11-25-15", generated: "2026-11-25T07:00:00Z" });
-        const paintsNew = [];
-        await m.bootLatest({
-          countriesP: Promise.resolve({ features: [] }),
-          latestUrl: "data/latest-new.json",
-          onPaint: ({ ed, initial }) => paintsNew.push({ id: ed.id, initial }),
-        });
+        await m.getJSON("data/market-live.json", { revalidate: true });
+        await m.loadIndex();
+        await m.loadLatest(false);
+        await m.loadLatest(true);
+        await m.loadEdition("2026-12-25-08");
 
         console.log(JSON.stringify({
           dedupCount: calls.filter((c) => c.url === "data/countries.json").length,
           sameRef: a === b,
           failed,
           retriedOk: retried.ok,
-          pollCall: calls.find((c) => c.url === "data/market-live.json").init,
-          preloadCall: calls.find((c) => c.url === "data/latest.json").init,
-          paintsSame,
-          paintsNew,
+          pollInit: calls.find((c) => c.url === "data/market-live.json").init,
+          indexInit: calls.find((c) => c.url === "data/index.json").init,
+          latestFirst: calls.filter((c) => c.url === "data/latest.json")[0].init,
+          latestReval: calls.filter((c) => c.url === "data/latest.json")[1].init,
+          editionUrl: calls.find((c) => c.url.includes("editions/")).url,
         }));
         """,
         mod_uri,
@@ -194,13 +159,11 @@ def test_data_cache_policies_and_swr_boot():
     assert out["dedupCount"] == 1
     assert out["sameRef"] is True
     assert out["failed"] is True and out["retriedOk"] is True
-    assert out["pollCall"] == {"cache": "no-cache", "priority": "low"}
-    assert out["preloadCall"] == {"priority": "high"}
-    assert out["paintsSame"] == [{"id": "2026-11-25-15", "initial": True}]
-    assert out["paintsNew"] == [
-        {"id": "2026-11-25-15", "initial": True},
-        {"id": "2026-11-25-18", "initial": False},
-    ]
+    assert out["pollInit"] == {"cache": "no-cache"}
+    assert out["indexInit"] == {"cache": "no-cache"}
+    assert out["latestFirst"] == {}
+    assert out["latestReval"] == {"cache": "no-cache"}
+    assert out["editionUrl"] == "data/editions/2026-12-25-08.json"
 
 
 def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
@@ -210,13 +173,13 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
 
     html = (dist / "index.html").read_text(encoding="utf-8")
     assert 'data-countries-src="assets/countries.' in html
+    assert 'data-bathy-src="assets/bathy.' in html
     assert "vendor/d3-geo.min.js" not in html
     assert "css/app.css" not in html
-    assert "css/xmas.css" not in html
+    assert "xmas" not in html.lower()
     css_file = dist / info["manifest"]["css/app.css"]
-    assert re.search(r'data-season="?xmas"?', css_file.read_text(encoding="utf-8"))
+    assert "xmas" not in css_file.read_text(encoding="utf-8").lower()
     if info["bundled"]:
-        assert "dev-modulepreload:start" not in html
         assert 'src="assets/app.' in html
 
     asset_refs = set(re.findall(r"assets/[A-Za-z0-9._-]+", html))
@@ -245,12 +208,11 @@ def test_build_web_fingerprinting_and_precompression(tmp_path: Path):
 @pytest.mark.parametrize(
     ("file", "anchor"),
     [
-        ("index.html", '<html lang="zh-CN" data-theme="light">'),
+        ("index.html", '<html lang="zh-CN">'),
         ("index.html", 'href="css/app.css"'),
-        ("index.html", '<link rel="stylesheet" href="css/xmas.css">'),
         ("index.html", 'src="vendor/d3-geo.min.js"'),
+        ("index.html", 'href="data/countries.json"'),
         ("index.html", 'src="js/main.js"'),
-        ("index.html", "<!-- dev-modulepreload:end -->"),
         ("sw.js", "__BUILD_VERSION__"),
         ("sw.js", "/*__PRECACHE_URLS__*/ []"),
     ],

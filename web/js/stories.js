@@ -8,7 +8,7 @@ export function topIds(ed, lens, limit = 5) {
   const ids = lens === "china" ? ed.top_china : ed.top_world;
   const base = (ids?.length ? ids : ed.top) || [];
   const map = storyMap(ed);
-  const out = base.filter((id) => map.has(id)).slice(0, limit);
+  const out = [...new Set(base.filter((id) => map.has(id)))].slice(0, limit);
   if (out.length < limit) {
     for (const s of [...ed.stories].sort((a, b) => b.imp - a.imp)) {
       if (out.length >= limit) break;

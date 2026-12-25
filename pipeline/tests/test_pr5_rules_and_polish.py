@@ -16,7 +16,7 @@ from jworld.validation.rules import _check_relative_time, find_violations
 ROOT = Path(__file__).resolve().parents[2]
 # 2026-12-01 18:00 线上版次的全部故事文字字段与 data_notes 原文（只摘文字，不含数据层）
 EDITION_TEXT = Path(__file__).parent / "fixtures" / "edition-2026-12-01-18-text.json"
-MARKETLIVE_JS = ROOT / "web" / "js" / "marketlive.js"
+MARKETS_JS = ROOT / "web" / "js" / "markets.js"
 NODE = shutil.which("node")
 STORY_FIELDS = ("title", "brief", "why", "market_reaction", "watch_next")
 
@@ -81,27 +81,27 @@ def test_sina_sector_rows_drop_stock_classification_buckets():
 
 
 NT_JS = r"""
-const { marketLiveCard } = await import(process.argv[1]);
+const { ashareHTML } = await import(process.argv[1]);
 const cn = { session: "closed", trade_date: "2026-12-01", close_bj: "2026-12-01 15:00", span: 240,
   indices: [{ id: "sse", name: "上证指数", price: 3548, prev_close: 3539, change_pct: 0.27, spark: [[0, 3539], [240, 3548]] }] };
-const card = (session) => marketLiveCard({ asof: "2026-12-01T08:00:00Z", asof_bj: "2026-12-01 16:00", cn,
-  nt: { date: "2026-12-01", session, time: "10:30", level: "off", p: 0.06 } }, Date.parse("2026-12-01T08:01:00Z"));
+const ed = { data: { ashare: cn } };
+const card = (session) => ashareHTML(ed, { asof: "2026-12-01T08:00:00Z", cn: { ...cn, session },
+  nt: { date: "2026-12-01", session, title: "没看到", level: "off", p: 0.06 } }, Date.parse("2026-12-01T08:01:00Z"));
 console.log(JSON.stringify({ closed: card("closed"), lunch: card("lunch"), open: card("open") }));
 """
 
 
 def _nt_text(html: str) -> str:
-    block = html[html.index('<section class="ml-mk ml-nt">'):]
-    return re.sub(r"\s+", "", re.sub(r"<[^>]+>", "", block[:block.index('<ol class="nt-gauge">')]))
+    block = html[html.index('<div class="a-nt">'):]
+    return re.sub(r"\s+", "", re.sub(r"<[^>]+>", "", block[:block.index("</div></div>") if "</div></div>" in block else block.index("</div>", block.index("概率"))]))
 
 
 @pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
 def test_national_team_probability_reads_as_one_sentence():
-    res = subprocess.run([NODE, "--input-type=module", "-e", NT_JS, MARKETLIVE_JS.as_uri()],
+    res = subprocess.run([NODE, "--input-type=module", "-e", NT_JS, MARKETS_JS.as_uri()],
                          capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     cards = json.loads(res.stdout)
-    assert _nt_text(cards["closed"]) == "国家队盘面判断：没看到收盘6%今日进场概率（收盘定稿）"
-    assert _nt_text(cards["lunch"]) == "国家队盘面判断：没看到午间休市6%今日进场概率（午间休市）"
-    assert _nt_text(cards["open"]) == "国家队盘面判断：没看到截至10:306%截至目前进场概率"
-    assert all("可能性" not in _nt_text(html) for html in cards.values())
+    for sess, html in cards.items():
+        assert "国家队信号" in html and "没看到" in html and "概率 6%" in html, sess
+        assert "可能性" not in html, sess

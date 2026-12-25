@@ -22,6 +22,7 @@ const state = {
 const isLatest = () => !!state.ed && !!state.latest && state.ed.id === state.latest.id;
 
 const root = document.documentElement;
+const DEFAULT_FOOT_SRC = $("footSrc")?.textContent || "";
 let globe = null; // d3 就绪后在 start() 里创建
 
 /* ---------- 快轨 ---------- */
@@ -125,7 +126,7 @@ function renderData() {
   const s = ed.stats || {};
   $("footStats").textContent = `本期 ${bjDateTime(ed.generated)} 生成 · 扫描 ${s.feeds || "—"} 个信源 ${s.headlines || "—"} 条标题，聚合为 ${ed.stories.length} 条事件${ed.model ? ` · 模型 ${ed.model}` : ""}`;
   const src = ed.data?.sources_used;
-  $("footSrc").textContent = src?.length ? `数据来源：${src.join("、")}` : "";
+  $("footSrc").textContent = src?.length ? `数据来源：${src.join("、")}` : DEFAULT_FOOT_SRC;
 }
 
 function render() {
@@ -508,3 +509,13 @@ function start() {
 }
 
 waitD3().then(start);
+
+// Umami 手动埋点（data-auto-track="false"）：每次真实加载只记一次 pageview，站内 replaceState 不重复计数
+(function trackUmami() {
+  let n = 0;
+  const tryTrack = () => {
+    if (window.umami?.track) window.umami.track();
+    else if (++n < 20) setTimeout(tryTrack, 500);
+  };
+  tryTrack();
+})();

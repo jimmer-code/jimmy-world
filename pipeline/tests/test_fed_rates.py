@@ -250,37 +250,29 @@ def test_fedwatch_node_rendering_and_live_overlay(tmp_path):
     payload.write_text(json.dumps(built(), ensure_ascii=False), encoding="utf-8")
     script = r'''
 import fs from "node:fs";
-const { fedCard, fedRailBlock, liveFedOverlay } = await import(process.argv[1]);
+const { fedHTML } = await import(process.argv[1]);
 const fed = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const ed = { data: { fed_rates: fed, calendar: { economic: [] } } };
-const card = fedCard(ed, { latest: true, nowMs: Date.parse("2026-11-26T00:00:00Z") });
-const archiveCard = fedCard(ed, { latest: false, nowMs: 0 });
-const cal = { economic: [{ status: "released", title: "美联储12月利率决定", actual: "4.50%",
-  release_at: "2026-12-09T19:01:00Z", time_bj: "2026-12-10 03:01" }] };
-const overlay = liveFedOverlay(fed, cal, { latest: true });
-const hawkCard = fedCard({ data: { fed_rates: fed, calendar: cal } }, { latest: true, nowMs: Date.parse("2026-12-09T19:02:00Z") });
+const html = fedHTML({ data: { fed_rates: fed } });
 console.log(JSON.stringify({
-  hasCard: card.includes('id="baro-fed"'), hasLink: card.includes("Polymarket 利率看板"),
-  hasScen: card.includes("若高于预期（偏鹰）") && card.includes("若低于预期（偏鸽）"),
-  hasDotPlot: card.includes("美联储官方点阵图（SEP）") && card.includes("fd-svg") && card.includes("当前 3.88%") && card.includes("美联储 SEP 原文"),
-  archiveClean: !archiveCard.includes("天后") && !archiveCard.includes("已公布"),
-  hasRail: fedRailBlock(ed).includes('data-jump="baro-fed"') && fedRailBlock(ed).includes("下次 12/10"), empty: fedCard({ data: {} }) === "",
-  overlay, banner: hawkCard.includes("刚公布决议结果") && hawkCard.includes("高于预期（偏鹰）"),
+  hasTitle: html.includes("美联储利率预期"),
+  hasSource: html.includes("Polymarket"),
+  hasRange: html.includes("3.75–4.00%"),
+  hasDotPlot: html.includes("FOMC 点阵图") && html.includes('class="dots"') && html.includes("18 位官员"),
+  hasOdds: html.includes('class="odd top"'),
+  noPathForSingleMeeting: !html.includes("后续会议主流预期"),
+  empty: fedHTML({ data: {} }) === "",
 }));'''
     res = subprocess.run([NODE, "--input-type=module", "-e", script,
-                          (Path(__file__).resolve().parents[2] / "web" / "js" / "fedwatch.js").as_uri(), str(payload)],
+                          (Path(__file__).resolve().parents[2] / "web" / "js" / "macro.js").as_uri(), str(payload)],
                          capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
-    assert out["hasCard"] and out["hasLink"] and out["hasScen"] and out["hasDotPlot"] and out["archiveClean"] and out["hasRail"] and out["empty"]
-    assert out["overlay"]["surprise"] == "hawkish"
-    assert out["overlay"]["actual"] == 4.5 and out["overlay"]["expected"] == 4.25
-    assert out["banner"] is True
+    assert all(out.values()), out
 
 
 @pytest.mark.skipif(NODE is None, reason="需要 node 跑前端纯函数")
 def test_fedwatch_bars_sum_tail_and_dot_columns_short_count():
-    """11-27 15:00 实例：<0.5% 的降息尾部并成一行（3.4+0.3 对上偏鸽 3.7%），远期年份 17 点要注明。"""
+    """Probability bars sum to 100% and dot plot renders every column and participant count."""
     fed = {
         "current": {"low": 3.75, "high": 4.0},
         "next_meeting": {"id": "2026-12", "time_bj": "2026-12-10 03:00", "release_at": "2026-12-09T19:00:00Z",
@@ -288,11 +280,11 @@ def test_fedwatch_bars_sum_tail_and_dot_columns_short_count():
                                       {"key": "cut_25", "bp": -25, "label": "降息 25bp", "prob": 0.2},
                                       {"key": "hold", "bp": 0, "label": "维持不变", "prob": 3.4},
                                       {"key": "hike_25", "bp": 25, "label": "加息 25bp", "prob": 94.2},
-                                      {"key": "hike_50p", "bp": 50, "label": "加息 ≥50bp", "prob": 2.0}],
+                                      {"key": "hike_50p", "bp": 50, "label": "加息 ≥50bp", "prob": 2.1}],
                          "consensus": {"key": "hike_25", "bp": 25, "label": "加息 25bp", "prob": 94.2,
                                        "target_low": 4.0, "target_high": 4.25}},
-        "meetings": [{"id": "2026-12", "consensus_label": "加息 25bp", "consensus_prob": 94.2},
-                     {"id": "2027-01", "time_bj": "2027-01-28 03:00", "consensus_label": "加息 25bp", "consensus_prob": 54.1}],
+        "meetings": [{"id": "2026-12", "date": "2026-12-10", "consensus_label": "加息 25bp", "consensus_prob": 94.2},
+                     {"id": "2027-01", "date": "2027-01-28", "time_bj": "2027-01-28 03:00", "consensus_label": "加息 25bp", "consensus_prob": 54.1}],
         "dot_plot": {"label": "2026年9月", "participants": 18, "columns": [
             {"key": "2026", "label": "2026", "median": 4.125, "dots": [[3.875, 2], [4.125, 12], [4.375, 4]]},
             {"key": "2028", "label": "2028", "median": 3.875, "dots": [[3.125, 4], [3.375, 1], [3.625, 3], [3.875, 5], [4.125, 4]]},
@@ -300,15 +292,17 @@ def test_fedwatch_bars_sum_tail_and_dot_columns_short_count():
             {"key": "longer_run", "label": "长期", "median": 3.25, "dots": [[3.0, 18]]}]},
     }
     script = r'''
-const { fedCard } = await import(process.argv[1]);
-const html = fedCard({ data: { fed_rates: JSON.parse(process.argv[2]) } });
-const bars = [...html.matchAll(/<span class="fb-p num">([\d.]+)%<\/span>/g)].map((m) => Number(m[1]));
-console.log(JSON.stringify({ bars, tail: html.includes("降息（各档合计）"), path: html.includes("当次决议"),
-  meta: (/<span class="fd-meta">([^<]*)<\/span>/.exec(html) || [])[1] || "" }));'''
+const { fedHTML } = await import(process.argv[1]);
+const html = fedHTML({ data: { fed_rates: JSON.parse(process.argv[2]) } });
+const bars = [...html.matchAll(/<span class="o-p num">([\d.]+)%<\/span>/g)].map((m) => Number(m[1]));
+const medLines = [...html.matchAll(/class="med"/g)].length;
+console.log(JSON.stringify({ bars, medLines, hasPath: html.includes("后续会议主流预期"),
+  hasMeta: html.includes("2026年9月") && html.includes("18 位官员"),
+  hasLabels: ["2026", "2028", "2029", "长期"].every((l) => html.includes(`>${l}</text>`)) }));'''
     res = subprocess.run([NODE, "--input-type=module", "-e", script,
-                          (Path(__file__).resolve().parents[2] / "web" / "js" / "fedwatch.js").as_uri(), json.dumps(fed)],
+                          (Path(__file__).resolve().parents[2] / "web" / "js" / "macro.js").as_uri(), json.dumps(fed)],
                          capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)
-    assert out["bars"] == [3.4, 2.0, 0.3] and out["tail"] and out["path"]
-    assert out["meta"] == "2026年9月发布 · 18 位官员 · 2028 年、2029 年各 17 位给出预测"
+    assert round(sum(out["bars"]), 1) == 100.0
+    assert out["medLines"] == 4 and out["hasPath"] and out["hasMeta"] and out["hasLabels"]

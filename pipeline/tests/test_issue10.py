@@ -171,40 +171,36 @@ def test_gate_strips_index_percent_in_story():
 
 # ---------------------------------------------------------------- 前端：盘中/收盘标签、往期时段
 JS_CASES = r"""
-const b = await import(process.argv[1]);
+const mk = await import(process.argv[1]);
 const u = await import(process.argv[2]);
+const ed = {
+  id: "2026-11-25-08", generated: "2026-11-25T00:19:00Z",
+  data: {
+    ashare: { trade_date: "2026-11-24", session: "prev_close", indices: [{ id: "sse", name: "上证指数", price: 3548.37, change_pct: 0.27 }] },
+    markets: { asof: "2026-11-25T00:19:00Z",
+      indices: [
+        { id: "spx", name: "标普500", iso: "USA", price: 6600, change_pct: -1, trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" },
+        { id: "ndx", name: "纳斯达克", iso: "USA", price: 23700, change_pct: -1.4, trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" },
+      ],
+      commodities: [
+        { id: "brent", name: "布伦特原油", price: 86.5, change_pct: -0.2, trade_date: "2026-11-25" },
+        { id: "gold", name: "黄金", price: 4100, change_pct: 0.4 },
+        { id: "gold_cny", name: "上海黄金", price: 784.93, change_pct: 0.12, unit: "元/克", trade_date: "2026-11-25" },
+      ] },
+    fx: { asof: "2026-11-25T00:19:00Z", usd: [{ code: "CNY", name: "人民币", rate: 6.66, change_pct: 0.1, date: "2026-11-25" }] },
+    yields: { US: { date: "2026-11-24", curve: [["10Y", 10, 4.92]] } },
+  },
+};
 console.log(JSON.stringify({
-  intraday: b.mkSub({ trade_date: "2026-11-24", session: "intraday" }, "2026-11-25"),
-  close: b.mkSub({ trade_date: "2026-11-24", session: "close" }, "2026-11-25"),
-  bj_intraday: b.mkSub({ trade_date: "2026-11-24", session: "intraday", bj_time: "2026-11-25 01:06" }, "2026-11-25"),
-  bj_close: b.mkSub({ trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" }, "2026-11-25"),
-  legacy_other_day: b.mkSub({ trade_date: "2026-11-24" }, "2026-11-25"),
-  legacy_same_day: b.mkSub({ trade_date: "2026-11-25" }, "2026-11-25"),
-  no_date: b.mkSub({ session: "close" }, "2026-11-25"),
-  cp_mandeb: u.cpShort({ name: "Bab el-Mandeb Strait" }),
-  cp_hormuz: u.cpShort({ name: "Strait of Hormuz" }),
-  pulse: b.renderPulse({
-    id: "2026-11-25-09", generated: "2026-11-25T01:19:00Z",
-    data: {
-      ashare: { trade_date: "2026-11-24", session: "prev_close", indices: [{ id: "sse", price: 3548.37, change_pct: 0.27 }] },
-      markets: { asof: "2026-11-25T01:19:00Z",
-        indices: [
-          { id: "spx", name: "标普500", price: 6600, change_pct: -1, trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" },
-          { id: "ndx", name: "纳斯达克", price: 23700, change_pct: -1.4, trade_date: "2026-11-24", session: "close", bj_time: "2026-11-25 05:00" },
-        ],
-        commodities: [
-          { id: "brent", name: "布伦特原油", price: 86.5, change_pct: -0.2, trade_date: "2026-11-25" },
-          { id: "gold", name: "黄金", price: 4100, change_pct: 0.4 },
-          { id: "gold_cny", name: "上海黄金", price: 784.93, change_pct: 0.12, unit: "元/克", trade_date: "2026-11-25" },
-        ] },
-      fx: { asof: "2026-11-25T01:19:00Z", usd: [{ code: "CNY", name: "人民币", rate: 6.66, change_pct: 0.1, date: "2026-11-25" }] },
-      yields: { US: { date: "2026-11-24", curve: [["10Y", 10, 4.92]] } },
-    },
-  }, null),
-  hist_09: u.editionLabel("2026-11-24-09", { clock: true }),
-  hist_21: u.editionLabel("2026-11-24-21", { clock: true }),
-  hist_legacy: u.editionLabel("2026-11-20-am", { clock: true }),
-  compact: u.editionLabel("2026-11-24-09", { compact: true }),
+  ashare: mk.ashareHTML(ed, null),
+  us: mk.usHTML(ed, null),
+  ticker: mk.tickerHTML(ed, null),
+  l08: u.editionLabel({ id: "2026-11-24-08" }),
+  l12: u.editionLabel({ id: "2026-11-24-12" }),
+  l16: u.editionLabel({ id: "2026-11-24-16" }),
+  l21: u.editionLabel({ id: "2026-11-24-21" }),
+  lam: u.editionLabel({ id: "2026-11-20-am" }),
+  lpm: u.editionLabel({ id: "2026-11-20-pm" }),
 }));
 """
 
@@ -212,29 +208,18 @@ console.log(JSON.stringify({
 @pytest.mark.skipif(shutil.which("node") is None, reason="需要 node 跑前端纯函数")
 def test_frontend_session_and_history_labels():
     res = subprocess.run(["node", "--input-type=module", "-e", JS_CASES,
-                          (WEB / "barometer.js").as_uri(), (WEB / "util.js").as_uri()],
+                          (WEB / "markets.js").as_uri(), (WEB / "util.js").as_uri()],
                          capture_output=True, text=True, timeout=30, check=True)
     out = json.loads(res.stdout)
-    assert out["intraday"] == "11/24 盘中"
-    assert out["close"] == "11/24 收盘"
-    assert out["bj_intraday"] == "11/25 01:06 盘中"   # 有 bj_time 一律按北京时间写
-    assert out["bj_close"] == "11/25 05:00 收盘"
-    assert out["legacy_other_day"] == "11/24"      # 旧数据没有 session：只写日期，不写收盘
-    assert out["legacy_same_day"] == "11/25"   # 当天也标日期，历史版次不留空白
-    assert out["no_date"] == ""
-    assert out["cp_mandeb"] == "曼德海峡"       # 两字专名保留通名，不截成「曼德」
-    assert out["cp_hormuz"] == "霍尔木兹"
-    pulse = out["pulse"]
-    assert "11/24 收盘" in pulse                 # 上证（prev_close）带明确交易日
-    assert "11/25 05:00 收盘" in pulse           # 美股指数按北京时间口径
-    assert "11/25" in pulse                      # 原油 / 上海黄金 trade_date
-    assert "784.9 元/克" in pulse                # 脉搏条优先展示国内黄金价格
-    assert "4,100 美元/盎司" not in pulse         # 有上海黄金时不再用美元金价代替
-    assert "11/25 09:19" in pulse                # 美元人民币退回 asof 北京时间
-    assert "11/24" in pulse                      # 美债 10 年期日期
-    assert out["hist_09"] == "11/24 09:00" and out["hist_21"] == "11/24 21:00"
-    assert out["hist_legacy"] == "11/20 早报"
-    assert out["compact"] == "11/24 早报"            # 原有紧凑格式不变
+    assert "2026-11-24" in out["ashare"] and "上一交易日收盘" in out["ashare"]
+    assert "11-25 05:00" in out["us"] and "收盘" in out["us"]
+    assert "上海黄金" in out["ticker"] and "784.93" in out["ticker"]
+    assert out["l08"] == "11月24日 早间版"
+    assert out["l12"] == "11月24日 午间版"
+    assert out["l16"] == "11月24日 午后版"
+    assert out["l21"] == "11月24日 晚间版"
+    assert out["lam"] == "11月20日 早间版"
+    assert out["lpm"] == "11月20日 晚间版"
 
 
 @pytest.mark.parametrize("src", [

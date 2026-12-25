@@ -94,37 +94,44 @@ def test_build_with_fake_sources(tmp_path, monkeypatch):
 
 
 JS = r"""
-const m = await import(process.argv[1]);
-const u = await import(process.argv[2]);
+const mk = await import(process.argv[1]);
+const d = await import(process.argv[2]);
 const up = [[0, 100], [30, 99.6], [60, 100.5], [120, 101.2], [200, 101.9], [240, 102]];
 const fade = [[0, 101], [20, 102], [60, 101.5], [120, 100.6], [200, 100.3], [240, 100.4]];
-const doc = (cn, us) => ({ asof: "2026-11-25T00:00:00Z", asof_bj: "2026-11-25 08:00",
-  cn: { session: cn, trade_date: "2026-11-24", close_bj: "2026-11-24 15:00", span: 240, indices: [{ id: "sse", name: "上证指数", price: 3548, prev_close: 3539, change_pct: 0.27, spark: up }] },
-  us: { session: us, trade_date: "2026-11-24", close_bj: "2026-11-25 05:00", span: 390, indices: [{ id: "spx", name: "标普500", price: 7200, prev_close: 7237, change_pct: -0.5, spark: fade }] } });
+const doc = (cn, us, asof = "2026-11-25T00:00:00Z") => ({ asof,
+  cn: { session: cn, trade_date: "2026-11-24", quote_time_bj: "2026-11-24 15:00", span: 240, indices: [{ id: "sse", name: "上证指数", price: 3548, prev_close: 3539, change_pct: 0.27, spark: up }] },
+  us: { session: us, trade_date: "2026-11-24", quote_time_bj: "2026-11-25 05:00", span: 390, indices: [{ id: "spx", name: "标普500", price: 7200, prev_close: 7237, change_pct: -0.5, spark: fade }] } });
 const now = Date.parse("2026-11-25T00:01:00Z");
-const morning = m.marketLiveCard(doc("closed", "closed"), now);
-const ids = ["2026-11-25-12", "2026-11-25-09", "2026-11-25-06", "2026-11-24-21", "2026-11-24-pm", "2026-11-24-18", "2026-11-24-am"].map((id) => ({ id }));
+const ed = { data: { ashare: { trade_date: "2026-11-24", session: "closed", indices: [{ id: "sse", name: "上证指数", price: 3500, change_pct: 0 }] }, markets: { indices: [{ id: "spx", name: "标普500", iso: "USA", price: 7100, change_pct: 0 }] } } };
 console.log(JSON.stringify({
-  up: m.trendShape(up, 100), fade: m.trendShape(fade, 100), flat: m.trendShape([[0, 100], [1, 100.1], [2, 100], [3, 100.2], [4, 100.1], [5, 100]], 100),
-  stale: m.marketPlan(doc("open", "closed"), now + 20 * 60e3).show,
-  closedPlan: m.marketPlan(doc("closed", "closed"), now),
-  morningTitle: /<h3>大盘走势<\/h3>/.test(morning), usFirst: morning.indexOf(">美股<") < morning.indexOf(">A 股<"),
-  liveTitle: /<h3>实时大盘<\/h3>/.test(m.marketLiveCard(doc("open", "closed"), now)),
-  pub: u.publicEditions(ids).map((x) => u.publicLabel(x.id, ids[0].id)),
+  isLiveOpen: mk.marketIsLive(doc("open", "closed"), now),
+  isLiveClosed: mk.marketIsLive(doc("closed", "closed"), now),
+  isLiveStale: mk.marketIsLive(doc("open", "closed"), now + 20 * 60e3),
+  waitOpen: d.marketWait(doc("open", "closed"), now),
+  waitClosed: d.marketWait(doc("closed", "closed"), now),
+  waitStale: d.marketWait(doc("open", "closed"), now + 20 * 60e3),
+  cnLiveHtml: mk.ashareHTML(ed, doc("open", "closed"), now),
+  cnPastHtml: mk.ashareHTML(ed, null, now),
+  usLiveHtml: mk.usHTML(ed, doc("closed", "open"), now),
+  usPastHtml: mk.usHTML(ed, null, now),
+  tickerLive: mk.tickerHTML(ed, doc("open", "open"), now),
 }));
 """
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="需要 node 跑前端纯函数")
 def test_frontend_market_card_and_two_editions():
-    res = subprocess.run(["node", "--input-type=module", "-e", JS, (WEB / "marketlive.js").as_uri(), (WEB / "util.js").as_uri()],
+    res = subprocess.run(["node", "--input-type=module", "-e", JS, (WEB / "markets.js").as_uri(), (WEB / "data.js").as_uri()],
                          capture_output=True, text=True, timeout=30, check=True)
     out = json.loads(res.stdout)
-    assert out["up"] == "平开后探底回升" or out["up"] == "开盘后单边走高"
-    assert out["fade"] == "高开低走"
-    assert out["flat"] == "平开后窄幅震荡"
-    assert out["stale"] is False                                    # 采集器 15 分钟没更新：不出卡
-    assert out["closedPlan"]["show"] is True and out["closedPlan"]["wait"] == 300000   # 收盘后照样出卡，5 分钟一拉
-    assert out["morningTitle"] and out["usFirst"]                    # 早上：先看隔夜美股收盘
-    assert out["liveTitle"]
-    assert out["pub"] == ["11月25日 最新", "11月25日 早报", "11月24日 晚报", "11月24日 早报"]
+    assert out["isLiveOpen"] is True
+    assert out["isLiveClosed"] is False
+    assert out["isLiveStale"] is False
+    assert out["waitOpen"] == 30_000
+    assert out["waitClosed"] == 300_000
+    assert out["waitStale"] == 300_000
+    assert "3,548.00" in out["cnLiveHtml"] and "盘中" in out["cnLiveHtml"]
+    assert "3,500.00" in out["cnPastHtml"] and "3,548.00" not in out["cnPastHtml"]
+    assert "7,200.00" in out["usLiveHtml"] and "盘中" in out["usLiveHtml"]
+    assert "7,100.00" in out["usPastHtml"] and "7,200.00" not in out["usPastHtml"]
+    assert "3,548.00" in out["tickerLive"] and "7,200.00" in out["tickerLive"]

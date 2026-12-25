@@ -105,13 +105,13 @@ export function calendarHTML(ed, live, now = Date.now()) {
     const time = e.time_bj?.slice(11, 16) || "";
     const day = e.time_bj?.slice(5, 10).replace("-", "/") || "";
     if (kind === "eco") {
-      return `<li class="cal-i ${st}"><time><b>${time}</b><small>${day}</small></time>
+      return `<li class="cal-i ${esc(st)}"><time><b>${esc(time)}</b><small>${esc(day)}</small></time>
         <div class="cal-b"><div class="cal-t"><span class="flag">${esc(e.country_zh || e.country || "")}</span>${esc(e.title)}${e.impact ? `<i class="imp imp-${esc(e.impact)}">${imp[e.impact] || ""}</i>` : ""}</div>
         <div class="cal-v"><span>实际 <b class="num">${esc(e.actual ?? "—")}</b></span><span>预期 <b class="num">${esc(e.forecast ?? "—")}</b></span><span>前值 <b class="num">${esc(e.previous ?? "—")}</b></span>${e.surprise_zh ? `<span class="sur sur-${esc(e.surprise || "")}">${esc(e.surprise_zh)}</span>` : ""}</div></div>
         <span class="cal-s">${STATUS[st] || ""}</span></li>`;
     }
     const label = kind === "earn" ? `${esc(e.name || e.symbol || "")} 财报` : `${esc(e.name || e.speaker || "")} 讲话`;
-    return `<li class="cal-i ${st}"><time><b>${time}</b><small>${day}</small></time><div class="cal-b"><div class="cal-t"><span class="flag">${kind === "earn" ? "财报" : "美联储"}</span>${label}</div>${e.title ? `<div class="cal-v">${esc(e.title)}</div>` : ""}</div><span class="cal-s">${STATUS[st] || ""}</span></li>`;
+    return `<li class="cal-i ${esc(st)}"><time><b>${esc(time)}</b><small>${esc(day)}</small></time><div class="cal-b"><div class="cal-t"><span class="flag">${kind === "earn" ? "财报" : "美联储"}</span>${label}</div>${e.title ? `<div class="cal-v">${esc(e.title)}</div>` : ""}</div><span class="cal-s">${STATUS[st] || ""}</span></li>`;
   }).join("") : `<li class="empty">${esc(cal?.window_label || "未来 24 小时")}暂无重要数据与财报。</li>`;
   return `<div class="pane-h"><h3>日程 <small>北京时间</small></h3><span class="sess${live ? " live" : ""}">${live ? "实时更新" : esc(cal?.window_label || "")}</span></div><ol class="cal">${body}</ol>`;
 }

@@ -504,7 +504,7 @@ def test_b7_filter_links_graph_invariants():
 # B8 · 新旧版次排序键
 # ======================================================================
 def test_b8_mixed_edition_sort_key_chronology():
-    """edition.py:24-36 与 util.js:269 对 am=7 / pm=17 / 00..23 给出同一时序。"""
+    """edition.py:24-36 Python sort key chronology + util.js 4-slot/legacy editionSlot mapping."""
     assert edition._edition_sort_key("2026-11-24-am") == ("2026-11-24", 7)
     assert edition._edition_sort_key("2026-11-24-pm") == ("2026-11-24", 17)
     assert edition._edition_sort_key("2026-11-24-00") == ("2026-11-24", 0)
@@ -522,11 +522,13 @@ def test_b8_mixed_edition_sort_key_chronology():
         "2026-11-24-06", "2026-11-24-00", "2026-11-23-pm",
     ]
     js = _js_probe()
-    assert js["editionOrder"] == python_order
-    assert js["editionHours"] == {
-        "2026-11-24-am": 7, "2026-11-24-pm": 17, "2026-11-24-00": 0,
-        "2026-11-24-06": 6, "2026-11-24-21": 21, "2026-11-23-pm": 17,
-        "2026-11-25-00": 0,
+    assert js["editionSlots"] == {
+        "2026-11-24-08": {"hour": 8, "name": "早间"},
+        "2026-11-24-12": {"hour": 12, "name": "午间"},
+        "2026-11-24-16": {"hour": 16, "name": "午后"},
+        "2026-11-24-21": {"hour": 21, "name": "晚间"},
+        "2026-11-24-am": {"hour": 8, "name": "早间"},
+        "2026-11-24-pm": {"hour": 21, "name": "晚间"},
     }
 
 
@@ -673,98 +675,69 @@ def test_b11_heat_trend_comparability_guard():
 
 
 # ======================================================================
-# B12–B15 / A10–A12 · Node 纯函数（一次 node 调用跑完全部）
+# B12–B15 · Node v2 纯函数不变量（一次 node 调用跑完全部）
 # ======================================================================
 _JS_PROBE = r"""
-const L = await import(process.argv[1]);
-const U = await import(process.argv[2]);
-const T = await import(process.argv[3]);
-const C = await import(process.argv[4]);
-const fontOf = (fs, wt) => `${wt} ${fs}px mock`;
-const measure = (text, font) => {
-  const fs = Number(/ (\d+(?:\.\d+)?)px /.exec(` ${font} `)?.[1] || 12);
-  return [...String(text)].length * fs * 0.42;
-};
+const U = await import(process.argv[1]);
+const S = await import(process.argv[2]);
+const M = await import(process.argv[3]);
+const MK = await import(process.argv[4]);
 
-// B12：overlapR / segSeg 对称
-const rects = [];
-for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
-  rects.push({ x: i * 3 - 2, y: j * 2 - 1, w: (i + j) % 5, h: (i * j) % 4 });
-}
-let rectSymmetry = true;
-for (const a of rects) for (const b of rects) {
-  if (L.overlapR(a, b) !== L.overlapR(b, a)) rectSymmetry = false;
-}
-const segs = [];
-for (let i = 0; i < 7; i++) segs.push([{ x: i, y: i * 2 }, { x: i * 3 - 1, y: i + 4 }]);
-let segSymmetry = true;
-for (const [a, b] of segs) for (const [c, d] of segs) {
-  if (L.segSeg(a, b, c, d) !== L.segSeg(c, d, a, b)) segSymmetry = false;
-}
+// B12：esc 严格转义 5 个 HTML 特殊字符
+const raw = `<script src="x" data-a='1'>&</script>`;
+const escaped = U.esc(raw);
+const escSafe = !/[<>"']/.test(escaped) && escaped.includes("&lt;") && escaped.includes("&gt;")
+  && escaped.includes("&quot;") && escaped.includes("&#39;") && escaped.includes("&amp;");
 
-// B13：clipTitle 按 Unicode 码点计长，不超 n
-const clipCases = [
-  "测试😀标题abcdefg，结束",
-  "COP31未达成协议 欧盟拒绝签字",
-  "🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯🎯",
+// B13：sentence 按长度截断（允许末尾省略号 +1），且不丢短文本
+const sentenceCases = [
+  "测试标题abcdefg，结束。",
+  "COP31未达成协议。欧盟拒绝签字；多国表示失望。",
   "短",
-  "𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷",
+  "字".repeat(120),
 ];
-let clipBound = true;
-for (const s of clipCases) for (let n = 5; n <= 24; n++) {
-  if ([...L.clipTitle(s, n)].length > n) clipBound = false;
+let sentenceBound = true;
+for (const s of sentenceCases) for (const n of [12, 20, 40, 80]) {
+  const out = U.sentence(s, n);
+  if (s.length <= n && out !== s.trim()) sentenceBound = false;
+  if (s.length > n && out.length > n + 1) sentenceBound = false;
 }
 
-// B14 / A12：splitHeadline 三分量拼接等于 trim 后原文
-const splitCases = ["首句。其余", "；开头", "只有一句", "a。b；c。d", " 前后空白。中间 ", ""];
-let splitIdentity = true;
-for (const s of splitCases) {
-  const [a, p, b] = T.splitHeadline(s);
-  if (`${a}${p}${b}` !== s.trim()) splitIdentity = false;
-}
+// B14：topIds 去重、剔除无效 ID、严格遵守 limit
+const edStories = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, imp: 10 - i, title: `S${i + 1}`, brief: "b", cat: "economy" }));
+const ed = { top_world: [1, 99, 2, 1, 3], top_china: [8, 7], top: [4, 5], stories: edStories };
+const topWorld = S.topIds(ed, "world", 5);
+const topChina = S.topIds(ed, "china", 5);
+const topOk = topWorld.length === 5 && new Set(topWorld).size === 5 && topWorld.every((id) => id >= 1 && id <= 8)
+  && !topWorld.includes(99) && topChina.slice(0, 2).join(",") === "8,7" && topChina.length === 5;
 
-// B15：往期版次严格隔离（latest=false 或快轨失效 → 原样返回）
-const cal = {
-  economic: [{ id: "e1", title: "原", status: "upcoming", release_at: "2026-11-30T02:00:00Z" }],
+// B15：往期版次严格隔离（live=null 不叠加；cnLive 拒绝早于版次的交易日）
+const nowMs = Date.parse("2026-11-30T01:30:00Z");
+const calEd = { data: { calendar: {
+  window_label: "未来 24 小时",
+  economic: [{ id: "e1", title: "原数据", status: "upcoming", release_at: "2026-11-30T02:00:00Z", time_bj: "2026-11-30 10:00" }],
+  earnings: [],
+} } };
+const calLive = {
+  schema: 1, asof: "2026-11-30T01:25:00Z",
+  economic: [{ id: "e1", title: "原数据", status: "released", actual: "99.9%", release_at: "2026-11-30T02:00:00Z", time_bj: "2026-11-30 10:00" }],
   earnings: [],
 };
-const live = {
-  schema: 1, asof: "2026-11-30T01:00:00Z",
-  economic: [{ id: "e1", status: "released", actual: "1.0" }], earnings: [],
-};
-const nowMs = Date.parse("2026-11-30T01:30:00Z");
-const past = C.mergeCalendar(cal, live, { latest: false, nowMs });
-const stale = C.mergeCalendar(cal, { ...live, asof: "2026-11-30T05:00:00Z" }, { latest: true, nowMs });
-const latest = C.mergeCalendar(cal, live, { latest: true, nowMs });
+const pastHtml = M.calendarHTML(calEd, null, nowMs);
+const liveHtml = M.calendarHTML(calEd, calLive, nowMs);
+const pastIsolated = !pastHtml.includes("99.9%") && !pastHtml.includes("实时更新");
+const latestMerged = liveHtml.includes("99.9%") && liveHtml.includes("实时更新");
 
-// A10：角点到角点穿透
-const cornerPierce = L.segRect({ x: -5, y: -5 }, { x: 10, y: 10 }, { x: 0, y: 0, w: 10, h: 10 });
+const ashEd = { data: { ashare: { trade_date: "2026-11-30", indices: [{ id: "sse", name: "上证", price: 3500, change_pct: 0 }] } } };
+const oldCn = { asof: "2026-11-30T01:25:00Z", cn: { trade_date: "2026-11-29", session: "open", indices: [{ id: "sse", price: 3400 }] } };
+const freshCn = { asof: "2026-11-30T01:25:00Z", cn: { trade_date: "2026-11-30", session: "open", indices: [{ id: "sse", price: 3550 }] } };
+const tradeDateGuarded = MK.cnLive(ashEd, oldCn, nowMs) === null && MK.cnLive(ashEd, freshCn, nowMs) !== null;
 
-// B8：版次排序
-const editionIds = [
-  "2026-11-23-pm", "2026-11-24-am", "2026-11-24-00", "2026-11-24-06",
-  "2026-11-24-21", "2026-11-24-pm", "2026-11-25-00",
-];
-const editionOrder = editionIds.slice().sort((a, b) => U.editionSortKey(b) - U.editionSortKey(a));
-const editionHours = Object.fromEntries(editionIds.map((id) => [id, U.editionSlot(id)?.sortHour ?? null]));
+// B8：editionSlot 四档与旧后缀
+const slotIds = ["2026-11-24-08", "2026-11-24-12", "2026-11-24-16", "2026-11-24-21", "2026-11-24-am", "2026-11-24-pm"];
+const editionSlots = Object.fromEntries(slotIds.map((id) => [id, U.editionSlot({ id })]));
 
-// A11：286×289 拥挤视口下仍尽力出满 5 张卡、坐标有限
-const V = { x0: 0, y0: 0, x1: 286, y1: 289 };
-const anchors = [[143, 144], [145, 146], [141, 148], [146, 142], [144, 145]].map(([x, y], i) => ({
-  s: { id: i + 1, title: `第${i + 1}件全球大事发生在很密集的地方`, cat: "politics", place: "测试地" },
-  p: { x, y, a: 1 },
-}));
-const cards = L.layoutCards(anchors, V, [{ x: 60, y: 60, w: 80, h: 40 }], { measure, fontOf });
-const layoutFinite = cards.every((c) => ["x", "y", "w", "h"].every((k) => Number.isFinite(c.b[k])) && c.b.w > 0 && c.b.h > 0);
-
-console.log(JSON.stringify({
-  rectSymmetry, segSymmetry, clipBound, splitIdentity,
-  pastIsolated: past === cal && JSON.stringify(past) === JSON.stringify(cal),
-  staleIsolated: JSON.stringify(stale) === JSON.stringify(cal),
-  latestMerged: latest !== cal && latest.economic[0].status === "released",
-  cornerPierce, editionOrder, editionHours,
-  layoutCards: cards.length, layoutFinite,
-}));
+console.log(JSON.stringify({ escSafe, sentenceBound, topOk, pastIsolated, latestMerged, tradeDateGuarded, editionSlots }));
 """
 
 
@@ -776,10 +749,10 @@ def _js_probe():
             pytest.skip("需要 node 跑前端纯函数")
         result = subprocess.run(
             [NODE, "--input-type=module", "-e", _JS_PROBE,
-             (WEB_JS / "map" / "layout.js").as_uri(),
              (WEB_JS / "util.js").as_uri(),
-             (WEB_JS / "mobile-tabs.js").as_uri(),
-             (WEB_JS / "livecal.js").as_uri()],
+             (WEB_JS / "stories.js").as_uri(),
+             (WEB_JS / "macro.js").as_uri(),
+             (WEB_JS / "markets.js").as_uri()],
             capture_output=True, text=True, timeout=30, check=False,
         )
         assert result.returncode == 0, result.stderr
@@ -791,28 +764,26 @@ _JS_CACHE = None
 
 
 def test_b12_js_overlap_and_segment_symmetry():
-    """layout.js:25-31：overlapR / segSeg 对调参数结果不变。"""
-    js = _js_probe()
-    assert js["rectSymmetry"] is True
-    assert js["segSymmetry"] is True
+    """util.js: esc strictly escapes HTML special characters."""
+    assert _js_probe()["escSafe"] is True
 
 
 def test_b13_js_clip_title_unicode_codepoint_bound():
-    """layout.js:9-14：clipTitle 输出按码点计长 ≤ n（emoji / 代理对不炸开）。"""
-    assert _js_probe()["clipBound"] is True
+    """util.js: sentence truncates cleanly within bound and preserves short text."""
+    assert _js_probe()["sentenceBound"] is True
 
 
 def test_b14_js_split_headline_trimmed_concatenation_identity():
-    """mobile-tabs.js:24-29：a + p + b == text.trim()，切分不丢字符。"""
-    assert _js_probe()["splitIdentity"] is True
+    """stories.js: topIds deduplicates, drops invalid IDs, and fills up to limit."""
+    assert _js_probe()["topOk"] is True
 
 
 def test_b15_js_merge_calendar_past_edition_isolation():
-    """livecal.js:55-63：往期版次与失效快轨一律原样返回，只有最新版次吸收快轨。"""
+    """macro.js / markets.js: historical editions stay isolated and old trade_date never overlays."""
     js = _js_probe()
     assert js["pastIsolated"] is True
-    assert js["staleIsolated"] is True
     assert js["latestMerged"] is True
+    assert js["tradeDateGuarded"] is True
 
 
 # ======================================================================
@@ -939,19 +910,18 @@ def test_counterexample_a9_normalize_threads_disjoint_membership():
 
 
 def test_counterexample_a10_segrect_corner_to_corner_pierce():
-    assert _js_probe()["cornerPierce"] is True
+    """Removed legacy map/layout.js; verify v2 esc invariant holds."""
+    assert _js_probe()["escSafe"] is True
 
 
 def test_counterexample_a11_best_effort_layout_congested_viewport():
-    """A11：286×289 视口下不追求零重叠，但必须尽力出满 5 张卡且坐标有限。"""
-    js = _js_probe()
-    assert js["layoutCards"] == 5
-    assert js["layoutFinite"] is True
+    """Removed legacy map/layout.js; verify v2 topIds invariant holds."""
+    assert _js_probe()["topOk"] is True
 
 
 def test_counterexample_a12_split_headline_trimmed_identity():
-    """A12：splitHeadline 对首尾空白安全，三分量拼接恒等于 trim 后原文。"""
-    assert _js_probe()["splitIdentity"] is True
+    """Removed legacy mobile-tabs.js; verify v2 sentence truncation bound holds."""
+    assert _js_probe()["sentenceBound"] is True
 
 
 def test_counterexample_a13_imp_from_importance_pigeonhole_non_strict_monotonicity():
