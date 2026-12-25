@@ -167,6 +167,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     d3_hashed = _emit(assets, manifest, "vendor/d3-geo.min.js", (src / "vendor" / "d3-geo.min.js").read_bytes(), "d3-geo")
     countries_hashed = _emit(assets, manifest, "data/countries.json", (src / "data" / "countries.json").read_bytes())
     bathy_hashed = _emit(assets, manifest, "data/bathy.json", (src / "data" / "bathy.json").read_bytes())
+    cities_hashed = _emit(assets, manifest, "data/cities.json", (src / "data" / "cities.json").read_bytes())
 
     css_text = (src / "css" / "app.css").read_text(encoding="utf-8")
     for orig_name, hashed_name in font_map.items():
@@ -187,7 +188,7 @@ def build_web(src: Path, out: Path, *, bundle: bool = True, precompress: bool = 
     html = _replace_anchor(
         html,
         '<html lang="zh-CN">',
-        f'<html lang="zh-CN" data-countries-src="assets/{countries_hashed}" data-bathy-src="assets/{bathy_hashed}">',
+        f'<html lang="zh-CN" data-countries-src="assets/{countries_hashed}" data-bathy-src="assets/{bathy_hashed}" data-cities-src="assets/{cities_hashed}">',
         "index.html",
     )
     html = _replace_anchor(html, 'href="css/app.css"', f'href="assets/{css_hashed}"', "index.html")

@@ -1,23 +1,15 @@
 // 交互式地球：Canvas 2D + d3-geo（全局 d3，来自 vendor/d3-geo.min.js）。
 // 正射投影的 3D 地球与 Natural Earth 平面图两种视角；拖拽旋转 / 平移、滚轮与双指缩放、点击拾取、悬停提示、
-// 实时晨昏线、海底等深分层；空闲时缓慢自转，离开视口或页面隐藏时停止绘制。颜色全部读 CSS 变量。
+// 实时晨昏线（分层柔化）与夜面城市灯火、海底等深分层、主光源球面明暗与大气辉光；空闲时缓慢自转，
+// 离开视口或页面隐藏时停止绘制。颜色全部读 CSS 变量。
 
 import { reducedMotion } from "./util.js";
+import { twilight, makeStars, drawStars, drawStage, drawFlatHalo, drawShade, cityIndex, drawLights } from "./layers.js";
 
 const TAU = Math.PI * 2;
-const RAD = Math.PI / 180;
 const MIN_K = 0.85, MAX_K = 9;
 const AUTO_DEG_PER_S = 4;
 const IDLE_MS = 9000;
-
-function subsolar(ms) {
-  const d = new Date(ms);
-  const start = Date.UTC(d.getUTCFullYear(), 0, 0);
-  const day = (ms - start) / 864e5;
-  const decl = -23.44 * Math.cos((TAU / 365) * (day + 10));
-  const hours = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
-  return [(12 - hours) * 15, decl];
-}
 
 export function createGlobe(host, { onPick, onHover } = {}) {
   const canvas = document.createElement("canvas");
@@ -35,7 +27,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
 
   const s = {
     view: "globe", w: 0, h: 0, dpr: 1, k: 1, rot: [-105, -22], pan: [0, 0],
-    countries: null, bathy: null, layer: { mode: "news", items: [], fills: null },
+    countries: null, bathy: null, cities: null, stars: null, nightKey: -1, night: null, layer: { mode: "news", items: [], fills: null },
     sel: null, hover: null, hl: null, auto: !reducedMotion(), lastInput: 0, anim: null,
     visible: true, raf: 0, last: 0, hits: [], col: {}, dirty: true,
     lab: new Map(), labHits: [], fading: false, lastDraw: 0, ui: [], uiT: -1e9,
@@ -48,12 +40,14 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     const v = (n) => cs.getPropertyValue(n).trim();
     s.col = {
       ocean: v("--g-ocean"), ocean2: v("--g-ocean-2"), ocean3: v("--g-ocean-3"), land: v("--g-land"), border: v("--g-border"),
-      grat: v("--g-grat"), night: v("--g-night"), rim: v("--g-rim"), halo: v("--g-halo"), ink: v("--ink"), paper: v("--bg"),
+      grat: v("--g-grat"), night: v("--g-night"), rim: v("--g-rim"), atm: v("--g-atm"), hi: v("--g-hi"), lo: v("--g-lo"),
+      shadow: v("--g-shadow"), ring: v("--g-ring"), lights: v("--g-lights"), space: v("--g-stars") === "1", ink: v("--ink"), paper: v("--bg"),
       up: v("--up"), down: v("--down"), flat: v("--muted"), accent: v("--accent"), sel: v("--g-sel"),
       panel: v("--panel"), rule: v("--rule"), sans: v("--sans") || "sans-serif",
       cat: Object.fromEntries(["conflict", "politics", "economy", "tech", "disaster", "society", "science"].map((c) => [c, v(`--c-${c}`)])),
     };
     textW.cache.clear();
+    s.stars = s.col.space ? makeStars(s.w, s.h) : null;
     s.dirty = true;
   }
 
@@ -66,6 +60,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     canvas.height = Math.round(s.h * s.dpr);
     canvas.style.width = `${s.w}px`;
     canvas.style.height = `${s.h}px`;
+    if (s.col.space) s.stars = makeStars(s.w, s.h);
     s.uiT = -1e9;
     s.dirty = true;
   }
@@ -92,13 +87,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     const [cx, cy] = p.translate();
     const R = p.scale();
 
-    if (globe) {
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.98, cx, cy, R * 1.18);
-      halo.addColorStop(0, c.halo);
-      halo.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, s.w, s.h);
-    }
+    if (s.stars) drawStars(ctx, s.stars, globe ? s.rot[0] * 0.6 : s.rot[0] * 0.3 + s.pan[0] * 0.12, s.w);
+
+    if (globe) drawStage(ctx, cx, cy, R, s.rot[0], c);
+    else drawFlatHalo(ctx, path, c);
     ctx.beginPath(); path(sphere); ctx.fillStyle = c.ocean; ctx.fill();
 
     if (s.bathy) {
@@ -110,7 +102,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
 
     if (s.countries) {
       const fills = s.layer.fills;
-      ctx.beginPath(); path(s.countries); ctx.fillStyle = c.land; ctx.fill();
+      // 国界只投影一次，填充与描边共用同一个 Path2D
+      const land = new Path2D();
+      d3.geoPath(p, land)(s.countries);
+      ctx.fillStyle = c.land; ctx.fill(land);
       if (fills) {
         for (const f of s.countries.features) {
           const val = fills.get(f.properties.iso);
@@ -123,16 +118,22 @@ export function createGlobe(host, { onPick, onHover } = {}) {
           ctx.globalAlpha = 1;
         }
       }
-      ctx.beginPath(); path(s.countries); ctx.strokeStyle = c.border; ctx.lineWidth = 0.5; ctx.stroke();
+      ctx.strokeStyle = c.border; ctx.lineWidth = 0.5; ctx.stroke(land);
       if (s.hover?.kind === "country") {
         ctx.beginPath(); path(s.hover.feature); ctx.strokeStyle = c.ink; ctx.lineWidth = 1.2; ctx.stroke();
       }
     }
 
-    // 晨昏线：以太阳直射点的对跖点为圆心、90° 半径的半球
-    const sun = subsolar(Date.now());
-    const night = d3.geoCircle().center([sun[0] + 180, -sun[1]]).radius(90)();
-    ctx.beginPath(); path(night); ctx.fillStyle = c.night; ctx.fill();
+    // 晨昏线：以太阳直射点的对跖点为圆心的多层半球叠加，晨昏带由浅入深
+    const minute = Math.floor(Date.now() / 60e3);
+    if (s.nightKey !== minute) { s.nightKey = minute; s.night = twilight(Date.now()); }
+    const night = s.night;
+    ctx.fillStyle = c.night;
+    for (const [g, a] of night.bands) { ctx.beginPath(); path(g); ctx.globalAlpha = a; ctx.fill(); }
+    ctx.globalAlpha = 1;
+
+    drawShade(ctx, path, globe, cx, cy, R, c);
+    drawLights(ctx, p, s.cities, night.sun, globe, Math.sqrt(Math.min(s.k, 4)) * (s.w < 560 ? 0.8 : 1), c);
 
     ctx.beginPath(); path(sphere); ctx.strokeStyle = c.rim; ctx.lineWidth = 1; ctx.stroke();
 
@@ -504,6 +505,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
 
   return {
     setGeo(countries) { s.countries = countries; redraw(); },
+    setCities(d) { s.cities = cityIndex(d); redraw(); },
     setBathy(b) {
       s.bathy = (b?.layers || []).sort((x, y) => x.d - y.d).map((l) => ({ type: "MultiPolygon", coordinates: l.c }));
       redraw();

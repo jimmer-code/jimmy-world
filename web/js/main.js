@@ -484,8 +484,9 @@ async function boot() {
   geoP.then((geo) => { globe.setGeo(geo); }).catch(() => {});
   // 等深面与城市不阻塞首屏
   const bathySrc = root.dataset.bathySrc || "data/bathy.json";
-  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 600));
+  const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 600));
   idle(() => getJSON(bathySrc, { memo: true }).then((b) => globe.setBathy(b)).catch(() => {}));
+  idle(() => getJSON(root.dataset.citiesSrc || "data/cities.json", { memo: true }).then((d) => globe.setCities(d)).catch(() => {}));
 }
 
 $("retryBtn").addEventListener("click", boot);

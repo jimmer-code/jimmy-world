@@ -29,14 +29,23 @@
   --c-society: #9358bd;
   --c-science: #2e9e6b;
   --g-ocean: #dde5e5;
-  --g-ocean-2: #cbd7da;
-  --g-ocean-3: #b8c9cf;
+  --g-ocean-2: #d2dcdd;
+  --g-ocean-3: #c5d3d6;
   --g-land: #fbfaf6;
   --g-border: rgba(22, 24, 28, .26);
   --g-grat: rgba(22, 24, 28, .07);
-  --g-night: rgba(20, 32, 58, .13);
-  --g-rim: rgba(22, 24, 28, .3);
-  --g-halo: rgba(110, 130, 140, .16);
+  --g-night: rgba(24, 38, 70, .2);
+  --g-rim: rgba(22, 24, 28, .26);
+  --g-atm: rgba(96, 140, 170, .28);
+  --g-hi: rgba(255, 253, 246, .34);
+  --g-lo: rgba(40, 46, 54, .16);
+  --g-shadow: rgba(70, 58, 36, .2);
+  --g-ring: rgba(22, 24, 28, .14);
+  --g-lights: #b4740f;
+  --g-stars: 0;
+  --g-stage: #faf8f2;
+  --g-stage-2: #ece7db;
+  --g-dots: rgba(22, 24, 28, .09);
   --g-sel: #16181c;
   --sans: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -53,7 +62,8 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .35);
     --c-conflict: #ff6a52; --c-politics: #8c8dff; --c-economy: #f0b43a; --c-tech: #43b8e6; --c-disaster: #ff9a52; --c-society: #c08ae6; --c-science: #4fd194;
     --g-ocean: #12202e; --g-ocean-2: #0f1c29; --g-ocean-3: #0b1621; --g-land: #2b333d; --g-border: rgba(236, 232, 225, .2); --g-grat: rgba(236, 232, 225, .06);
-    --g-night: rgba(0, 0, 0, .34); --g-rim: rgba(140, 180, 230, .35); --g-halo: rgba(80, 140, 220, .22); --g-sel: #fff;
+    --g-night: rgba(2, 6, 14, .52); --g-rim: rgba(150, 190, 240, .4); --g-atm: rgba(84, 150, 255, .42); --g-hi: rgba(170, 205, 255, .14); --g-lo: rgba(0, 0, 0, .42);
+    --g-shadow: rgba(0, 0, 0, .5); --g-ring: rgba(140, 180, 230, .16); --g-lights: #ffc870; --g-stars: 1; --g-stage: #111a26; --g-stage-2: #06080c; --g-dots: transparent; --g-sel: #fff;
   }
 }
 :root[data-theme="dark"] {
@@ -63,7 +73,8 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .35);
   --c-conflict: #ff6a52; --c-politics: #8c8dff; --c-economy: #f0b43a; --c-tech: #43b8e6; --c-disaster: #ff9a52; --c-society: #c08ae6; --c-science: #4fd194;
   --g-ocean: #12202e; --g-ocean-2: #0f1c29; --g-ocean-3: #0b1621; --g-land: #2b333d; --g-border: rgba(236, 232, 225, .2); --g-grat: rgba(236, 232, 225, .06);
-  --g-night: rgba(0, 0, 0, .34); --g-rim: rgba(140, 180, 230, .35); --g-halo: rgba(80, 140, 220, .22); --g-sel: #fff;
+  --g-night: rgba(2, 6, 14, .52); --g-rim: rgba(150, 190, 240, .4); --g-atm: rgba(84, 150, 255, .42); --g-hi: rgba(170, 205, 255, .14); --g-lo: rgba(0, 0, 0, .42);
+  --g-shadow: rgba(0, 0, 0, .5); --g-ring: rgba(140, 180, 230, .16); --g-lights: #ffc870; --g-stars: 1; --g-stage: #111a26; --g-stage-2: #06080c; --g-dots: transparent; --g-sel: #fff;
 }
 
 * { box-sizing: border-box; }
@@ -165,7 +176,8 @@ button.dl:hover { border-color: var(--ink-2); }
 
 /* 地球 */
 .hero-globe { position: relative; min-width: 0; padding: 14px 0 18px; }
-.globe { position: relative; height: 100%; min-height: 520px; border-radius: 22px; overflow: hidden; background: radial-gradient(120% 90% at 50% 45%, var(--panel) 0%, var(--bg) 75%); border: 1px solid var(--rule-2); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.globe { position: relative; height: 100%; min-height: 520px; border-radius: 22px; overflow: hidden; background: radial-gradient(110% 85% at 50% 46%, var(--g-stage) 0%, var(--g-stage-2) 100%); border: 1px solid var(--rule-2); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.globe::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle, var(--g-dots) 0 .8px, transparent 1.2px) 0 0 / 15px 15px; -webkit-mask: radial-gradient(75% 70% at 50% 48%, transparent 30%, #000 75%); mask: radial-gradient(75% 70% at 50% 48%, transparent 30%, #000 75%); }
 .globe-cv { position: absolute; inset: 0; cursor: grab; }
 .globe-cv:active { cursor: grabbing; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--rule); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: var(--shadow); }
