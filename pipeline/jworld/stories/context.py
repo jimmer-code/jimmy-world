@@ -264,6 +264,8 @@ class StageMeta:
     uncapped_importance: float | None = None
     uncapped_importance_china: float | None = None
     all_opinion: bool = False
+    article_type: str = "single_hard_news"
+    routine_event: bool = False
 
 
 class StoryMetaStore:
@@ -322,6 +324,7 @@ class StoryMetaStore:
         left.min_hours_ago = min(ages) if ages else None
         left.superseded = bool(left.superseded and right.superseded)
         left.all_opinion = bool(left.all_opinion and right.all_opinion)
+        left.routine_event = bool(left.routine_event and right.routine_event)
         return left
 
     def discard(self, story: dict) -> None:

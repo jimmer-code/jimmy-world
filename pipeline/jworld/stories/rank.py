@@ -25,6 +25,7 @@ _HEAT_HALF_LIFE = {"developing": 36.0, "new": 24.0, "ongoing": 14.0}
 _SUPERSEDED_FACTOR = 0.6
 _SUPERSEDED_RANK_PENALTY = 25.0
 _STALE_HOURS = 24.0
+_DROP_ARTICLE_TYPES = ("multi_topic_digest", "commentary_opinion", "pr_or_noise")
 
 
 def _imp(value, default: int = 5) -> int:
@@ -182,6 +183,11 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
         }
         if is_real < 0.35 and cluster.get("sources_n", 1) <= 1 and len(score_pool) > config.STORY_MAX:
             continue
+        article_type = str(score.get("article_type") or "single_hard_news")
+        article_type_conf = float(score.get("article_type_conf") or 0.0)
+        if article_type in _DROP_ARTICLE_TYPES and article_type_conf >= 0.65 and len(score_pool) > config.STORY_MAX:
+            continue
+        routine_event = article_type == "routine_admin_or_corp" and article_type_conf >= 0.55
         cluster_items = [items[i] for i in cluster["ids"]]
         intl_sources = count_independent_sources([it for it in cluster_items if not it.get("zh")])
         single_bloc = is_single_state_bloc([{"name": it.get("source", "")} for it in cluster_items])
@@ -208,6 +214,7 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
                 "impact": dims["impact"], "materiality": dims["materiality"], "durability": dims["durability"], "market": dims["market_impact"],
             },
             "cluster": cluster, "superseded": superseded,
+            "article_type": article_type, "routine_event": routine_event,
         })
     cluster_seconds = time.time() - started
     _log(f"  stories: 本地聚类 {len(clustered['clusters'])} 组→合并后 {len(clusters)} 组→入围 {len(cands)} 组，"
@@ -216,8 +223,9 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
         raise RuntimeError("本地聚类没有产出任何候选事件")
 
     def calibrate(score_key: str, rank_key: str, lens: str) -> None:
-        ordered = sorted(cands, key=lambda c: -c["scores"][score_key])[:10]
-        offsets = jev.calibrate_top_pairs([{"text": _text_for_item(items[c["cluster"]["rep_idx"]])} for c in ordered], lens=lens)
+        ordered = sorted(cands, key=lambda c: -c["scores"][score_key])[:15]
+        texts = [{"text": _cluster_pair_text(c["cluster"], items)} for c in ordered]
+        offsets = jev.calibrate_top_pairs(texts, span=12.0, lens=lens)
         for cand, offset in zip(ordered, offsets):
             if offset:
                 cand["scores"][score_key] = round(max(0.0, min(100.0, cand["scores"][score_key] + offset)), 1)
@@ -225,7 +233,7 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
                 if score_key == "importance":
                     cand["imp"] = imp_from_importance(cand["scores"]["importance"])
         if any(offsets):
-            _log(f"  stories: {lens} 成对校准偏移 {offsets[:10]}")
+            _log(f"  stories: {lens} 成对校准偏移 {offsets[:15]}")
 
     calibrate("importance", "rank_score", "global")
     calibrate("importance_china", "rank_score_china", "investor")
@@ -267,16 +275,12 @@ def cluster_and_rank(items: Sequence[dict], jev, local_cluster) -> dict:
     positions = {id(c): i for i, c in enumerate(cands)}
 
     def multi_top(order):
-        out = []
-        for cand in order:
-            if len(out) >= 5:
-                break
-            if id(cand) in positions and (cand.get("sources_unique", 0) >= 2 or len(cand.get("ids", [])) >= 2):
-                out.append(positions[id(cand)])
-        return out
+        multi = [c for c in order if id(c) in positions and (c.get("sources_unique", 0) >= 2 or len(c.get("ids", [])) >= 2)]
+        ranked = [c for c in multi if not c.get("routine_event")] + [c for c in multi if c.get("routine_event")]
+        return [positions[id(c)] for c in ranked[:5]]
 
     priority = list(dict.fromkeys(multi_top(world_order) + multi_top(china_order)))
-    fill_order = sorted(range(len(cands)), key=lambda i: -max(cands[i]["scores"]["importance"], cands[i]["scores"]["importance_china"]))
+    fill_order = sorted(range(len(cands)), key=lambda i: (bool(cands[i].get("routine_event")), -max(cands[i]["scores"]["importance"], cands[i]["scores"]["importance_china"])))
     deep_ids = (priority + [i for i in fill_order if i not in set(priority)])[: config.DEEP_STORIES]
     return {"cands": cands, "groups": groups, "deep_ids": set(deep_ids), "clusters": len(clustered["clusters"]), "seconds": cluster_seconds}
 
@@ -336,8 +340,9 @@ def _top_core(pool: list[dict], n: int, store: StoryMetaStore, perspective: str)
         if _score_of(best, perspective) - _score_of(lead, perspective) >= config.THREAD_LEAD_IMP_GAP:
             lead = best
         multi_candidates.append((max(_score_of(m, perspective) for m in members), lead))
-    multi_candidates.sort(key=lambda pair: (not is_top_eligible_source_mix(pair[1]), -pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
+    multi_candidates.sort(key=lambda pair: (not is_top_eligible_source_mix(pair[1]), store.get(pair[1]).routine_event, -pair[0], -_heat_of(pair[1]), pair[1].get("id", 0)))
     _fill(chosen, [story for _, story in multi_candidates], n, take)
+    _fill(chosen, pool, n, take, lambda s: id(s) not in chosen_ids and not store.get(s).superseded and not store.get(s).routine_event)
     _fill(chosen, pool, n, take, lambda s: id(s) not in chosen_ids and not store.get(s).superseded)
     return chosen, chosen_ids, thread_count
 
@@ -438,3 +443,8 @@ def _by_rank(stories: Sequence[dict]) -> list[dict]:
 
 def _text_for_item(item: dict) -> str:
     return f"{item.get('title', '')} {str(item.get('summary') or '')[:160]}"
+
+
+def _cluster_pair_text(cluster: dict, items: Sequence[dict]) -> str:
+    ids = cluster.get("ids") or [cluster["rep_idx"]]
+    return " | ".join(_text_for_item(items[i]).strip() for i in ids[:3])[:400]

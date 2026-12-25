@@ -29,6 +29,8 @@ EMBED_CACHE_TTL_S = 7 * 86400  # 向量磁盘缓存保留 7 天
 _DIR_TURN_GAP_H = 12.0
 # 方向冲突簇对的相似度达到这个值才认定「同一主题被反转」，较旧簇打 superseded
 _REVERSAL_SIM = 0.62
+# 灰区簇对质心余弦下界（过滤掉大量明显无关的 0.58-0.62 簇对，减少 Jev same_event 浪费）
+_GRAY_LO = 0.62
 
 
 def _text(item: dict) -> str:
@@ -812,19 +814,19 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
         conflict = _pair_conflict(a, b)
         if conflict:
             note_reversal(a, b, raw_sim)
-        if 0.58 <= sim < gray_hi:
+        if _GRAY_LO <= sim < gray_hi:
             pair = {"a": a, "b": b, "similarity": round(sim, 4)}
             if conflict:
                 pair["direction_conflict"] = True
             gray_pairs.append(pair)
 
-    # 灰区簇对：只比较质心，矩阵乘法定位 [0.58, max(threshold, 0.84)) 交由 Jev 仲裁
+    # 灰区簇对：只比较质心，矩阵乘法定位 [0.62, max(threshold, 0.84)) 交由 Jev 仲裁
     gray_hi = max(threshold, 0.84)
     gray_pairs: list[dict] = []
     if len(groups) > 1:
         if centroids_np is not None:
             pair_mat = centroids_np @ centroids_np.T
-            rows, cols = np.nonzero(np.triu(pair_mat, 1) >= 0.58)
+            rows, cols = np.nonzero(np.triu(pair_mat, 1) >= _GRAY_LO)
             for a, b in zip(rows.tolist(), cols.tolist()):
                 _note_pair(a, b, float(pair_mat[a, b]), gray_hi, gray_pairs)
         elif np is not None:
@@ -842,14 +844,14 @@ def cluster_items(items: Sequence[dict], embedder=None, threshold: float = 0.74)
                     if j is not None:
                         dense[pos, j] = value
             pair_mat = dense @ dense.T
-            rows, cols = np.nonzero(np.triu(pair_mat, 1) >= 0.58)
+            rows, cols = np.nonzero(np.triu(pair_mat, 1) >= _GRAY_LO)
             for a, b in zip(rows.tolist(), cols.tolist()):
                 _note_pair(a, b, float(pair_mat[a, b]), gray_hi, gray_pairs)
         else:
             for a in range(len(groups)):
                 for b in range(a + 1, len(groups)):
                     raw_sim = _sparse_cosine(centroids_sparse[a], centroids_sparse[b])
-                    if raw_sim >= 0.58:
+                    if raw_sim >= _GRAY_LO:
                         _note_pair(a, b, raw_sim, gray_hi, gray_pairs)
 
     gray_pairs.sort(key=lambda row: (-row["similarity"], -(len(groups[row["a"]]) + len(groups[row["b"]]))))
