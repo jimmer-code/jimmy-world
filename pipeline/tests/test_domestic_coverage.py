@@ -133,3 +133,17 @@ def test_cause_rewrite_rejected_on_new_figures_or_no_cause():
     assert name_thread_causes(bad, stories, top=[7]) == 0 and stories[0]["brief"] == "北京时间11月27日收盘，科创50涨4.2%。"
     none = FakeCause({"id": 7, "cause_id": None, "brief": "", "why": ""})
     assert name_thread_causes(none, stories, top=[7]) == 0
+
+
+def test_cause_rewrite_skipped_when_no_policy_sibling_or_already_has_cause():
+    no_policy = [
+        {"id": 1, "cat": "economy", "thread": "t1", "title": "美股反弹", "brief": "纳指涨1%。", "why": "科技股走强。", "scores": {"importance": 85}},
+        {"id": 2, "cat": "economy", "thread": "t1", "title": "芯片股领涨", "brief": "半导体板块上涨。", "why": "", "scores": {"importance": 75}},
+    ]
+    c1 = FakeCause({"id": 1, "cause_id": 2, "brief": "x", "why": "y"})
+    assert name_thread_causes(c1, no_policy, top=[1]) == 0 and c1.tags == []
+
+    already = cause_stories()
+    already[0]["brief"] = "国常会表态后，科创50涨4.2%。"
+    c2 = FakeCause({"id": 7, "cause_id": 20, "brief": "x", "why": "y"})
+    assert name_thread_causes(c2, already, top=[7]) == 0 and c2.tags == []

@@ -52,14 +52,8 @@ def _iso_list(geo: Geo) -> str:
 
 def _count_bucket(n: int) -> str:
     """报道篇数桶：量级明显跃升时卡片指纹变化、缓存自然 miss 重写。"""
-    if n <= 1:
-        return "1"
-    if n <= 3:
-        return "2-3"
-    if n <= 7:
-        return "4-7"
-    if n <= 15:
-        return "8-15"
+    for cap, label in ((1, "1"), (3, "2-3"), (7, "4-7"), (15, "8-15")):
+        if n <= cap: return label
     return "16+"
 
 
@@ -220,21 +214,26 @@ def step_c(
         return "\n\n".join(parts)
 
     def _render_c_payload(chunk: list[int]) -> str:
-        """首次、拆半、单条重试统一走这里：素材 + 数据摘要 + 确定性事实，一样都不少。"""
-        return render(chunk) + _market_context(layers)
+        """首次、拆半、单条重试统一走这里：素材 + 数据摘要 + 确定性事实 + 必填 id 清单。"""
+        return render(chunk) + _market_context(layers) + f"\n\n本批必填 {len(chunk)} 张卡片，id：{chunk}。"
+
+    def _card_id(value) -> int | None:
+        if isinstance(value, bool): return None
+        if isinstance(value, (int, float)): return int(value)
+        return int(value.strip()) if isinstance(value, str) and value.strip().isdigit() else None
 
     def run(chunk: list[int], tag: str, deep: bool) -> dict[int, dict]:
         sys_prompt = system + (SYS_C_DEEP if deep else "")
         try:
             doc = client.chat_json(sys_prompt, _render_c_payload(chunk), tag)
-            cards = {c["id"]: c for c in doc.get("cards", []) if isinstance(c, dict) and isinstance(c.get("id"), (int, float))}
+            cards = {cid: c for c in doc.get("cards", []) if isinstance(c, dict) and (cid := _card_id(c.get("id"))) is not None}
             missing = [sid for sid in chunk if sid not in cards]
             if missing:
                 _log(f"  stories: {tag} 缺少事件 {missing}，拆半重跑")
                 if len(missing) == 1:
                     try:
                         retry = client.chat_json(sys_prompt, _render_c_payload(missing), tag + "-retry")
-                        cards.update({c["id"]: c for c in retry.get("cards", []) if isinstance(c, dict) and c.get("id") == missing[0]})
+                        cards.update({cid: c for c in retry.get("cards", []) if isinstance(c, dict) and (cid := _card_id(c.get("id"))) == missing[0]})
                     except LLMError:
                         pass
                 else:
@@ -350,16 +349,12 @@ def step_c(
     return stories
 
 
-def _published_at(
-    source_ids: Iterable[int], items: Sequence[dict], generated: str | None = None
-) -> str | None:
+def _published_at(source_ids: Iterable[int], items: Sequence[dict], generated: str | None = None) -> str | None:
     """归并素材里最新一篇的真实发布时间（UTC ISO），没有则 None。"""
     return publication_bounds(source_ids, items, generated=generated)[1]
 
 
-def _first_published_at(
-    source_ids: Iterable[int], items: Sequence[dict], generated: str | None = None
-) -> str | None:
+def _first_published_at(source_ids: Iterable[int], items: Sequence[dict], generated: str | None = None) -> str | None:
     """归并素材里最早一篇的真实发布时间（UTC ISO），没有则 None。"""
     return publication_bounds(source_ids, items, generated=generated)[0]
 

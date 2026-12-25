@@ -87,7 +87,7 @@
     },
     {
       "name": "Jerusalem Post",
-      "url": "https://www.jpost.com/rss/rssfeedsheadlines.aspx",
+      "url": "https://www.jpost.com/rss/rssfeedsfrontpage.aspx",
       "topic": "politics",
       "region": "mideast"
     },
@@ -281,7 +281,7 @@
     },
     {
       "name": "Antara",
-      "url": "https://en.antaranews.com/rss/news.xml",
+      "url": "https://news.google.com/rss/search?q=site%3Aen.antaranews.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en",
       "topic": "politics",
       "region": "asia"
     },

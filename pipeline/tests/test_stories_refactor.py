@@ -184,3 +184,26 @@ def test_build_returns_no_internal_keys(monkeypatch):
         leaked = [key for key in story if key.startswith("_")]
         assert not leaked, (story.get("title"), leaked)
     assert sum(1 for s in out["stories"] if s.get("tier") == "deep") == out["deep_stories"]
+    assert out["delta"] == {"new": len(out["stories"]), "developing": 0, "ongoing": 0}
+
+
+def test_step_d_four_slot_edition_hints():
+    seen = []
+
+    class CaptureLLM:
+        def chat_json(self, system, user, tag=""):
+            seen.append((tag, user.splitlines()[0]))
+            return {}
+
+    sample = [{"id": 0, "title": "测试事件", "brief": "简介", "place": "北京", "scores": {"importance": 80}, "sources_unique": 2}]
+    for eid, needle in [
+        ("2026-12-25-08", "盘前早报（08点档）"),
+        ("2026-12-25-12", "午间快报（12点档）"),
+        ("2026-12-25-16", "收盘复盘（16点档）"),
+        ("2026-12-25-21", "晚报（21点档）"),
+        ("2026-12-25-am", "这是早报（am）"),
+        ("2026-12-25-pm", "这是晚报（pm）"),
+    ]:
+        seen.clear()
+        stories.step_d(CaptureLLM(), sample, {}, None, edition=eid)
+        assert seen[0][0] == "D" and needle in seen[0][1], (eid, seen)

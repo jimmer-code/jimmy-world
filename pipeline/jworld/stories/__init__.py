@@ -20,6 +20,7 @@ monkeypatch `stories.config` / `stories.JevClient` / `stories.local_cluster` /
 from __future__ import annotations
 
 import concurrent.futures as cf
+import re
 import time
 from typing import Sequence
 
@@ -84,8 +85,11 @@ def _fill_prev_map(stories: list[dict], prev: dict | None, prev_map: dict[int, i
                 break
 
 
+_POLICY_CAUSE_RE = re.compile(r"央行|美联储|国常会|证监会|财政部|发改委|关税|制裁")
+
+
 def name_thread_causes(client, stories: list[dict], top: Sequence[int]) -> int:
-    """五件大事里的经济 / 行情卡若同主线有政策起因（国常会、央行、证监会……），改写 brief / why 点明它。
+    """五件大事里的经济 / 行情卡若自身缺少政策起因且同主线有政策起因（国常会、央行、证监会……），改写 brief / why 点明它。
     只换不新增数字：改写稿里出现原卡与同主线卡都没有的数字就整条作废，保留原文。返回改写件数。"""
     by_id = {s["id"]: s for s in stories}
     jobs = []
@@ -93,9 +97,11 @@ def name_thread_causes(client, stories: list[dict], top: Sequence[int]) -> int:
         story = by_id.get(sid)
         if not story or story.get("cat") != "economy" or not story.get("thread"):
             continue
+        if _POLICY_CAUSE_RE.search(f"{story.get('brief', '')} {story.get('why', '')}"):
+            continue
         sibs = sorted((s for s in stories if s.get("thread") == story["thread"] and s["id"] != sid),
                       key=lambda s: -_importance_of(s))[:5]
-        if sibs:
+        if any(_POLICY_CAUSE_RE.search(f"{s.get('title', '')} {s.get('brief', '')}") for s in sibs):
             jobs.append((story, sibs))
 
     def one(job):
@@ -196,6 +202,11 @@ def build(
     _fill_prev_map(stories, prev, prev_map)
     apply_first_seen(stories, prev, prev_map, generated)
     apply_story_status(stories, prev, prev_map)
+    delta = {
+        "new": sum(1 for s in stories if s.get("status") == "new"),
+        "developing": sum(1 for s in stories if s.get("status") == "developing"),
+        "ongoing": sum(1 for s in stories if s.get("status") == "ongoing"),
+    }
     # 隔日 ongoing 旧闻温和衰减 importance + 计算 heat + 重导 imp，然后统一重排重发 id
     apply_staleness_decay(stories, generated, store=store)
     links, threads, prev_map = _reindex_stories(stories, links, threads, prev_map)
@@ -247,6 +258,7 @@ def build(
         "top_world": top_world,
         "top_china": top_china,
         "hot": hot,
+        "delta": delta,
         "data_notes": data_notes,
         "prev_map": prev_map,
         "candidates": len(cands),

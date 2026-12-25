@@ -360,6 +360,21 @@ def test_realtime_breadth_rejects_incomplete_or_zero_index_breadth():
     ]) is None
 
 
+def _tv_test_row(symbol, name, cap_b, *, next_dt, next_time=0, fc_next=None):
+    return {"s": f"NYSE:{symbol}", "d": [
+        symbol, name, cap_b * 1e9, "common", None,
+        int(next_dt.timestamp()), None, None, None, fc_next, 0, next_time, None,
+    ]}
+
+
+def _tv_fake_post(rows):
+    def fake_post(url, payload, headers=None, timeout=8.0):
+        field = next((f["left"] for f in payload.get("filter") or [] if "date" in str(f.get("left"))), "")
+        data = rows if field == "earnings_release_next_date" else []
+        return json.dumps({"totalCount": len(data), "data": data}).encode("utf-8")
+    return fake_post
+
+
 def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
     ff = json.dumps([
         {"title": "Core PCE Price Index m/m", "country": "USD", "date": "2026-11-24T15:00:00-05:00", "impact": "High", "forecast": "0.3%", "previous": "0.3%"}
@@ -369,28 +384,23 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
             {"month": "2026-11", "days": "24", "time": "2:00 p.m.", "type": "Speeches", "title": "Speech - Governor Waller", "description": "Economic Outlook", "live": "https://www.federalreserve.gov/live"}
         ]
     }).encode("utf-8")
-    nasdaq = json.dumps({
-        "data": {
-            "rows": [
-                {"symbol": "DELL", "name": "Dell Technologies Inc.", "marketCap": "$176,768,664,000", "time": "time-after-hours", "epsForecast": "$6.55"},
-                {"symbol": "TINY", "name": "Tiny Corp", "marketCap": "$500,000,000", "time": "time-pre-market", "epsForecast": "$0.10"},
-                {"symbol": "BHP", "name": "BHP Group Ltd", "marketCap": "$140,000,000,000", "time": "time-not-supplied", "epsForecast": ""},
-                {"symbol": "PAST", "name": "Past Corp", "marketCap": "$120,000,000,000", "time": "time-pre-market", "epsForecast": "$1.20"},
-            ]
-        }
-    }).encode("utf-8")
+    day_ts = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
+    tv_rows = [
+        _tv_test_row("DELL", "Dell Technologies Inc.", 176.77, next_dt=day_ts, next_time=1, fc_next=6.55),
+        _tv_test_row("TINY", "Tiny Corp", 0.5, next_dt=day_ts, next_time=-1, fc_next=0.10),
+        _tv_test_row("BHP", "BHP Group Ltd", 140.0, next_dt=day_ts, next_time=0, fc_next=None),
+        _tv_test_row("PAST", "Past Corp", 120.0, next_dt=day_ts, next_time=-1, fc_next=1.20),
+    ]
 
     def fake_get(url, *args, **kwargs):
         if "faireconomy" in url:
             return ff
         if "federalreserve" in url:
             return fed
-        if "nasdaq" in url:
-            return nasdaq if "2026-11-24" in url else b'{"data":{"rows":[]}}'
         raise AssertionError(url)
 
     monkeypatch.setattr(layers, "get", fake_get)
-    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr("jworld.calendar_live.default_post", _tv_fake_post(tv_rows))
     monkeypatch.setattr(layers, "_translate_earnings_names", lambda names: {})
     # BJ 时间 2026-11-24 20:00：DELL amc（BJ 11-25 05:05）未到；PAST bmo（BJ 11-24 21:00）也未到
     out = layers.calendar(datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
@@ -399,7 +409,7 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
     assert len(out["fed_speakers"]) == 1
     assert out["fed_speakers"][0]["speaker"] == "Governor Waller"
     by_symbol = {row["symbol"]: row for row in out["earnings"]}
-    # BHP：session 待定且无 eps 预期 → 剔除；TINY：市值 < 200 亿 → 过滤
+    # BHP：session 待定且无 eps 预期 → 剔除；TINY：市值 < 1000 亿 → 过滤
     assert "BHP" not in by_symbol and "TINY" not in by_symbol
     dell = by_symbol["DELL"]
     assert dell["session"] == "amc" and dell["session_zh"] == "盘后"
@@ -415,24 +425,19 @@ def test_calendar_parses_fed_month_days_and_nasdaq_dollar_cap(monkeypatch):
 
 def test_calendar_keeps_past_premarket_earnings_as_pending(monkeypatch):
     """已到发布时刻的盘前财报不再剔除：查不到本季实际 EPS 时是 pending，未到时刻的是 upcoming。"""
-    nasdaq = json.dumps({
-        "data": {
-            "rows": [
-                {"symbol": "OLD", "name": "Old Corp", "marketCap": "$120,000,000,000", "time": "time-pre-market", "epsForecast": "$1.00", "fiscalQuarterEnding": "Oct/2026"},
-                {"symbol": "AMC1", "name": "Amc Corp", "marketCap": "$150,000,000,000", "time": "time-after-hours", "epsForecast": "$2.00", "fiscalQuarterEnding": "Oct/2026"},
-            ]
-        }
-    }).encode("utf-8")
+    day_ts = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
+    tv_rows = [
+        _tv_test_row("OLD", "Old Corp", 120.0, next_dt=day_ts, next_time=-1, fc_next=1.00),
+        _tv_test_row("AMC1", "Amc Corp", 150.0, next_dt=day_ts, next_time=1, fc_next=2.00),
+    ]
 
     def fake_get(url, *args, **kwargs):
-        if "calendar/earnings" in url:
-            return nasdaq if "2026-11-24" in url else b'{"data":{"rows":[]}}'
         raise OSError(url)
 
     monkeypatch.setattr(layers, "get", fake_get)
-    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr("jworld.calendar_live.default_post", _tv_fake_post(tv_rows))
     monkeypatch.setattr(layers, "_translate_earnings_names", lambda names: {})
-    # BJ 2026-11-24 22:00（UTC 14:00）：OLD 盘前 21:00 已过，实际 EPS 抓失败 → pending
+    # BJ 2026-11-24 22:00（UTC 14:00）：OLD 盘前 21:00 已过，无实绩 → pending
     out = layers.calendar(datetime(2026, 11, 24, 14, 0, tzinfo=timezone.utc))
     by_symbol = {row["symbol"]: row for row in out["earnings"]}
     assert by_symbol["OLD"]["status"] == "pending" and by_symbol["OLD"]["eps_actual"] is None
@@ -441,21 +446,14 @@ def test_calendar_keeps_past_premarket_earnings_as_pending(monkeypatch):
 
 
 def test_calendar_earnings_llm_translation_used_when_unknown(monkeypatch):
-    nasdaq = json.dumps({
-        "data": {
-            "rows": [
-                {"symbol": "ZZZZ", "name": "Zizzle Holdings Inc.", "marketCap": "$120,000,000,000", "time": "time-after-hours", "epsForecast": "$1.00"},
-            ]
-        }
-    }).encode("utf-8")
+    day_ts = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
+    tv_rows = [_tv_test_row("ZZZZ", "Zizzle Holdings Inc.", 120.0, next_dt=day_ts, next_time=1, fc_next=1.00)]
 
     def fake_get(url, *args, **kwargs):
-        if "nasdaq" in url:
-            return nasdaq if "2026-11-24" in url else b'{"data":{"rows":[]}}'
         raise OSError(url)
 
     monkeypatch.setattr(layers, "get", fake_get)
-    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr("jworld.calendar_live.default_post", _tv_fake_post(tv_rows))
     monkeypatch.setattr(layers, "_translate_earnings_names",
                         lambda names: {"Zizzle Holdings Inc.": "兹佐控股"})
     out = layers.calendar(datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc))
@@ -469,6 +467,7 @@ def test_calendar_sources_fail_independently(monkeypatch):
 
     monkeypatch.setattr(layers, "get", fail)
     monkeypatch.setattr(layers, "_market_get", fail)
+    monkeypatch.setattr("jworld.calendar_live.default_post", fail)
     assert layers.calendar(datetime(2026, 11, 24, tzinfo=timezone.utc)) is None
 
 

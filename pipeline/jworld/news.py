@@ -375,8 +375,13 @@ def fetch_all(feeds_path: str | Path | None = None, keep_terms=None) -> dict:
     # 国内源只给最新一页：把上几轮抓到、本轮已滚出源但仍在窗口内的标题合并回来
     carried = [annotate(item) for item in merge_store(items, keep_terms=keep_terms)]
     items = dedupe(items + carried)
+    fail_note = ""
+    if rss["failed"]:
+        shown = ", ".join(rss["failed"][:10])
+        extra = f" 等{len(rss['failed'])}个" if len(rss["failed"]) > 10 else ""
+        fail_note = f"；失败 {shown}{extra}"
     log(f"  news: RSS {rss['feeds_ok']}/{rss['feeds_total']} 源，标题 {len(rss['items'])} 条，"
         f"滚动库补回 {len(carried)} 条，去重后共 {len(items)} 条，"
-        f"耗时 {(datetime.now(timezone.utc) - started).total_seconds():.0f}s")
+        f"耗时 {(datetime.now(timezone.utc) - started).total_seconds():.0f}s{fail_note}")
     return {"items": items, "feeds_total": rss["feeds_total"], "feeds_ok": rss["feeds_ok"],
             "failed": rss["failed"]}
