@@ -1,284 +1,195 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#f5f5f7">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f0e8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="今日世界要闻：可拖动旋转的交互式地球、五件大事、A 股复盘、今晚美股日程与全球数据。">
+<title>今日世界 — 一张地球看懂今天的世界与市场</title>
+<meta name="description" content="今日世界：每天四期（北京时间 8/12/16/21 点）的全球要闻简报。可拖动的交互地球、五件大事与主线进展，配套 A 股与美股实时行情、美联储利率预期、国债曲线、航运咽喉与地震数据。">
 <link rel="canonical" href="https://world.acity.me/">
 <link rel="alternate" type="application/rss+xml" title="今日世界" href="data/feed.xml">
+<link rel="icon" href="favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="今日世界">
-<meta property="og:title" content="今日世界 — 10 秒看懂今日世界与市场">
-<meta property="og:description" content="可拖动旋转的 3D 交互地球，每日要闻与主线进展，配套 A 股复盘、美股日程与全球数据。">
+<meta property="og:title" content="今日世界 — 一张地球看懂今天的世界与市场">
+<meta property="og:description" content="交互地球 + 每日四期全球要闻，配套 A 股、美股、美联储与全球数据。">
 <meta property="og:url" content="https://world.acity.me/">
 <meta property="og:image" content="https://world.acity.me/img/og-cover.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="今日世界 — 10 秒看懂今日世界与市场">
-<meta name="twitter:description" content="可拖动旋转的 3D 交互地球，每日要闻与主线进展，配套 A 股复盘、美股日程与全球数据。">
 <meta name="twitter:image" content="https://world.acity.me/img/og-cover.png">
-<title>今日世界</title>
-<script>try{var r=document.documentElement,d=localStorage.getItem("jworld.theme")==="dark",q=new URLSearchParams(location.search).get("xmas"),b=new Date(Date.now()+288e5),x=q==="0"||q==="off"||q==="false"?0:q==="1"||q==="on"||q==="true"||/^world-beta\./i.test(location.hostname)||(b.getUTCMonth()===11&&b.getUTCDate()>=1&&b.getUTCDate()<=26);if(d)r.dataset.theme="dark";if(x)r.dataset.season="xmas";var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=x?(d?"#07100c":"#f6f2ea"):(d?"#07090e":"#f5f5f7")}catch(e){}</script>
+<script>try{var t=localStorage.getItem("jw.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preload" href="data/latest.json" as="fetch" crossorigin>
+<link rel="preload" href="data/countries.json" as="fetch" crossorigin>
 <link rel="preload" href="fonts/jetbrains-mono-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="data/countries.json" as="fetch" crossorigin fetchpriority="high">
-<link rel="preload" href="data/latest.json" as="fetch" crossorigin fetchpriority="high">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%230071e3'/%3E%3Cpath d='M3.6 12h16.8M12 3.4c2.4 2.3 3.6 5.2 3.6 8.6s-1.2 6.3-3.6 8.6M12 3.4C9.6 5.7 8.4 8.6 8.4 12s1.2 6.3 3.6 8.6' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/xmas.css">
-<!-- dev-modulepreload:start -->
-<link rel="modulepreload" href="js/main.js">
-<link rel="modulepreload" href="js/router.js">
-<link rel="modulepreload" href="js/util.js">
-<link rel="modulepreload" href="js/theme.js">
-<link rel="modulepreload" href="js/timefmt.js">
-<link rel="modulepreload" href="js/data-cache.js">
-<link rel="modulepreload" href="js/dialog.js">
-<link rel="modulepreload" href="js/map.js">
-<link rel="modulepreload" href="js/map/projection.js">
-<link rel="modulepreload" href="js/map/camera.js">
-<link rel="modulepreload" href="js/map/layout.js">
-<link rel="modulepreload" href="js/map/tooltip.js">
-<link rel="modulepreload" href="js/map/surface.js">
-<link rel="modulepreload" href="js/map/themes/index.js">
-<link rel="modulepreload" href="js/map/themes/news.js">
-<link rel="modulepreload" href="js/map/themes/shipping.js">
-<link rel="modulepreload" href="js/lanes.js">
-<link rel="modulepreload" href="js/map/themes/stocks.js">
-<link rel="modulepreload" href="js/panels.js">
-<link rel="modulepreload" href="js/barometer.js">
-<link rel="modulepreload" href="js/core-assets.js">
-<link rel="modulepreload" href="js/fedwatch.js">
-<link rel="modulepreload" href="js/usmacro.js">
-<link rel="modulepreload" href="js/hawkdove.js">
-<link rel="modulepreload" href="js/drawer.js">
-<link rel="modulepreload" href="js/detail.js">
-<link rel="modulepreload" href="js/live-sync.js">
-<link rel="modulepreload" href="js/livecal.js">
-<link rel="modulepreload" href="js/marketlive.js">
-<link rel="modulepreload" href="js/archive.js">
-<link rel="modulepreload" href="js/changelog.js">
-<link rel="modulepreload" href="js/sponsor.js">
-<link rel="modulepreload" href="js/picview.js">
-<link rel="modulepreload" href="js/share.js">
-<link rel="modulepreload" href="js/mobile-cards.js">
-<link rel="modulepreload" href="js/mobile-tabs.js">
-<link rel="modulepreload" href="js/xmas/index.js">
-<link rel="modulepreload" href="js/xmas/schedule.js">
-<link rel="modulepreload" href="js/xmas/scene.js">
-<link rel="modulepreload" href="js/xmas/below.js">
-<!-- dev-modulepreload:end -->
-<script defer src="vendor/d3-geo.min.js" fetchpriority="high"></script>
-<script type="module" src="js/main.js" fetchpriority="high"></script>
-<!-- seo-head:start --><!-- seo-head:end -->
+<script defer src="vendor/d3-geo.min.js"></script>
+<script type="module" src="js/main.js"></script>
+<script defer src="https://analytics.kangupiao.cn/script.js" data-website-id="30452539-fdf1-4d05-b36a-9c8cf6c20124" data-domains="world.acity.me"></script>
 </head>
 <body>
-<header class="top">
-  <div class="top-in">
+<a class="skip" href="#news">跳到要闻</a>
+<header class="bar">
+  <div class="bar-in">
     <a class="brand" href="./" aria-label="今日世界 首页">
-      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M2.9 12h18.2M12 2.75c2.6 2.5 3.9 5.6 3.9 9.25S14.6 18.75 12 21.25M12 2.75C9.4 5.25 8.1 8.35 8.1 12s1.3 6.75 3.9 9.25"/></svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12.5"/><ellipse cx="16" cy="16" rx="5.5" ry="12.5"/><path d="M3.5 16h25"/></svg>
       <span>今日世界</span>
     </a>
-    <span class="ed-kind" id="editionBadge" hidden></span>
-    <div class="top-r">
-      <div class="ed" role="group" aria-label="版次">
-        <button type="button" class="ib" id="edPrev" data-ed-nav="prev" aria-label="上一版" disabled><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
-        <button type="button" class="ed-pick" id="edPick" aria-haspopup="dialog" aria-label="选择版次（打开往期）" disabled><svg class="ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="3.5"/><path d="M4 10h16M8.5 3.5v3.5M15.5 3.5v3.5"/></svg><span id="edLabel">加载中</span><svg class="ic ed-chev" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg></button>
-        <button type="button" class="ib" id="edNext" data-ed-nav="next" aria-label="下一版" disabled><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg></button>
-      </div>
-      <span class="ed-time" id="edTime"></span>
-      <button type="button" class="sp-btn" id="sponsorBtn" aria-haspopup="dialog" aria-label="请作者喝杯咖啡" title="请作者喝杯咖啡"><svg class="ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9h11v5.5a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4z"/><path d="M15.5 10.5h1a2.5 2.5 0 0 1 0 5h-1"/><path d="M7.5 4.5c0 1 1 1 1 2M11.5 4.5c0 1 1 1 1 2"/></svg><span class="sp-lbl">请喝咖啡</span></button>
-      <button type="button" class="cl-btn" id="changelogBtn" aria-haspopup="dialog" aria-label="更新日志" title="更新日志"><svg class="ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6.5h9M8 12h9M8 17.5h6"/><circle cx="4.8" cy="6.5" r=".9" fill="currentColor" stroke="none"/><circle cx="4.8" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="4.8" cy="17.5" r=".9" fill="currentColor" stroke="none"/></svg><span class="cl-lbl">更新日志</span></button>
-      <div class="theme-sw" role="group" aria-label="主题">
-        <button type="button" data-theme-set="light" aria-pressed="true" aria-label="浅色"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/></svg></button>
-        <button type="button" data-theme-set="dark" aria-pressed="false" aria-label="深色"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.6A7.9 7.9 0 0 1 9.4 4.5a7.9 7.9 0 1 0 10.1 10.1z"/></svg></button>
-      </div>
+    <nav class="secnav" aria-label="栏目">
+      <a href="#news">要闻</a><a href="#threads">主线</a><a href="#markets">市场</a><a href="#macro">宏观</a><a href="#planet">航运与地震</a>
+    </nav>
+    <div class="ed" role="group" aria-label="版次">
+      <button type="button" class="ib" id="edPrev" aria-label="上一期" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
+      <button type="button" class="ed-pick" id="edPick" aria-haspopup="dialog" aria-label="往期版次"><span id="edLabel">加载中…</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+      <button type="button" class="ib" id="edNext" aria-label="下一期" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+    </div>
+    <span class="live-pill" id="livePill" hidden></span>
+    <div class="acts">
+      <button type="button" class="ib" id="shareBtn" aria-label="分享" title="分享"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 8 12 3.5 16.5 8"/><path d="M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+      <button type="button" class="ib" id="themeBtn" aria-label="切换深浅色" title="切换深浅色"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg></button>
+      <button type="button" class="ib hide-s" id="changelogBtn" aria-label="更新日志" title="更新日志"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11M8 12h11M8 17h7"/><circle cx="4.5" cy="7" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17" r="1"/></svg></button>
+      <button type="button" class="coffee" id="sponsorBtn" aria-label="请作者喝杯咖啡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h11v5.5a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4z"/><path d="M15.5 10.5h1a2.5 2.5 0 0 1 0 5h-1"/></svg><span>请喝咖啡</span></button>
     </div>
   </div>
 </header>
 
-<main class="wrap">
-  <section class="lead" aria-label="今日总述">
-    <h1 class="headline" id="headline"><span class="sk sk-h"></span><span class="sk sk-h short"></span></h1>
-    <div class="pulse-wrap" id="pulseWrap" hidden>
-      <div class="pulse" id="pulse" aria-label="行情脉搏"></div>
-      <button type="button" class="pulse-toggle" id="pulseToggle" aria-label="暂停行情滚动" title="暂停行情滚动"><svg class="ic ic-pause" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg><svg class="ic ic-play" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="currentColor"><path d="M8 5.4a1 1 0 0 1 1.52-.85l9.8 6.6a1 1 0 0 1 0 1.7l-9.8 6.6A1 1 0 0 1 8 18.6z"/></svg></button>
+<main>
+  <div class="archived" id="archivedBar" hidden>
+    <span id="archivedText">正在查看往期版次</span>
+    <button type="button" class="btn" id="toLatest">回到最新一期</button>
+  </div>
+
+  <section class="hero" aria-label="今日总述">
+    <div class="hero-text">
+      <p class="kicker" id="edMeta">&nbsp;</p>
+      <div class="lens" role="tablist" aria-label="视角">
+        <button type="button" role="tab" data-lens="world" aria-selected="true">世界大事</button>
+        <button type="button" role="tab" data-lens="china" aria-selected="false">中国视角</button>
+      </div>
+      <h1 class="headline" id="headline"><span class="sk"></span><span class="sk"></span><span class="sk short"></span></h1>
+      <div class="delta" id="delta"></div>
+      <ol class="top" id="topList" aria-label="今日五件大事"></ol>
+      <a class="more" id="moreLink" href="#news"></a>
+    </div>
+    <div class="hero-globe">
+      <div class="globe" id="globe">
+        <div class="g-modes seg" id="modes" role="tablist" aria-label="地球图层"></div>
+        <div class="g-ctrl" role="group" aria-label="地球控制">
+          <button type="button" class="ib" id="viewBtn" aria-label="切换平面图" title="切换平面图 / 3D 地球"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/></svg></button>
+          <button type="button" class="ib" id="autoBtn" aria-pressed="true" aria-label="自转" title="自转"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.6 4.2v3.6H16"/></svg></button>
+          <button type="button" class="ib" data-zoom="in" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
+          <button type="button" class="ib" data-zoom="out" aria-label="缩小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+          <button type="button" class="ib" data-zoom="reset" aria-label="回到全球" title="回到全球"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
+        </div>
+        <div class="g-legend" id="legend"></div>
+        <div class="gtip" role="status" hidden></div>
+        <div class="ghint" hidden>按住 Ctrl（Mac 为 ⌘）再滚动以缩放</div>
+      </div>
     </div>
   </section>
+
+  <div class="ticker" aria-label="行情"><ul id="ticker"></ul></div>
 
   <div class="boot-error" id="bootError" hidden>
     <p>数据加载失败，请检查网络后重试。</p>
-    <button class="btn-tint" type="button" id="retryBtn">重试</button>
+    <button type="button" class="btn" id="retryBtn">重试</button>
   </div>
 
-  <div class="mnews-seg" id="mNewsSeg" hidden></div>
+  <section class="sec" id="news" aria-labelledby="newsH">
+    <header class="sec-h"><h2 id="newsH">全部要闻</h2><p class="sec-sub" id="newsSub"></p></header>
+    <div class="filters" id="filters" role="toolbar" aria-label="筛选"></div>
+    <div id="grid"></div>
+  </section>
 
-  <section class="stage" id="stage" aria-label="交互式地球">
-    <div class="globe" id="map" data-inset="#rail">
-      <div class="g-tl">
-        <div class="seg seg-glass float" id="modes" role="tablist" aria-label="地图专题"></div>
-        <div class="map-cap float" id="mapCap" hidden></div>
+  <section class="sec" id="threads" aria-labelledby="threadsH">
+    <header class="sec-h"><h2 id="threadsH">事件主线</h2><p class="sec-sub">跨期追踪的长线故事，展开可看此前各期的进展。</p></header>
+    <div class="threads" id="threadList"></div>
+  </section>
+
+  <section class="sec" id="markets" aria-labelledby="marketsH">
+    <header class="sec-h"><h2 id="marketsH">市场</h2><p class="sec-sub">红涨绿跌。最新一期在交易时段自动刷新实时行情。</p></header>
+    <div class="panes p-markets">
+      <div class="pane pane-main" id="paneA"></div>
+      <div class="stack">
+        <div class="pane" id="paneUS"></div>
+        <div class="pane" id="paneCom"></div>
+        <div class="pane" id="paneFX"></div>
       </div>
-      <div class="g-tr">
-        <div class="seg seg-glass seg-ic float" id="viewSeg" role="group" aria-label="视角" style="--n:2;--i:0">
-          <i class="seg-thumb" aria-hidden="true"></i>
-          <button type="button" data-view="globe" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5M12 3.5C9.6 5.8 8.4 8.6 8.4 12s1.2 6.2 3.6 8.5"/></svg><span>3D 地球</span></button>
-          <button type="button" data-view="flat" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/></svg><span>平面图</span></button>
-        </div>
-      </div>
-      <div class="g-bl">
-        <div class="map-legend float" id="mapLegend" hidden></div>
-        <nav class="regions float" id="regions" aria-label="地区"></nav>
-      </div>
-      <div class="g-br float ctrl" role="group" aria-label="地球控制">
-        <button type="button" class="ctrl-b" id="autoBtn" aria-pressed="true" aria-label="关闭自转"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.6 4.2v3.6H16"/></svg></button>
-        <span class="ctrl-zoom">
-          <button type="button" class="ctrl-b" data-zoom="in" aria-label="放大"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v12M6 12h12"/></svg></button>
-          <button type="button" class="ctrl-b" data-zoom="out" aria-label="缩小"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h12"/></svg></button>
-        </span>
-        <button type="button" class="ctrl-b" data-zoom="reset" aria-label="回到全球"><svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
-      </div>
-      <div class="gtip" id="maptip" role="status" hidden></div>
-      <div class="map-skeleton" id="mapSkeleton"><i></i></div>
+      <div class="pane pane-main" id="paneA2"></div>
+      <div class="pane pane-full" id="paneG"></div>
     </div>
-    <section class="globe-cards" id="globeCards" role="region" aria-roledescription="carousel" aria-label="今日要闻" hidden></section>
-    <aside class="rail" id="rail" aria-label="今日要闻与市场"></aside>
   </section>
 
-  <section class="sec" id="sec-briefing" hidden>
-    <header class="sec-h"><span class="tl-pill" id="nowPill">现在与最近收盘</span><h2 id="briefingTitle">今日市场</h2></header>
-    <div class="bento brief-grid" id="briefing"></div>
+  <section class="sec" id="macro" aria-labelledby="macroH">
+    <header class="sec-h"><h2 id="macroH">宏观</h2><p class="sec-sub">美联储、美国经济、国债与未来 24 小时日程。</p></header>
+    <div class="panes p-macro">
+      <div class="pane pane-main pane-tall" id="paneFed"></div>
+      <div class="stack">
+        <div class="pane" id="paneCal"></div>
+        <div class="pane" id="paneHD"></div>
+        <div class="pane" id="paneYC"></div>
+      </div>
+      <div class="pane pane-full" id="paneMac"></div>
+    </div>
   </section>
 
-  <section class="sec" id="sec-upcoming" hidden>
-    <header class="sec-h"><span class="tl-pill">未来 · 待公布</span><h2 id="upcomingTitle">今日全球与市场日程</h2></header>
-    <div class="bento brief-grid" id="upcoming"></div>
+  <section class="sec" id="planet" aria-labelledby="planetH">
+    <header class="sec-h"><h2 id="planetH">航运与地震</h2><p class="sec-sub">点击条目在地球上定位。</p></header>
+    <div class="panes p-planet">
+      <div class="pane" id="paneCP"></div>
+      <div class="pane" id="paneQK"></div>
+    </div>
   </section>
-
-  <section class="sec sec-lib-nav" id="sec-library" hidden>
-    <header class="sec-h"><h2>资料库</h2><span class="sec-sub">按需查阅深度数据与全站检索</span></header>
-    <nav class="lib-nav" id="libNav" aria-label="资料库"></nav>
-  </section>
-
-  <section class="sec" id="sec-threads" hidden>
-    <header class="sec-h"><h2>主线进展</h2></header>
-    <div class="bento threads" id="threads"></div>
-    <dialog class="modal thmodal" id="threadModal" closedby="any" aria-labelledby="threadModalTitle"><div class="thm-in"></div></dialog>
-  </section>
-
-  <section class="sec" id="sec-fed" hidden>
-    <header class="sec-h"><h2>美联储与美国经济</h2></header>
-    <div class="bento brief-grid" id="fedSec"></div>
-  </section>
-
-  <section class="sec" id="sec-baro" hidden>
-    <header class="sec-h"><h2>全球数据</h2></header>
-    <div class="bento baro" id="baro"></div>
-  </section>
-
-  <section class="sec" id="sec-all" hidden>
-    <header class="sec-h"><h2>全部要闻</h2><span class="sec-n num" id="catN"></span></header>
-    <div id="catalog"></div>
-  </section>
-  <!-- ssr-snapshot:start --><!-- ssr-snapshot:end -->
 </main>
 
-<nav class="mtab-bar" id="mtabBar" role="tablist" aria-label="主导航"></nav>
-
-<footer class="foot"><p id="footTime"></p><p id="footSources">数据来源：公开新闻报道、圣路易斯联储 FRED、纽约联储（EFFR）、美国财政部、中债登、德国央行、日本财务省、欧洲央行、Polymarket、Kalshi、新浪行情、东方财富、CoinGecko、panel.kangupiao.cn、USGS、GDACS、IMF PortWatch、宏观边际 MacroMargin（美联储鹰鸽指数）</p><p><a href="data/shipping/">海上咽喉监测</a> · <a href="data/fed/">美联储与国债</a> · <a href="data/calendar/">美股北京时间日程</a> · <a href="data/ashare/">A 股复盘与国家队</a> · <a href="llms.txt">llms.txt</a> · <a href="data/feed.xml" type="application/rss+xml">RSS 订阅</a></p></footer>
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-brand"><b>今日世界</b><p>每天北京时间 08:00 / 12:00 / 16:00 / 21:00 四期，由公开新闻与数据源自动汇编，模型整理，仅供参考，不构成投资建议。</p></div>
+    <p class="foot-stats" id="footStats"></p>
+    <p class="foot-src" id="footSrc"></p>
+    <p class="foot-links"><a href="data/feed.xml" type="application/rss+xml">RSS 订阅</a><a href="data/llms.txt">llms.txt</a><button type="button" class="linkish" id="changelogBtn2">更新日志</button><button type="button" class="linkish" id="sponsorBtn2">请作者喝杯咖啡</button></p>
+  </div>
+</footer>
 
 <div class="scrim" id="scrim" hidden></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="详情" hidden>
-  <div class="sheet-handle" aria-hidden="true"><i></i></div>
-  <button class="sheet-x ib" type="button" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
-  <div class="sheet-body" id="sheetBody"></div>
-</div>
+<aside class="detail" id="detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden></aside>
 
-<div class="reader-scrim" id="readerScrim" hidden></div>
-<aside class="reader" id="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle" hidden>
-  <header class="reader-head">
-    <h2 id="readerTitle">要闻详情</h2>
-    <button class="reader-x ib" type="button" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
-  </header>
-  <div class="reader-body" id="readerBody"></div>
-</aside>
+<div class="toast" id="toast" role="status" hidden></div>
 
-<div class="jump-pill" id="jumpPill" hidden></div>
-
-<dialog class="modal archive" id="archiveModal" aria-labelledby="archiveTitle">
-  <div class="ar-in">
-    <header class="ar-h">
-      <div><h2 id="archiveTitle">往期</h2><p class="ar-note">每天早报（09:00）、晚报（21:00）两期，保留最近 30 天</p></div>
-      <button type="button" class="ib ar-x" id="archiveClose" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
-    </header>
-    <div class="ar-list" id="archiveList"></div>
-  </div>
+<dialog class="modal" id="archiveDlg" aria-labelledby="archiveH">
+  <header class="m-h"><h2 id="archiveH">往期版次</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
+  <div class="m-b" id="archiveBody"></div>
 </dialog>
 
-<dialog class="modal changelog" id="changelogModal" closedby="any" aria-labelledby="changelogTitle">
-  <div class="cl-in">
-    <header class="ar-h">
-      <div><h2 id="changelogTitle">更新日志</h2><p class="ar-note">今日世界各版本主要更新内容，按时间倒序</p></div>
-      <form method="dialog">
-        <button type="submit" class="ib ar-x" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
-      </form>
-    </header>
-    <div class="cl-list" id="changelogList"></div>
-  </div>
-</dialog>
-
-<dialog class="modal picview" id="picModal" closedby="any" aria-label="查看图片">
-  <form method="dialog"><button type="submit" class="ib pv-x" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button></form>
-  <img id="picModalImg" alt="" decoding="async">
-  <p class="pv-cr" id="picModalCr"></p>
-</dialog>
-
-<dialog class="modal sponsor" id="sponsorModal" closedby="any" aria-labelledby="sponsorTitle">
-  <div class="sp-in">
-    <header class="ar-h">
-      <div><h2 id="sponsorTitle">请作者喝杯咖啡</h2><p class="ar-note">背后是一条每天自动开工的新闻与数据流水线，不接广告也不卖课，全靠热情和 Token 续命。</p></div>
-      <form method="dialog">
-        <button type="submit" class="ib ar-x" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
-      </form>
-    </header>
-    <div class="sp-body">
-      <img class="sp-qr" id="sponsorQr" alt="支付宝收款码" loading="lazy" decoding="async">
-      <p class="sp-hint">电脑可直接扫码；手机可长按保存图片，再用支付宝扫一扫</p>
-      <a class="btn-tint sp-download" id="sponsorDownload" download="今日世界-支付宝收款码.jpg" href="img/qr-alipay.jpg">保存收款码</a>
+<dialog class="modal" id="shareDlg" aria-labelledby="shareH">
+  <header class="m-h"><h2 id="shareH">分享今日世界</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
+  <div class="m-b share-b">
+    <canvas id="poster" class="poster" aria-label="分享海报预览"></canvas>
+    <div class="share-acts">
+      <a class="btn primary" id="posterDl" download="今日世界.png" href="#">保存海报</a>
+      <button type="button" class="btn" id="copyLink">复制链接</button>
+      <button type="button" class="btn" id="nativeShare" hidden>系统分享</button>
     </div>
+    <p class="note">微信内可长按海报保存。</p>
   </div>
 </dialog>
 
-<dialog class="modal share" id="shareModal" closedby="any" aria-labelledby="shareTitle">
-  <div class="sh-in">
-    <header class="ar-h sh-h">
-      <h2 id="shareTitle">分享卡片</h2>
-      <form method="dialog">
-        <button type="submit" class="ib ar-x" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
-      </form>
-    </header>
-    <div class="sh-body">
-      <div class="seg seg-fill sh-seg" id="shareSeg" role="group" aria-label="分享内容" style="--n:2;--i:0">
-        <i class="seg-thumb" aria-hidden="true"></i>
-        <button type="button" data-share-mode="story" aria-pressed="true">本条要闻</button>
-        <button type="button" data-share-mode="edition" aria-pressed="false">今日整期</button>
-      </div>
-      <div class="sh-stage">
-        <img class="share-preview" id="sharePreview" alt="今日世界分享卡片预览" decoding="async">
-      </div>
-      <p class="sp-hint">手机可长按图片直接保存或转发，扫码直达今日世界</p>
-      <div class="sh-actions">
-        <button type="button" class="btn-solid" id="shareDownload">保存分享图</button>
-        <button type="button" class="btn-sub" id="shareLink">分享链接</button>
-      </div>
-    </div>
+<dialog class="modal small" id="sponsorDlg" aria-labelledby="sponsorH">
+  <header class="m-h"><h2 id="sponsorH">请作者喝杯咖啡</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
+  <div class="m-b sponsor-b">
+    <p>今日世界免费、无广告。如果它帮你省下了时间，欢迎支付宝扫码支持服务器与模型费用。</p>
+    <img id="sponsorQr" alt="支付宝收款码" width="240" height="240">
+    <a class="btn" href="img/qr-alipay.jpg" download="今日世界-支付宝收款码.jpg">保存收款码</a>
   </div>
 </dialog>
 
-<noscript><p class="noscript">请启用 JavaScript 以显示地球与要闻。</p></noscript>
-<script defer fetchpriority="low" src="https://analytics.kangupiao.cn/script.js" data-website-id="30452539-fdf1-4d05-b36a-9c8cf6c20124" data-domains="world.acity.me" data-auto-track="false"></script>
+<dialog class="modal" id="changelogDlg" aria-labelledby="changelogH">
+  <header class="m-h"><h2 id="changelogH">更新日志</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
+  <div class="m-b" id="changelogBody"></div>
+</dialog>
 </body>
 </html>
