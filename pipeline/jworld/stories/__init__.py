@@ -201,7 +201,7 @@ def build(
     }
     _fill_prev_map(stories, prev, prev_map)
     apply_first_seen(stories, prev, prev_map, generated)
-    apply_story_status(stories, prev, prev_map)
+    apply_story_status(stories, prev, prev_map, jev=jev)
     delta = {
         "new": sum(1 for s in stories if s.get("status") == "new"),
         "developing": sum(1 for s in stories if s.get("status") == "developing"),
@@ -217,12 +217,18 @@ def build(
     hot = pick_hot(stories)
     lead_ids = set(top) | set(top_china[:5])
 
-    # 最终 deep 席位：双视角前 5 必占深卡，其余按双视角高分与多源优先补足至 DEEP_STORIES
+    # 最终 deep 席位：双视角前 5 必占深卡，其余按双视角高分、非例行公事与多源优先补足至 DEEP_STORIES
     final_order = sorted(stories, key=lambda s: -max(_importance_of(s), _score_of(s, "china")))
     extra = [s for s in final_order if s["id"] not in lead_ids]
-    multi = [s for s in extra if _is_multi_source(s)]
-    single = [s for s in extra if not _is_multi_source(s)]
-    deep_final = set(lead_ids) | {s["id"] for s in (multi + single)[: max(0, config.DEEP_STORIES - len(lead_ids))]}
+    non_routine = [s for s in extra if not getattr(store.get(s), "routine_event", False)]
+    routine = [s for s in extra if getattr(store.get(s), "routine_event", False)]
+    ordered_extra = (
+        [s for s in non_routine if _is_multi_source(s)]
+        + [s for s in non_routine if not _is_multi_source(s)]
+        + [s for s in routine if _is_multi_source(s)]
+        + [s for s in routine if not _is_multi_source(s)]
+    )
+    deep_final = set(lead_ids) | {s["id"] for s in ordered_extra[: max(0, config.DEEP_STORIES - len(lead_ids))]}
     for story in stories:
         tier = "deep" if story["id"] in deep_final else "brief"
         if tier == "brief" and story.get("tier") == "deep":
