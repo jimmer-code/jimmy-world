@@ -223,54 +223,120 @@ def test_match_quote_eps_needs_previous_quarter():
     assert cl.match_quote_eps(doc, "Oct/2026") == {"eps_actual": "$1.36", "surprise_pct": None}
 
 
-def test_fetch_earnings_states_and_quarter_mismatch():
-    # 北京 11-24 22:30：MDT 盘前（21:00）已过、DELL 盘后（11-25 05:05）未到
+def tv_row(symbol, name, cap_b, *, prev_dt=None, next_dt=None, prev_time=0, next_time=0,
+           eps_fq=None, fc_fq=None, fc_next=None, fp="2026-Q3", subtype="common"):
+    return {"s": f"NYSE:{symbol}", "d": [
+        symbol, name, cap_b * 1e9, subtype,
+        int(prev_dt.timestamp()) if prev_dt else None,
+        int(next_dt.timestamp()) if next_dt else None,
+        None, eps_fq, fc_fq, fc_next, prev_time, next_time, fp,
+    ]}
+
+
+def tv_doc(*rows):
+    return {"totalCount": len(rows), "data": list(rows)}
+
+
+def tv_poster(routes: dict):
+    calls = []
+
+    def post(url, payload, headers=None, timeout=8.0):
+        field = next((f["left"] for f in payload.get("filter") or [] if "date" in str(f.get("left"))), "")
+        calls.append((url, field, timeout))
+        val = routes.get(field)
+        if isinstance(val, Exception):
+            raise val
+        if val is None:
+            return json.dumps(tv_doc()).encode()
+        return val if isinstance(val, bytes) else json.dumps(val).encode()
+
+    post.calls = calls
+    return post
+
+
+def test_fetch_earnings_states_and_tradingview_parsing():
+    # 北京 11-24 22:30：MDT 盘前（21:00）已过无实绩 -> pending，DELL 盘后（11-25 05:05）未到 -> upcoming
     now = datetime(2026, 11, 24, 14, 30, tzinfo=UTC)
-    stale = surprise_doc({"fiscalQtrEnd": "Jul 2026", "dateReported": "9/1/2026", "eps": 1.45, "percentageSurprise": "4.32"})
-    fetch = fetcher({"calendar/earnings?date=2026-11-24": nasdaq_cal(MDT, DELL), "calendar/earnings": nasdaq_cal(),
-                     "company/mdt/earnings-surprise": stale, "quote/mdt/eps": {"data": {"earningsPerShare": []}}})
-    rows = cl.fetch_earnings(now, fetch)
+    mdt = tv_row("MDT", "Medtronic plc", 128.83,
+                 next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=-1, fc_next=1.34)
+    dell = tv_row("DELL", "Dell Technologies Inc.", 176.77,
+                  next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=1, fc_next=6.55)
+    pref = tv_row("JPM/PC", "JPM Preferred", 820.0,
+                  next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=-1, fc_next=1.0, subtype="preferred")
+    post = tv_poster({"earnings_release_next_date": tv_doc(mdt, dell, pref)})
+    rows = cl.fetch_earnings(now, post=post)
     by = {r["symbol"]: r for r in rows}
-    assert by["MDT"]["status"] == "pending" and by["MDT"]["eps_actual"] is None   # 旧季度 1.45 绝不顶替
+    assert "JPM/PC" not in by
+    assert by["MDT"]["status"] == "pending" and by["MDT"]["eps_actual"] is None
     assert by["MDT"]["release_at"] == "2026-11-24T13:00:00Z" and by["MDT"]["name"] == "美敦力"
     assert by["DELL"]["status"] == "upcoming" and by["DELL"]["time_bj"] == "2026-11-25 05:05"
-    assert not any("dell" in url for url in fetch.calls)  # 未到时刻不查实际 EPS
+    assert by["DELL"]["eps_forecast"] == "$6.55"
+    assert all(timeout <= cl.EARNINGS_TIMEOUT_S for _, _, timeout in post.calls)
 
 
 def test_fetch_earnings_released_and_cached():
     now = datetime(2026, 11, 24, 14, 30, tzinfo=UTC)
-    good = surprise_doc({"fiscalQtrEnd": "Oct 2026", "dateReported": "11/24/2026", "eps": 1.38, "percentageSurprise": "2.99"})
-    fetch = fetcher({"calendar/earnings?date=2026-11-24": nasdaq_cal(MDT), "calendar/earnings": nasdaq_cal(),
-                     "company/mdt/earnings-surprise": good})
+    mdt = tv_row("MDT", "Medtronic plc", 128.83,
+                 prev_dt=datetime(2026, 11, 24, 12, 30, tzinfo=UTC), prev_time=-1,
+                 eps_fq=1.38, fc_fq=1.34, fp="2026-Q3")
+    post = tv_poster({"earnings_release_date": tv_doc(mdt)})
     state = cl.LiveState()
-    row = cl.fetch_earnings(now, fetch, state)[0]
+    row = cl.fetch_earnings(now, state=state, post=post)[0]
     assert row["status"] == "released" and row["eps_actual"] == "$1.38" and row["surprise_pct"] == 2.99
     assert row["surprise"] == "beat" and row["surprise_zh"] == "高于预期"
-    n = len(fetch.calls)
-    again = cl.fetch_earnings(now + timedelta(minutes=1), fetch, state)[0]
-    assert again["status"] == "released" and len(fetch.calls) == n  # 日历和实际 EPS 都走缓存
+    n = len(post.calls)
+    again = cl.fetch_earnings(now + timedelta(minutes=1), state=state, post=post)[0]
+    assert again["status"] == "released" and len(post.calls) == n
 
 
 def test_fetch_earnings_unknown_session_and_window():
     now = datetime(2026, 11, 24, 14, 30, tzinfo=UTC)
-    tbd = {**DELL, "symbol": "TBD1", "time": "time-not-supplied"}
-    noise = {**DELL, "symbol": "BHP", "time": "time-not-supplied", "epsForecast": ""}
-    small = {**DELL, "symbol": "TINY", "marketCap": "$500,000,000"}
-    fetch = fetcher({"calendar/earnings?date=2026-11-24": nasdaq_cal(tbd, noise, small), "calendar/earnings": nasdaq_cal()})
-    rows = cl.fetch_earnings(now, fetch)
+    tbd = tv_row("TBD1", "TBD Corp", 150.0,
+                 next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=0, fc_next=2.50)
+    noise = tv_row("BHP", "BHP Group", 140.0,
+                   next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=0, fc_next=None)
+    small = tv_row("TINY", "Tiny Corp", 12.0,
+                   next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=1, fc_next=0.5)
+    post = tv_poster({"earnings_release_next_date": tv_doc(tbd, noise, small)})
+    rows = cl.fetch_earnings(now, post=post)
     assert [r["symbol"] for r in rows] == ["TBD1"]
     assert rows[0]["time_bj"] is None and rows[0]["session_zh"] == "待定"
-    assert rows[0]["release_at"] == "2026-11-24T21:05:00Z"  # 内部按盘后 16:05 估算
-    assert cl.fetch_earnings(now, fetcher({})) is None
+    assert rows[0]["release_at"] == "2026-11-24T21:05:00Z"
+    fail_post = tv_poster({"earnings_release_next_date": TimeoutError("boom"),
+                           "earnings_release_date": TimeoutError("boom")})
+    assert cl.fetch_earnings(now, post=fail_post) is None
 
 
 def test_fetch_earnings_filters_midcaps_and_keeps_megacaps_and_watchlist():
     now = datetime(2026, 11, 24, 14, 30, tzinfo=UTC)
-    mid = {**DELL, "symbol": "ADSK", "name": "Autodesk", "marketCap": "$53,000,000,000"}
-    watch = {**DELL, "symbol": "LI", "name": "Li Auto Inc.", "marketCap": "$10,460,000,000"}
-    fetch = fetcher({"calendar/earnings?date=2026-11-24": nasdaq_cal(DELL, mid, watch), "calendar/earnings": nasdaq_cal()})
-    rows = cl.fetch_earnings(now, fetch)
-    assert [r["symbol"] for r in rows] == ["DELL", "LI"]
+    dell = tv_row("DELL", "Dell Technologies Inc.", 176.77,
+                  next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=1, fc_next=6.55)
+    mid = tv_row("ADSK", "Autodesk", 53.0,
+                 next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=1, fc_next=2.0)
+    watch = tv_row("LI", "Li Auto Inc.", 10.46,
+                   next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=1, fc_next=0.3)
+    brkb = tv_row("BRK.B", "Berkshire Hathaway", 950.0,
+                  next_dt=datetime(2026, 11, 24, 12, 0, tzinfo=UTC), next_time=-1, fc_next=5.1)
+    post = tv_poster({"earnings_release_next_date": tv_doc(dell, mid, watch, brkb)})
+    rows = cl.fetch_earnings(now, post=post)
+    assert {r["symbol"] for r in rows} == {"DELL", "LI", "BRK-B"}
+
+
+def test_fetch_earnings_respects_total_budget(monkeypatch):
+    monkeypatch.setattr(cl, "EARNINGS_TOTAL_BUDGET_S", 1.5)
+    now = datetime(2026, 11, 24, 14, 30, tzinfo=UTC)
+    import time as _time
+    calls = []
+
+    def slow_fail(url, payload, headers=None, timeout=8.0):
+        calls.append(timeout)
+        _time.sleep(0.7)
+        raise TimeoutError("simulated hang")
+
+    t0 = _time.monotonic()
+    assert cl.fetch_earnings(now, post=slow_fail) is None
+    assert _time.monotonic() - t0 < 2.0
+    assert len(calls) == 1  # 第一轮耗掉预算后不再挂起第二轮
 
 
 def test_fed_filter_drops_supervision_noise_keeps_monetary_policy():
@@ -310,10 +376,11 @@ def test_schedule_bursts_inside_release_windows():
 
 
 def test_build_and_write_atomic(tmp_path):
-    fetch = fetcher({"macrodatas": WSCN_DOC, "calendar/earnings": nasdaq_cal()})
-    doc, sleep = cl.build(NOW, fetch, cl.LiveState())
+    fetch = fetcher({"macrodatas": WSCN_DOC})
+    post = tv_poster({})
+    doc, sleep = cl.build(NOW, fetch, cl.LiveState(), post=post)
     assert doc["schema"] == 1 and doc["asof"] == "2026-11-24T16:30:00Z"
-    assert doc["sources"] == {"economic": "wscn", "earnings": "nasdaq"}
+    assert doc["sources"] == {"economic": "wscn", "earnings": "tradingview"}
     assert doc["next_release_at"] == "2026-11-25T13:30:00Z" and doc["mode"] == "idle" and sleep == 1800
     assert "fed_speakers" not in doc
     out = tmp_path / "data" / "calendar-live.json"
@@ -331,7 +398,7 @@ def test_layers_calendar_uses_wscn_window(monkeypatch):
         raise OSError(url)
 
     monkeypatch.setattr(layers, "get", fake_get)
-    monkeypatch.setattr(layers, "_market_get", lambda url, headers=None: fake_get(url))
+    monkeypatch.setattr(cl, "default_post", tv_poster({}))
     out = layers.calendar(NOW)
     assert [r["id"] for r in out["economic"]] == ["wscn-15840", "wscn-15901", "wscn-15902"]
     assert out["economic"][0]["status"] == "released"

@@ -24,6 +24,26 @@ NASDAQ_SURPRISE_URL = "https://api.nasdaq.com/api/company/{symbol}/earnings-surp
 NASDAQ_EPS_URL = "https://api.nasdaq.com/api/quote/{symbol}/eps"
 NASDAQ_HEADERS = {"Accept": "application/json, text/plain, */*", "User-Agent": UA,
                   "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
+TRADINGVIEW_SCAN_URL = "https://scanner.tradingview.com/america/scan"
+TRADINGVIEW_HEADERS = {"Accept": "application/json", "Content-Type": "application/json", "User-Agent": UA}
+TRADINGVIEW_COLUMNS = (
+    "name",
+    "description",
+    "market_cap_basic",
+    "subtype",
+    "earnings_release_date",
+    "earnings_release_next_date",
+    "earnings_release_trading_date_fq",
+    "earnings_per_share_fq",
+    "earnings_per_share_forecast_fq",
+    "earnings_per_share_forecast_next_fq",
+    "earnings_release_time",
+    "earnings_release_next_time",
+    "fiscal_period_current",
+)
+EARNINGS_TIMEOUT_S = 8.0
+EARNINGS_TOTAL_BUDGET_S = 9.5
+EARN_MIN_SCAN_CAP = 10_000_000_000
 WINDOW_BACK, WINDOW_AHEAD = timedelta(hours=12), timedelta(hours=36)
 MACRO_WINDOW, EARN_WINDOW = timedelta(minutes=15), timedelta(minutes=45)
 IDLE_SECONDS, BURST_SECONDS = 1800, 45
@@ -79,7 +99,14 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 def default_fetch(url: str, headers: dict | None = None) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return resp.read()
+def default_post(url: str, payload: dict, headers: dict | None = None,
+                 timeout: float = EARNINGS_TIMEOUT_S) -> bytes:
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"User-Agent": UA, "Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=max(0.5, float(timeout))) as resp:
         return resp.read()
 def iso(dt: datetime) -> str:
     return dt.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -325,54 +352,151 @@ def _earnings_actual(row: dict, fetch) -> dict | None:
     except Exception as exc:  # noqa: BLE001
         _log(f"  calendar_live: {row['symbol']} quote eps 失败 {type(exc).__name__}")
     return None
-def fetch_earnings(now: datetime, fetch=default_fetch, state: LiveState | None = None) -> list[dict] | None:
+def _tv_session(raw) -> str:
+    if raw == -1 or str(raw).strip() == "-1": return "bmo"
+    if raw == 1 or str(raw).strip() == "1": return "amc"
+    return ""
+def _tv_epoch(value) -> datetime | None:
+    if isinstance(value, bool) or value is None: return None
+    try:
+        ts = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(ts) or ts <= 0: return None
+    try:
+        return datetime.fromtimestamp(ts, UTC)
+    except (OSError, OverflowError, ValueError):
+        return None
+def _tv_float(value) -> float | None:
+    if isinstance(value, bool) or value is None: return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+def _tv_payload(date_field: str, lo_ts: int, hi_ts: int, limit: int = 100) -> dict:
+    return {
+        "filter": [
+            {"left": "type", "operation": "in_range", "right": ["stock", "dr"]},
+            {"left": "market_cap_basic", "operation": "egreater", "right": EARN_MIN_SCAN_CAP},
+            {"left": date_field, "operation": "in_range", "right": [lo_ts, hi_ts]},
+        ],
+        "options": {"lang": "en"},
+        "symbols": {"query": {"types": []}, "tickers": []},
+        "columns": list(TRADINGVIEW_COLUMNS),
+        "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
+        "range": [0, limit],
+    }
+def parse_tradingview_earnings(doc: dict, now: datetime) -> list[dict]:
+    lo, hi, out = now - WINDOW_BACK, now + WINDOW_AHEAD, []
+    for item in (doc or {}).get("data") or []:
+        if not isinstance(item, dict): continue
+        values = item.get("d")
+        if not isinstance(values, list) or len(values) < len(TRADINGVIEW_COLUMNS): continue
+        d = dict(zip(TRADINGVIEW_COLUMNS, values))
+        raw_name = str(d.get("name") or "").strip().upper()
+        if not raw_name or "/" in raw_name or str(d.get("subtype") or "").lower() == "preferred":
+            continue
+        symbol = raw_name.replace(".", "-")
+        cap = _tv_float(d.get("market_cap_basic"))
+        cap_b = cap / 1e9 if cap and cap > 0 else None
+        if symbol not in EARN_ALLOW and (cap_b is None or cap_b < EARN_MIN_CAP_B):
+            continue
+        name_en = str(d.get("description") or symbol).strip()
+        name_zh = EARNINGS_NAME_ZH.get(symbol) or symbol
+        prev_dt = _tv_epoch(d.get("earnings_release_date"))
+        next_dt = _tv_epoch(d.get("earnings_release_next_date"))
+        if prev_dt is not None and lo <= prev_dt <= hi:
+            sess = _tv_session(d.get("earnings_release_time"))
+            day = prev_dt.astimezone(ET).date().isoformat()
+            eps_val = _tv_float(d.get("earnings_per_share_fq"))
+            fc_val = _tv_float(d.get("earnings_per_share_forecast_fq"))
+            eps_actual = _fmt_eps(eps_val) if eps_val is not None else None
+            eps_forecast = _fmt_eps(fc_val) if fc_val is not None else ""
+            pct = round((eps_val - fc_val) / abs(fc_val) * 100, 2) if (eps_val is not None and fc_val) else None
+            status = status_of(prev_dt, eps_actual is not None, now)
+            surp = surprise(eps_actual, eps_forecast) if status == "released" else None
+            out.append({"id": f"earn-{symbol}-{day}", "date": day, "release_at": iso(prev_dt),
+                        "time_bj": bj(prev_dt), "session": sess,
+                        "session_zh": _SESSION_ZH.get(sess, "待定" if not sess else "盘中"),
+                        "symbol": symbol, "name": name_zh, "name_en": name_en,
+                        "market_cap_b": round(cap_b, 2) if cap_b is not None else None,
+                        "fiscal_quarter": _text(d.get("fiscal_period_current")),
+                        "eps_forecast": eps_forecast, "eps_actual": eps_actual,
+                        "surprise_pct": pct, "status": status, "surprise": surp,
+                        "surprise_zh": SURPRISE_ZH.get(surp)})
+            continue
+        if next_dt is not None:
+            sess = _tv_session(d.get("earnings_release_next_time"))
+            day = next_dt.astimezone(ET).date().isoformat()
+            when = earnings_release_at(day, sess)
+            fc_val = _tv_float(d.get("earnings_per_share_forecast_next_fq"))
+            if when is None or not (lo <= when <= hi) or (not sess and fc_val is None):
+                continue
+            status = status_of(when, False, now)
+            out.append({"id": f"earn-{symbol}-{day}", "date": day, "release_at": iso(when),
+                        "time_bj": bj(when) if sess in _EARN_ET_TIME else None, "session": sess,
+                        "session_zh": _SESSION_ZH.get(sess, "待定" if not sess else "盘中"),
+                        "symbol": symbol, "name": name_zh, "name_en": name_en,
+                        "market_cap_b": round(cap_b, 2) if cap_b is not None else None,
+                        "fiscal_quarter": None,
+                        "eps_forecast": _fmt_eps(fc_val) if fc_val is not None else "",
+                        "eps_actual": None, "surprise_pct": None, "status": status,
+                        "surprise": None, "surprise_zh": None})
+    return out
+def fetch_earnings(now: datetime, fetch=None, state: LiveState | None = None, *, post=None) -> list[dict] | None:
+    """用 TradingView Scanner 抓取财报日历（纯标准库 POST，单次 ≤8s、总耗时 ≤9.5s）。"""
     state, clock = state or LiveState(), time.time()
-    first, last = (now - WINDOW_BACK).astimezone(ET).date(), (now + WINDOW_AHEAD).astimezone(ET).date()
-    days = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
-    rows, ok = [], False
-    for day in days:
-        cached = state.calendars.get(day)
-        if cached and clock - cached[0] < CAL_REFRESH_S:
-            raw, ok = cached[1], True
-        else:
+    cached = state.calendars.get("tv")
+    if cached and clock - cached[0] < CAL_REFRESH_S:
+        rows = cached[1]
+    else:
+        post_fn = post or default_post
+        lo_ts = int((now - WINDOW_BACK).timestamp())
+        hi_ts = int((now + WINDOW_AHEAD).timestamp())
+        deadline = time.monotonic() + EARNINGS_TOTAL_BUDGET_S
+        rows, ok = [], False
+        queries = (
+            ("earnings_release_next_date", lo_ts - 86400, hi_ts + 86400, 100),
+            ("earnings_release_date", lo_ts, hi_ts, 50),
+        )
+        for field, q_lo, q_hi, limit in queries:
+            remaining = deadline - time.monotonic()
+            if remaining < 1.0:
+                _log(f"  calendar_live: TradingView 财报查询超出预算，跳过 {field}")
+                break
             try:
-                raw = json.loads(fetch(NASDAQ_CAL_URL.format(date=day), NASDAQ_HEADERS).decode("utf-8-sig"))
-                state.calendars[day], ok = (clock, raw), True
+                raw = post_fn(
+                    TRADINGVIEW_SCAN_URL,
+                    _tv_payload(field, q_lo, q_hi, limit),
+                    TRADINGVIEW_HEADERS,
+                    timeout=min(EARNINGS_TIMEOUT_S, remaining),
+                )
+                doc = json.loads(raw.decode("utf-8-sig"))
+                rows.extend(parse_tradingview_earnings(doc, now))
+                ok = True
             except Exception as exc:  # noqa: BLE001
-                _log(f"  calendar_live: Nasdaq 财报日历 {day} 失败 {type(exc).__name__}")
-                if not cached: continue
-                raw, ok = cached[1], True
-        rows.extend(parse_nasdaq_earnings(day, raw, now))
-    if not ok: return None
-    seen, uniq = set(), []
+                _log(f"  calendar_live: TradingView 财报 ({field}) 失败 {type(exc).__name__}")
+        if not ok:
+            if not cached:
+                return None
+            rows = cached[1]
+        else:
+            state.calendars["tv"] = (clock, rows)
+    by_id: dict[str, dict] = {}
     for row in rows:
-        if row["id"] not in seen:
-            seen.add(row["id"])
-            uniq.append(row)
+        prev_row = by_id.get(row["id"])
+        if prev_row is None or (prev_row.get("eps_actual") is None and row.get("eps_actual") is not None):
+            by_id[row["id"]] = dict(row)
+    uniq = list(by_id.values())
     uniq.sort(key=lambda r: (r["symbol"] not in EARN_ALLOW, -(r.get("market_cap_b") or 0), r["id"]))
     picked = sorted(uniq[:EARN_MAX], key=lambda r: (r["release_at"], -(r.get("market_cap_b") or 0), r["id"]))
-    budget = ACTUAL_FETCH_MAX
-    for row in sorted(picked, key=lambda r: -(r.get("market_cap_b") or 0)):
-        when = parse_iso(row["release_at"])
-        if when > now or row["id"] in state.actuals or budget <= 0: continue
-        last_try = state.tried.get(row["id"])
-        if not (when <= now <= when + EARN_WINDOW) and last_try is not None and clock - last_try < ACTUAL_RETRY_S: continue
-        budget -= 1
-        state.tried[row["id"]] = clock
-        hit = _earnings_actual(row, fetch)
-        if hit:
-            state.actuals[row["id"]] = hit
     for row in picked:
-        hit = state.actuals.get(row["id"]) or {}
-        row["eps_actual"], row["surprise_pct"] = hit.get("eps_actual"), hit.get("surprise_pct")
-        row["status"] = status_of(parse_iso(row["release_at"]), row["eps_actual"] is not None, now)
-        row["surprise"] = surprise(row["eps_actual"], row["eps_forecast"]) if row["status"] == "released" else None
-        if row["status"] == "released" and row["surprise_pct"] is None:
-            a, _ = parse_num(row["eps_actual"])
-            f, _ = parse_num(row["eps_forecast"])
-            if a is not None and f:
-                row["surprise_pct"] = round((a - f) / abs(f) * 100, 2)
-        row["surprise_zh"] = SURPRISE_ZH.get(row["surprise"])
+        when = parse_iso(row["release_at"])
+        if when is not None:
+            row["status"] = status_of(when, row.get("eps_actual") is not None, now)
+            row["surprise"] = surprise(row.get("eps_actual"), row.get("eps_forecast")) if row["status"] == "released" else None
+            row["surprise_zh"] = SURPRISE_ZH.get(row["surprise"])
     return picked
 
 def schedule(economic: list[dict], earnings: list[dict], now: datetime) -> tuple[int, str, str | None]:
@@ -389,14 +513,15 @@ def schedule(economic: list[dict], earnings: list[dict], now: datetime) -> tuple
     if burst: return BURST_SECONDS, "burst", iso(next_at) if next_at else None
     sleep = min(IDLE_SECONDS, int((next_at - now).total_seconds()) + 5) if next_at else IDLE_SECONDS
     return max(5, sleep), "idle", iso(next_at) if next_at else None
-def build(now: datetime | None = None, fetch=default_fetch, state: LiveState | None = None) -> tuple[dict, int]:
+def build(now: datetime | None = None, fetch=default_fetch, state: LiveState | None = None,
+          *, post=None) -> tuple[dict, int]:
     now = now or datetime.now(UTC)
     economic, eco_src = fetch_economic(now, fetch)
-    earnings = fetch_earnings(now, fetch, state)
+    earnings = fetch_earnings(now, state=state, post=post)
     sleep, mode, next_at = schedule(economic, earnings or [], now)
     doc = {"schema": SCHEMA, "asof": iso(now), "mode": mode, "next_release_at": next_at,
            "window": {"from": iso(now - WINDOW_BACK), "to": iso(now + WINDOW_AHEAD)},
-           "sources": {"economic": eco_src, "earnings": "nasdaq" if earnings is not None else None},
+           "sources": {"economic": eco_src, "earnings": "tradingview" if earnings is not None else None},
            "economic": economic, "earnings": earnings or []}
     return doc, sleep
 def write_atomic(path: str, doc: dict) -> None:

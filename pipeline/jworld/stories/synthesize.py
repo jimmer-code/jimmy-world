@@ -406,11 +406,16 @@ def step_d(
     )
     context = previous_context(prev)
     edition_type = config.edition_kind(edition)
-    edition_hint = (
-        "这是早报（am）：重点概括隔夜全球大事与美欧市场动态，并点出今天白天与 A 股需要关注的焦点。"
-        if edition_type == "am" else
-        "这是晚报（pm）：重点概括今日 A 股收盘主线、政策资金动向与日间全球新变化，并点出今晚美股（财报/数据/美联储）的核心看点。"
-    )
+    slot = str(edition or "").rsplit("-", 1)[-1].lower()
+    _slot_hints = {
+        "08": "盘前早报（08点档）：重点概括隔夜全球大事与美欧收盘，点出今日开盘焦点。",
+        "09": "盘前早报（09点档）：重点概括隔夜全球大事与美欧收盘，点出今日开盘焦点。",
+        "12": "午间快报（12点档）：重点概括 A 股早盘与亚太日间新变化，突出上午增量。",
+        "15": "收盘复盘（15点档）：重点概括 A 股收盘主线与欧盘开局，点出资金政策动向。",
+        "16": "收盘复盘（16点档）：重点概括 A 股收盘主线与欧盘开局，点出资金政策动向。",
+        "21": "晚报（21点档）：重点概括欧美日间进展与今晚美股（财报/数据/美联储）前瞻。",
+    }
+    edition_hint = _slot_hints.get(slot) or ("这是早报（am）：重点概括隔夜全球大事与美欧市场动态，并点出今天白天与 A 股焦点。" if edition_type == "am" else "这是晚报（pm）：重点概括今日 A 股收盘主线、政策资金动向与日间全球新变化，并点出今晚美股看点。")
     clues_block = (
         "\n\n今日 A 股与国内财经快讯线索（供提炼 ashare_policies 和 data_notes.ashare）：\n"
         + "\n".join(f"- {c}" for c in ashare_clues[:20])

@@ -226,3 +226,16 @@ def test_fetch_feed_pages_by_page_param(monkeypatch):
     items, err = news.fetch_feed(feed, datetime(2026, 11, 28, tzinfo=timezone.utc), 5)
     assert err is None and [i["title"] for i in items] == ["第1页快讯标题", "第2页快讯标题", "第3页快讯标题"]
     assert seen[1] == "https://x/feed?page=2&page_size=100"
+
+
+def test_fetch_all_logs_failed_feed_names(monkeypatch, tmp_path):
+    feeds_path = tmp_path / "feeds.json"
+    feeds_path.write_text(json.dumps({"feeds": [
+        {"name": "BrokenSSL", "url": "https://bad.example.com/rss", "topic": "politics", "region": "asia"},
+    ]}), encoding="utf-8")
+    logs = []
+    monkeypatch.setattr(news, "log", lambda msg: logs.append(msg))
+    monkeypatch.setattr(news.urllib.request, "urlopen", lambda req, timeout=None: (_ for _ in ()).throw(OSError("ssl")))
+    out = news.fetch_all(str(feeds_path))
+    assert out["feeds_ok"] == 0 and out["failed"] == ["BrokenSSL(OSError)"]
+    assert any("BrokenSSL(OSError)" in line for line in logs)

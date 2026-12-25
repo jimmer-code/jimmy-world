@@ -49,10 +49,13 @@ def _translate_earnings_names(names: list[str]) -> dict:
         _log(f"  calendar: 财报公司名补译失败 {type(exc).__name__}")
         return {}
 def _calendar_fetch(url: str, headers: dict | None = None) -> bytes:
-    """calendar_live 的抓取函数：Nasdaq 走 _market_get（浏览器头），其余走 get。"""
-    if "nasdaq.com" in url: return _pkg_attr("_market_get", _market_get)(url, headers or {})
+    """calendar_live 的 GET 抓取函数（宏观数据）。"""
     get_fn = _pkg_attr("get", get)
     return get_fn(url, headers=headers) if headers else get_fn(url)
+def _calendar_post(url: str, payload: dict, headers: dict | None = None,
+                   timeout: float = calendar_live.EARNINGS_TIMEOUT_S) -> bytes:
+    """calendar_live 的 POST 抓取函数（TradingView 财报日历，严控 8s 超时）。"""
+    return calendar_live.default_post(url, payload, headers, timeout=timeout)
 _FED_NOISE_RE = re.compile(
     r"supervision|banking regulation|regulatory|community|payment|welcoming remarks|opening remarks|"
     r"fair lending|cra\b|basel|capital requirement|award|ceremony|financial literacy|"
@@ -106,7 +109,8 @@ def calendar(now: datetime | None = None) -> dict | None:
     except Exception as exc:
         _log(f"  calendar: 美联储失败 {type(exc).__name__}")
     try:
-        earnings = calendar_live.fetch_earnings(now, calendar_fetch) or []
+        calendar_post = _pkg_attr("_calendar_post", _calendar_post)
+        earnings = calendar_live.fetch_earnings(now, post=calendar_post) or []
         # 公司名一律简体中文：内置映射 + LLM 批量补译一次，失败退回 symbol
         pending = [x["name_en"] for x in earnings if x["symbol"] not in EARNINGS_NAME_ZH]
         translated = _pkg_attr("_translate_earnings_names", _translate_earnings_names)(pending) if pending else {}
