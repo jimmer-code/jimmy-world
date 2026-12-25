@@ -10,6 +10,7 @@ const TAU = Math.PI * 2;
 const MIN_K = 0.85, MAX_K = 9;
 const AUTO_DEG_PER_S = 4;
 const IDLE_MS = 9000;
+const AMBIENT_FRAME_MS = 30; // 只有自转或脉冲时最多约 30fps，且绘制至多占一半时间；拖动、飞行、淡入不限
 
 export function createGlobe(host, { onPick, onHover } = {}) {
   const canvas = document.createElement("canvas");
@@ -30,7 +31,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     countries: null, bathy: null, cities: null, stars: null, nightKey: -1, night: null, layer: { mode: "news", items: [], fills: null },
     sel: null, hover: null, hl: null, auto: !reducedMotion(), lastInput: 0, anim: null,
     visible: true, raf: 0, last: 0, hits: [], col: {}, dirty: true,
-    lab: new Map(), labHits: [], fading: false, lastDraw: 0, ui: [], uiT: -1e9,
+    lab: new Map(), labHits: [], fading: false, lastDraw: 0, drawMs: 0, ui: [], uiT: -1e9,
   };
 
   const proj = () => (s.view === "globe" ? ortho : flat);
@@ -314,7 +315,9 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   function frame(now) {
     s.raf = 0;
     if (!s.visible || document.hidden) return;
-    const dt = s.last ? Math.min(64, now - s.last) : 16;
+    const ambient = !s.anim && !s.dirty && !s.dragging && !s.fading;
+    if (ambient && now - s.last < Math.max(AMBIENT_FRAME_MS, s.drawMs * 2)) { schedule(); return; }
+    const dt = s.last ? Math.min(120, now - s.last) : 16;
     s.last = now;
     let active = false;
     if (s.anim) {
@@ -333,7 +336,9 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     }
     const hasPulse = !reducedMotion() && s.layer.items.some((i) => i.ring);
     if (active || s.dirty || hasPulse || s.fading) {
+      const t0 = performance.now();
       draw(now);
+      s.drawMs = performance.now() - t0;
       s.dirty = false;
     }
     if (active || hasPulse || s.dragging || s.fading) schedule();
