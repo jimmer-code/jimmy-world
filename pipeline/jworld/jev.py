@@ -191,7 +191,7 @@ ARTICLE_TYPE_CRITERIA = {
     "single_hard_news": "single concrete hard-news event, policy enactment, geopolitical move, or major market shock",
     "multi_topic_digest": "roundup, pre-market briefing, or multi-item digest combining multiple unrelated items (e.g. 美股盘前, 早报, 要闻汇总)",
     "commentary_opinion": "opinion piece, editorial, media commentary, or retrospective analysis commenting on an already-known event (e.g. 媒体：XX实为新瓶装旧酒)",
-    "routine_admin_or_corp": "routine corporate financing completion, single-company filing, or periodic administrative statistic readout with limited systemic impact",
+    "routine_admin_or_corp": "routine corporate financing completion, single-company filing, single-ETF/single-fund turnover or inflow flash, or periodic administrative statistic readout with limited systemic impact",
     "pr_or_noise": "ceremonial state-media promotion, sports, celebrity, or trivial local item",
 }
 _RELATION_CRITERIA = {

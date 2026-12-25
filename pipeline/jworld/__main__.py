@@ -76,7 +76,8 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     post_jev = JevClient()
     edition_mod.apply_first_seen(result["stories"], prev, result["prev_map"], generated)
-    edition_mod.apply_story_status(result["stories"], prev, result["prev_map"], jev=post_jev)
+    if not all(s.get("status") for s in result["stories"]):
+        edition_mod.apply_story_status(result["stories"], prev, result["prev_map"], jev=post_jev)
     edition_mod.apply_heat_trend(result["stories"], prev, result["prev_map"], ok_feeds)
     edition_mod.apply_thread_history(
         result["threads"], prev, edition_id, generated,
