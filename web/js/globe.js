@@ -4,7 +4,7 @@
 // 离开视口或页面隐藏时停止绘制。颜色全部读 CSS 变量。
 
 import { reducedMotion } from "./util.js";
-import { twilight, makeStars, drawStars, drawStage, drawFlatHalo, drawShade, cityIndex, drawLights } from "./layers.js";
+import { twilight, makeStars, drawStars, drawStage, drawFlatHalo, drawShade, cityIndex, drawLights, clipTitle, boxHit, circHit, slots, photoSlots, picLoader, drawPill, drawPhotoCard } from "./layers.js";
 
 const TAU = Math.PI * 2;
 const MIN_K = 0.85, MAX_K = 9;
@@ -196,13 +196,6 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   }
   textW.cache = new Map();
 
-  const clipTitle = (t, n) => {
-    const cs = [...String(t || "")];
-    if (cs.length <= n) return cs.join("");
-    for (let i = n - 1; i >= 6; i--) if (/[\s，、：:；,]/.test(cs[i])) return cs.slice(0, i).join("");
-    return cs.slice(0, n - 1).join("") + "…";
-  };
-
   // 3D 视角下越靠近球缘越淡（66° 起渐隐，80° 外不出标签）；平面图恒为 1
   function limbFade(p, it) {
     if (s.view !== "globe") return 1;
@@ -220,23 +213,6 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     return s.ui;
   }
 
-  const boxHit = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
-  const circHit = (c, b) => Math.hypot(c.x - Math.max(b.x, Math.min(c.x, b.x + b.w)), c.y - Math.max(b.y, Math.min(c.y, b.y + b.h))) < c.r;
-
-  // 紧贴圆点的位置用窄卡（圆点自带排名数字），带引线的位置用加排名徽标的宽卡
-  function slots(a, wn, wl, h, outward) {
-    const g = a.r + 5, L = 18, step = h + 5;
-    const R = (dy, lead) => ({ x: a.x + g + (lead ? L : 0), y: a.y - h / 2 + dy, w: lead ? wl : wn, h, lead });
-    const Lf = (dy, lead) => ({ x: a.x - g - (lead ? L : 0) - (lead ? wl : wn), y: a.y - h / 2 + dy, w: lead ? wl : wn, h, lead });
-    const [A, B] = outward ? [Lf, R] : [R, Lf];
-    const out = [A(0), B(0)];
-    for (const st of [1, 2, 3, 4]) {
-      for (const sg of [-1, 1]) out.push(A(sg * st * step, 1), B(sg * st * step, 1));
-      if (st === 1) out.push({ x: a.x - wl / 2, y: a.y - g - 14 - h, w: wl, h, lead: 1 }, { x: a.x - wl / 2, y: a.y + g + 14, w: wl, h, lead: 1 });
-    }
-    return out;
-  }
-
   function drawLabels(anchors, obst, now) {
     const dt = Math.min(120, now - (s.lastDraw || now));
     s.lastDraw = now;
@@ -245,7 +221,11 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     if (!anchors.length) { s.lab.clear(); return; }
     const c = s.col;
     const small = s.w < 560;
-    const h = small ? 22 : 24, n = small ? 11 : 15;
+    const h = small ? 28 : 24, n = small ? 10 : 15;
+    // 宽屏放照片卡；手机上地球小，改为标题胶囊里嵌缩略图
+    const pw = s.w < 720 ? 136 : 156, ph = s.w < 720 ? 90 : 104;
+    const maxPhotos = small ? 0 : Math.min(5, Math.floor((s.w * s.h) / 150e3));
+    let photos = 0;
     const fs = small ? 12 : 12.5;
     const max = small ? (s.w < 420 ? 4 : 5) : Math.max(5, Math.min(9, Math.round(Math.min(s.w, s.h) / 95)));
     const ui = uiRects(now), m = 8;
@@ -262,22 +242,42 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       const text = clipTitle(it.title, n);
       const rank = it.rank > 0;
       const font = `${rank ? 600 : 500} ${fs}px ${c.sans}`;
-      const tw = Math.ceil(textW(text, font));
-      const opts = slots(a, tw + (rank ? 10 : 19) + 10, tw + (rank ? h + 2 : 19) + 10, h, a.x < cx);
       const prev = s.lab.get(it.id);
-      const order = prev && opts[prev.k] ? [prev.k, ...opts.keys()] : [...opts.keys()];
+      const pic = small || photos < maxPhotos ? picOf(it.pic) : null;
+      // 因拥挤从照片退回文字的，1.5 秒内不再升回照片，避免闪烁；图片刚加载好的立即升级
+      if (pic && photos < maxPhotos && !(prev?.hold > now)) {
+        const po = photoSlots(a, pw, ph, a.x < cx);
+        const was = prev?.photo ? prev : null;
+        const k = (was ? [was.k, ...po.keys()] : [...po.keys()]).find((i) => free(po[i]));
+        if (k != null) {
+          photos++;
+          placed.push({ a, b: po[k], k, pic, photo: true, prev: was, alpha: was ? was.alpha : 0 });
+          continue;
+        }
+      }
+      const thumb = small ? pic : null;
+      const tw = Math.ceil(textW(text, font));
+      const opts = thumb ? slots(a, tw + 54, tw + 54, h, a.x < cx)
+        : slots(a, tw + (rank ? 10 : 19) + 10, tw + (rank ? h + 2 : 19) + 10, h, a.x < cx);
+      const was = prev && !prev.photo ? prev : null;
+      const order = was && opts[was.k] ? [was.k, ...opts.keys()] : [...opts.keys()];
       const k = order.find((i) => free(opts[i]));
       if (k == null) continue;
       const b = opts[k];
-      placed.push({ a, b, k, text, font, mark: rank ? (b.lead ? "badge" : "") : "dot", alpha: prev ? prev.alpha : 0 });
+      placed.push({ a, b, k, text, font, pic: thumb, mark: thumb ? "thumb" : rank ? (b.lead ? "badge" : "") : "dot", photo: false, prev: was, hold: prev?.photo ? now + 1500 : prev?.hold, alpha: was ? was.alpha : 0 });
     }
     const next = new Map();
     const hot = (id) => id === s.sel || id === s.hl || (s.hover?.kind === "item" && s.hover.item.id === id);
     for (const L of placed) {
       L.alpha = reducedMotion() ? 1 : Math.min(1, L.alpha + dt / 220);
       if (L.alpha < 1) s.fading = true;
-      next.set(L.a.it.id, { k: L.k, alpha: L.alpha });
       const { a, b } = L;
+      if (L.photo && L.prev && !reducedMotion()) { // 换位时滑过去，不瞬移
+        const e = 1 - Math.exp(-dt / 110), tx = b.x - a.x, ty = b.y - a.y;
+        const ox = L.prev.ox + (tx - L.prev.ox) * e, oy = L.prev.oy + (ty - L.prev.oy) * e;
+        if (Math.hypot(tx - ox, ty - oy) > 0.5) { b.x = a.x + ox; b.y = a.y + oy; s.fading = true; }
+      }
+      next.set(a.it.id, { k: L.k, alpha: L.alpha, photo: L.photo, ox: b.x - a.x, oy: b.y - a.y, hold: L.hold });
       const color = a.it.color || c.accent;
       const on = hot(a.it.id);
       ctx.globalAlpha = L.alpha * a.fade;
@@ -287,27 +287,9 @@ export function createGlobe(host, { onPick, onHover } = {}) {
         ctx.beginPath(); ctx.moveTo(a.x + ((ex - a.x) / d) * (a.r + 1.5), a.y + ((ey - a.y) / d) * (a.r + 1.5)); ctx.lineTo(ex, ey);
         ctx.strokeStyle = on ? c.ink : c.flat; ctx.lineWidth = 1; ctx.stroke();
       }
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,.14)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(b.x, b.y, b.w, b.h, h / 2) : ctx.rect(b.x, b.y, b.w, b.h);
-      ctx.fillStyle = on ? c.ink : c.panel; ctx.fill();
-      ctx.restore();
-      if (!on) { ctx.strokeStyle = c.rule; ctx.lineWidth = 1; ctx.stroke(); }
-      const my = b.y + h / 2;
-      if (L.mark) {
-        ctx.beginPath();
-        if (L.mark === "badge") ctx.arc(b.x + h / 2, my, h / 2 - 4, 0, TAU); else ctx.arc(b.x + 11, my, 3.5, 0, TAU);
-        ctx.fillStyle = color; ctx.fill();
-      }
-      ctx.textBaseline = "middle"; ctx.textAlign = "center";
-      if (L.mark === "badge") {
-        ctx.font = `600 10px "JetBrains Mono", ui-monospace, monospace`; ctx.fillStyle = "#fff";
-        ctx.fillText(String(a.it.rank), b.x + h / 2, my + 0.5);
-      }
-      ctx.font = L.font; ctx.textAlign = "left"; ctx.fillStyle = on ? c.paper : c.ink;
-      ctx.fillText(L.text, b.x + (L.mark === "badge" ? h + 2 : L.mark ? 19 : 10), my + 0.5);
+      if (L.photo) drawPhotoCard(ctx, L, on, color, c, textW); else drawPill(ctx, L, on, color, c);
       ctx.globalAlpha = 1;
-      s.labHits.push({ it: a.it, b });
+      s.labHits.push({ it: a.it, b, photo: L.photo });
     }
     s.lab = next;
   }
@@ -348,6 +330,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     if (!s.raf) s.raf = requestAnimationFrame(frame);
   }
   const redraw = () => { s.dirty = true; schedule(); };
+  const picOf = picLoader(redraw);
 
   /* ---------- 交互 ---------- */
   const pointers = new Map();
@@ -435,8 +418,8 @@ export function createGlobe(host, { onPick, onHover } = {}) {
 
   function hitItem(xy, pad = 0) {
     for (let i = s.labHits.length - 1; i >= 0; i--) {
-      const { it, b } = s.labHits[i];
-      if (xy[0] >= b.x && xy[0] <= b.x + b.w && xy[1] >= b.y && xy[1] <= b.y + b.h) return { it };
+      const { it, b, photo } = s.labHits[i];
+      if (xy[0] >= b.x && xy[0] <= b.x + b.w && xy[1] >= b.y && xy[1] <= b.y + b.h) return { it, photo };
     }
     let best = null, bd = Infinity;
     for (const h of s.hits) {
@@ -466,7 +449,8 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     const changed = next?.item !== s.hover?.item || next?.feature !== s.hover?.feature;
     s.hover = next;
     canvas.style.cursor = next ? "pointer" : "grab";
-    if (next) showTip(xy, next.kind === "item" ? next.item.tip : onHover?.("country", next.feature.properties));
+    // 照片卡自带标题，不再弹提示
+    if (next && !h?.photo) showTip(xy, next.kind === "item" ? next.item.tip : onHover?.("country", next.feature.properties));
     else hideTip();
     if (changed) redraw();
   }
@@ -518,9 +502,9 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       s.bathy = (b?.layers || []).sort((x, y) => x.d - y.d).map((l) => ({ type: "MultiPolygon", coordinates: l.c }));
       redraw();
     },
-    setLayer(mode, items, fills = null) { s.layer = { mode, items, fills }; s.hover = null; s.uiT = -1e9; hideTip(); redraw(); },
+    setLayer(mode, items, fills = null) { s.layer = { mode, items, fills }; s.lab.clear(); s.hover = null; s.uiT = -1e9; hideTip(); redraw(); },
     setView(v) {
-      s.view = v; s.k = 1; s.pan = [0, 0]; s.anim = null; hideTip(); redraw();
+      s.view = v; s.k = 1; s.pan = [0, 0]; s.anim = null; s.lab.clear(); hideTip(); redraw();
     },
     get view() { return s.view; },
     setAuto(on) { s.auto = on; s.lastInput = 0; redraw(); },

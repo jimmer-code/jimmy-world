@@ -54,6 +54,7 @@ export function heroHTML(ed, lens) {
       <span class="top-n">${i + 1}</span>
       <span class="top-body"><span class="top-t">${esc(s.title)}</span>
       <span class="top-m">${statusTag(s)}${catTag(s)}<span>${esc(s.place || s.country || "")}</span>${trend(s)}</span></span>
+      ${s.img?.src ? `<span class="top-pic">${imgTag(s.img, "88px")}</span>` : ""}
     </button></li>`;
   }).join("");
   return { headline: esc(headline || ""), items };

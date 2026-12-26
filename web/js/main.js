@@ -442,7 +442,7 @@ $("themeBtn").addEventListener("click", () => {
 document.addEventListener("error", (e) => {
   const img = e.target;
   if (img?.tagName === "IMG" && (img.classList.contains("s-img") || img.classList.contains("d-img"))) {
-    (img.closest(".card-pic, .d-pic") || img).remove();
+    (img.closest(".card-pic, .d-pic, .top-pic") || img).remove();
     img.closest(".card")?.classList.remove("card-img");
   }
 }, true);

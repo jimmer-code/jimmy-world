@@ -26,7 +26,7 @@ export function newsItems(ed, lens, col) {
       ring: s.severity === "urgent",
       kind: "story",
       // 地球标题标签：五件大事恒有，其次紧急、再其次重要度 ≥6；pri < 0 不出标签
-      title: s.title, rank: rank + 1, cat: s.cat,
+      title: s.title, rank: rank + 1, cat: s.cat, pic: s.img?.sm || s.img?.src || "",
       pri: rank >= 0 ? 1000 - rank : s.severity === "urgent" ? 500 + s.imp : s.imp >= 6 ? s.imp : -1,
       tip: `<b>${esc(s.title)}</b><small>${STATUS[s.status] ? `${STATUS[s.status]} · ` : ""}${CAT[s.cat] || ""} · ${esc(s.place || "")}</small>`,
     };
@@ -70,7 +70,7 @@ export function layerFor(mode, ed, lens, col) {
 }
 
 export function legendHTML(mode, ed) {
-  if (mode === "news") return `<span class="lg-t">圆点颜色 = 类别，数字 = 今日排名，外圈脉动 = 紧急，点标题看详情</span>`;
+  if (mode === "news") return `<span class="lg-t">圆点颜色 = 类别，数字 = 今日排名，外圈脉动 = 紧急，点照片或标题看详情</span>`;
   if (mode === "stocks") return `<span class="lg-t">各国主要股指涨跌</span><span class="lg-ramp"><i class="down"></i>跌<i class="flat"></i>平<i class="up"></i>涨</span>`;
   if (mode === "ships") {
     const c = ed.data?.chokepoints?.[0];
@@ -256,4 +256,133 @@ export function drawLights(ctx, p, C, sun, globe, zb, c) {
     }
   });
   ctx.restore();
+}
+
+/* ---------- 要闻标签：标题截断、照片卡 ---------- */
+export const clipTitle = (t, n) => {
+  const cs = [...String(t || "")];
+  if (cs.length <= n) return cs.join("");
+  for (let i = n - 1; i >= 6; i--) if (/[\s，、：:；,]/.test(cs[i])) return cs.slice(0, i).join("");
+  return cs.slice(0, n - 1).join("") + "…";
+};
+
+export const boxHit = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+export const circHit = (c, b) => Math.hypot(c.x - Math.max(b.x, Math.min(c.x, b.x + b.w)), c.y - Math.max(b.y, Math.min(c.y, b.y + b.h))) < c.r;
+
+// 紧贴圆点的位置用窄卡（圆点自带排名数字），带引线的位置用加排名徽标的宽卡
+export function slots(a, wn, wl, h, outward) {
+  const g = a.r + 5, L = 18, step = h + 5;
+  const R = (dy, lead) => ({ x: a.x + g + (lead ? L : 0), y: a.y - h / 2 + dy, w: lead ? wl : wn, h, lead });
+  const Lf = (dy, lead) => ({ x: a.x - g - (lead ? L : 0) - (lead ? wl : wn), y: a.y - h / 2 + dy, w: lead ? wl : wn, h, lead });
+  const [A, B] = outward ? [Lf, R] : [R, Lf];
+  const out = [A(0), B(0)];
+  for (const st of [1, 2, 3, 4]) {
+    for (const sg of [-1, 1]) out.push(A(sg * st * step, 1), B(sg * st * step, 1));
+    if (st === 1) out.push({ x: a.x - wl / 2, y: a.y - g - 14 - h, w: wl, h, lead: 1 }, { x: a.x - wl / 2, y: a.y + g + 14, w: wl, h, lead: 1 });
+  }
+  return out;
+}
+
+// 照片卡候选位：先贴近圆点、朝球外一侧，再到上下，最后放远一圈
+export function photoSlots(a, w, h, outward) {
+  const out = [];
+  for (const L of [20, 64]) {
+    const g = a.r + L;
+    const R = (dy) => ({ x: a.x + g, y: a.y - h / 2 + dy * h, w, h, lead: 1 });
+    const Lf = (dy) => ({ x: a.x - g - w, y: a.y - h / 2 + dy * h, w, h, lead: 1 });
+    const V = (sg, dx) => ({ x: a.x - w / 2 + dx * w, y: sg < 0 ? a.y - g - h : a.y + g, w, h, lead: 1 });
+    const [A, B] = outward ? [Lf, R] : [R, Lf];
+    out.push(A(0), A(-0.45), A(0.45), V(-1, 0), V(1, 0), B(0), A(-0.9), A(0.9), B(-0.45), B(0.45), V(-1, -0.4), V(-1, 0.4), V(1, -0.4), V(1, 0.4), B(-0.9), B(0.9));
+  }
+  return out;
+}
+
+// 新闻配图按需加载；未就绪或失败返回 null，标签退回纯文字
+export function picLoader(onReady) {
+  const pics = new Map();
+  return (src) => {
+    if (!src) return null;
+    let p = pics.get(src);
+    if (!p) {
+      p = { img: new Image(), ok: false };
+      pics.set(src, p);
+      p.img.decoding = "async";
+      p.img.onload = () => { p.ok = p.img.naturalWidth > 0 && p.img.naturalHeight > 0; if (p.ok) onReady(); };
+      p.img.src = src;
+    }
+    return p.ok ? p.img : null;
+  };
+}
+
+const box = (ctx, x, y, w, h, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); };
+
+function drawCover(ctx, img, x, y, w, h, r) {
+  const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw = w / k, sh = h / k;
+  ctx.save();
+  box(ctx, x, y, w, h, r); ctx.clip();
+  ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) * 0.35, sw, sh, x, y, w, h);
+  ctx.restore();
+}
+
+function wrapTitle(t, width, measure) {
+  const lines = [""];
+  let w = 0;
+  // 数字、英文词与紧跟的标点单位不拆行
+  for (const ch of String(t || "").match(/[A-Za-z0-9.,%+-]+|[^]/gu) || []) {
+    const cw = measure(ch);
+    if (w && w + cw > width) {
+      if (lines.length === 2) { lines[1] = `${lines[1].slice(0, -1)}…`; break; }
+      lines.push(""); w = 0;
+      if (ch === " ") continue;
+    }
+    lines[lines.length - 1] += ch; w += cw;
+  }
+  return lines;
+}
+
+export function drawPill(ctx, L, on, color, c) {
+  const { b } = L, h = b.h;
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,.14)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+  box(ctx, b.x, b.y, b.w, b.h, h / 2);
+  ctx.fillStyle = on ? c.ink : c.panel; ctx.fill();
+  ctx.restore();
+  if (!on) { ctx.strokeStyle = c.rule; ctx.lineWidth = 1; ctx.stroke(); }
+  const my = b.y + h / 2;
+  if (L.pic) drawCover(ctx, L.pic, b.x + 4, b.y + 4, 32, h - 8, (h - 8) / 2);
+  else if (L.mark) {
+    ctx.beginPath();
+    if (L.mark === "badge") ctx.arc(b.x + h / 2, my, h / 2 - 4, 0, TAU); else ctx.arc(b.x + 11, my, 3.5, 0, TAU);
+    ctx.fillStyle = color; ctx.fill();
+  }
+  ctx.textBaseline = "middle"; ctx.textAlign = "center";
+  if (L.mark === "badge") {
+    ctx.font = `600 10px "JetBrains Mono", ui-monospace, monospace`; ctx.fillStyle = "#fff";
+    ctx.fillText(String(L.a.it.rank), b.x + h / 2, my + 0.5);
+  }
+  ctx.font = L.font; ctx.textAlign = "left"; ctx.fillStyle = on ? c.paper : c.ink;
+  ctx.fillText(L.text, b.x + (L.pic ? 42 : L.mark === "badge" ? h + 2 : L.mark ? 19 : 10), my + 0.5);
+}
+
+export function drawPhotoCard(ctx, { a, b, pic }, on, color, c, textW) {
+  const pad = 3;
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,.24)"; ctx.shadowBlur = 16; ctx.shadowOffsetY = 5;
+  box(ctx, b.x, b.y, b.w, b.h, 11); ctx.fillStyle = on ? c.ink : c.panel; ctx.fill();
+  ctx.restore();
+  const x = b.x + pad, y = b.y + pad, w = b.w - pad * 2, h = b.h - pad * 2;
+  drawCover(ctx, pic, x, y, w, h, 8);
+  const g = ctx.createLinearGradient(0, y + h * 0.28, 0, y + h);
+  g.addColorStop(0, "rgba(10,12,16,0)"); g.addColorStop(0.5, "rgba(10,12,16,.62)"); g.addColorStop(1, "rgba(10,12,16,.8)");
+  box(ctx, x, y, w, h, 8); ctx.fillStyle = g; ctx.fill();
+  const font = `600 12.5px ${c.sans}`;
+  const lines = wrapTitle(a.it.title, w - 16, (ch) => textW(ch, font));
+  ctx.font = font; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff";
+  lines.forEach((t, i) => ctx.fillText(t, x + 8, y + h - 14 - (lines.length - 1 - i) * 17, w - 16));
+  if (a.it.rank > 0) {
+    ctx.beginPath(); ctx.arc(x + 14, y + 14, 9, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    ctx.font = `600 11px "JetBrains Mono", ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+    ctx.fillText(String(a.it.rank), x + 14, y + 14.5);
+  }
 }
