@@ -586,6 +586,7 @@ button.dl:hover { border-color: var(--ink-2); }
   .panes { grid-template-columns: 1fr 1fr; }
   .pane { grid-column: span 1; grid-row: auto; }
   .pane-main, .pane-full { grid-column: span 2; }
+  .fx-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
 }
 @media (max-width: 720px) {
   :root { --bar-h: 52px; }
