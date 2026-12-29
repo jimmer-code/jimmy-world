@@ -1,6 +1,7 @@
 """Playwright against web/. JWORLD_DATA may point to a second, real multi-edition data directory."""
 import json
 import os
+from base64 import b64decode
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -11,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 SCREENSHOTS = ROOT / "docs/screenshots/intel-ux-v1"
+BRIEF_SHOTS = ROOT / "docs/screenshots/r2-brief-poster"
 EXTRA = os.environ.get("JWORLD_DATA")
 SIZES = [(1440, 900), (768, 1024), (390, 844)]
 
@@ -390,3 +392,107 @@ def test_market_macro_and_editions(page, site):
     expect(page.locator("#detail .d-pos")).to_contain_text("1 /")
     page.keyboard.press("Escape")
     expect(page.locator("#detail")).to_be_hidden()
+
+
+def test_share_poster(page, site):
+    from PIL import Image, ImageStat
+
+    edition = json.loads((site[1] / "latest.json").read_text())
+    width = page.viewport_size["width"]
+    shots = os.environ.get("JWORLD_R2_SHOTS") == "1" and site[1] != WEB / "data"
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    for theme, lens in [("light", "world"), ("dark", "china")]:
+        headline = edition["headline"]
+        if lens == "china":
+            page.locator("#themeBtn").click()
+            page.locator('[data-lens="china"]').click()
+            headline = edition.get("headline_china") or headline
+        expect(page.locator(f'[data-lens="{lens}"]')).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#headline")).to_have_text(headline)
+        page.locator("#shareBtn").click()
+        preview = page.locator("#posterImg")
+        expect(preview).to_be_visible()
+        expect(preview).to_have_js_property("naturalWidth", 1080)
+        description = preview.get_attribute("alt")
+        assert headline in description
+        for title in page.locator("#topList .top-t").all_text_contents():
+            assert title in description
+        if "markets" in edition["data"]:
+            for name in ("上证指数", "标普500", "美元/人民币", "黄金", "布伦特原油"):
+                assert name in description
+        assert page.locator("#shareDlg, .share-b").evaluate_all("els => els.every(el => el.scrollWidth <= el.clientWidth)")
+        layout(page)
+        if shots and width == 390 and theme == "light":
+            page.screenshot(path=BRIEF_SHOTS / "mobile-share.png", animations="disabled")
+        page.locator("#copyLink").click()
+        expect(page.locator("#shareNote")).to_have_text("链接已复制")
+        assert page.evaluate("navigator.clipboard.readText()") == site[0]
+        with page.expect_download() as download:
+            page.locator("#posterDl").click()
+        path = download.value.path()
+        assert path.read_bytes() == b64decode(preview.get_attribute("src").split(",", 1)[1])
+        with Image.open(path) as poster:
+            assert poster.format == "PNG" and poster.width == 1080
+            stats = ImageStat.Stat(poster.convert("L"))
+            assert stats.stddev[0] > 5
+            assert (stats.mean[0] > 128) == (theme == "light")
+        if shots and width == 1440:
+            download.value.save_as(BRIEF_SHOTS / f"poster-{theme}-{lens}.png")
+        page.keyboard.press("Escape")
+        expect(page.locator("#shareDlg")).to_be_hidden()
+
+
+def test_edition_diff(page, site):
+    data = site[1]
+    index = json.loads((data / "index.json").read_text())
+    trigger = page.locator("#diffBtn")
+    if len(index) == 1:
+        expect(trigger).to_be_hidden()
+        return
+
+    latest = json.loads((data / "latest.json").read_text())
+    previous = json.loads((data / "editions" / (index[1]["id"] + ".json")).read_text())
+    current = {s["event_key"] for s in latest["stories"]}
+    prior = {s["event_key"] for s in previous["stories"]}
+    groups = {
+        "new": [s for s in latest["stories"] if s["event_key"] not in prior],
+        "up": [s for s in latest["stories"] if s["event_key"] in prior and s["scores"]["heat_trend"] == "up"],
+        "out": [s for s in previous["stories"] if s["event_key"] not in current],
+    }
+    width = page.viewport_size["width"]
+    if width == 768:
+        page.emulate_media(reduced_motion="reduce")
+    with page.expect_response(site[0] + "data/editions/" + previous["id"] + ".json") as response:
+        trigger.click()
+    assert response.value.json() == previous
+    dialog = page.locator("#diffDlg")
+    expect(dialog).to_be_visible()
+    for kind, stories in groups.items():
+        rows = dialog.locator(f'[data-diff="{kind}"] li')
+        expect(rows).to_have_count(len(stories))
+        assert sorted(rows.locator("b").all_text_contents()) == sorted(s["title"] for s in stories)
+        if kind == "out":
+            expect(rows.locator("button, a")).to_have_count(0)
+        else:
+            for story in stories:
+                row = rows.filter(has=page.locator(f'button[data-diff-story="{story["id"]}"]'))
+                expect(row.locator("b")).to_have_text(story["title"])
+    layout(page)
+    assert page.locator("#diffDlg, #diffBody").evaluate_all("els => els.every(el => el.scrollWidth <= el.clientWidth)")
+    if os.environ.get("JWORLD_R2_SHOTS") == "1" and data != WEB / "data" and width != 768:
+        name = "desktop-diff.png" if width == 1440 else "mobile-diff.png"
+        page.screenshot(path=BRIEF_SHOTS / name, animations="disabled")
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    page.locator('#filters [data-filter="tech"]').click()
+    for kind in ("new", "up"):
+        if not groups[kind]:
+            continue
+        trigger.click()
+        story_id = min(s["id"] for s in groups[kind])
+        dialog.locator(f'[data-diff="{kind}"] button[data-diff-story="{story_id}"]').click()
+        expect(dialog).to_be_hidden()
+        target = page.locator(f'#grid .flash [data-story="{story_id}"]')
+        expect(target).to_be_focused()
+        settle(page)
+        expect(target).to_be_in_viewport()

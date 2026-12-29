@@ -1,7 +1,8 @@
 // 弹层：往期版次、分享海报、请喝咖啡、更新日志、图片灯箱。全部基于原生 <dialog>，点背景关闭。另含长页导航（回到顶部 + 栏目高亮）。
 
-import { $, CAT, esc, bjDate, bjTime, bjDateTime, editionSlot, editionLabel, track } from "./util.js";
-import { ICON, topIds, storyMap } from "./stories.js";
+import { $, CAT, esc, bjDate, bjTime, bjDateTime, editionSlot, dir, pct, track } from "./util.js";
+import { ICON, briefContent, storyMap } from "./stories.js";
+import { briefMarkets } from "./markets.js";
 
 export function bindDialog(dlg) {
   dlg.addEventListener("click", (e) => {
@@ -70,71 +71,129 @@ const QR_ROWS = [
   0x9b371a, 0xccce7c, 0x11a5366, 0x96a0cf, 0x1f19792, 0x55f7bc, 0x6a64f6, 0x1bed3fc, 0x1cd10,
   0x1fd8550, 0x104171f, 0x175edff, 0x17414e7, 0x1747dca, 0x1042a7e, 0x1fdda47,
 ];
-const FONT = '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
 
-function wrap(ctx, text, maxW, maxLines) {
+// 优先在分句处换行。过长的分句再细拆，保留小数、英文单词和后随标点。
+function wrap(ctx, text, width) {
+  const clauses = text.split(/(?<=[，；。！？])/u);
+  const tokens = clauses.flatMap((part) => {
+    if (ctx.measureText(part).width <= width) return [part];
+    return part.match(/[“「《（(]*(?:[A-Za-z0-9]+(?:[./:-][A-Za-z0-9]+)*%?|.)[，。、！？；：”」）》)…,!?]*/gu);
+  });
   const lines = [];
   let line = "";
-  for (const ch of String(text || "")) {
-    if (ctx.measureText(line + ch).width > maxW && line) {
-      lines.push(line);
-      line = ch;
-      if (lines.length === maxLines) break;
-    } else line += ch;
+  for (const token of tokens) {
+    if (line && ctx.measureText(line + token).width > width) {
+      lines.push(line.trimEnd());
+      line = "";
+    }
+    line += line ? token : token.trimStart();
   }
-  if (lines.length < maxLines && line) lines.push(line);
-  else if (lines.length === maxLines && line) lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + "…";
+  if (line) lines.push(line);
   return lines;
 }
 
-export function drawPoster(canvas, ed, lens, dark) {
-  const W = 1080, P = 72;
+export function drawPoster(canvas, ed, lens) {
   const ctx = canvas.getContext("2d");
-  const pal = dark
-    ? { bg: "#101317", ink: "#ECE8E1", mut: "#8E949C", rule: "#2A2F36", acc: "#FF6A4D" }
-    : { bg: "#F5F2EB", ink: "#15171B", mut: "#6A6E76", rule: "#D9D3C7", acc: "#C8361F" };
-  const map = storyMap(ed);
-  const top = topIds(ed, lens).map((id) => map.get(id));
-  const headline = lens === "china" && ed.headline_china ? ed.headline_china : ed.headline;
-  // 先量高度
-  ctx.font = `700 54px ${FONT}`;
-  const hl = wrap(ctx, headline, W - P * 2, 5);
-  ctx.font = `600 34px ${FONT}`;
-  const items = top.map((s) => wrap(ctx, s.title, W - P * 2 - 70, 2));
-  const H = 250 + hl.length * 76 + 50 + items.reduce((n, l) => n + l.length * 48 + 30, 0) + 230;
+  const style = getComputedStyle(document.documentElement);
+  const css = (name) => style.getPropertyValue("--" + name).trim();
+  const sans = css("sans"), mono = css("mono");
+  const ink = css("ink"), muted = css("muted"), accent = css("accent");
+  const W = 1080, P = 64, width = W - 2 * P;
+  const { headline, top } = briefContent(ed, lens);
+  const markets = briefMarkets(ed);
+  const perspective = lens === "china" ? "中国视角" : "世界大事";
+  const date = `${bjDate(ed.generated, { year: true, weekday: true })} · ${editionSlot(ed).name}版`;
+  const headlineFont = `700 50px "Songti SC", "STSong", "Noto Serif CJK SC", SimSun, ${sans}`;
+  const titleFont = `650 38px ${sans}`;
+  ctx.font = headlineFont;
+  const lead = wrap(ctx, headline, width);
+  ctx.font = titleFont;
+  const items = top.map((s) => ({
+    lines: wrap(ctx, s.title, width - 84),
+    category: s.cat,
+    meta: [CAT[s.cat], s.place || s.country].filter(Boolean).join("   ·   "),
+  }));
+  const listStart = 270 + lead.length * 76;
+  const marketStart = listStart + items.reduce((height, item) => height + item.lines.length * 52 + 78, 0);
+  const footer = marketStart + (markets.length ? 182 : 0);
   canvas.width = W;
-  canvas.height = H;
-  ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
-  ctx.textBaseline = "alphabetic";
-  // 刊头
-  ctx.strokeStyle = pal.acc; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(P + 22, 104, 20, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(P + 22, 104, 9, 20, 0, 0, Math.PI * 2); ctx.moveTo(P + 2, 104); ctx.lineTo(P + 42, 104); ctx.stroke();
-  ctx.fillStyle = pal.ink; ctx.font = `800 44px ${FONT}`; ctx.fillText("今日世界", P + 60, 120);
-  ctx.fillStyle = pal.mut; ctx.font = `500 28px ${FONT}`;
-  ctx.textAlign = "right"; ctx.fillText(`${bjDate(ed.generated, { year: true, weekday: true })} · ${editionLabel(ed).split(" ")[1] || ""}`, W - P, 118); ctx.textAlign = "left";
-  ctx.fillStyle = pal.rule; ctx.fillRect(P, 160, W - P * 2, 2);
-  let y = 250;
-  ctx.fillStyle = pal.ink; ctx.font = `700 54px ${FONT}`;
-  for (const l of hl) { ctx.fillText(l, P, y); y += 76; }
-  y += 10;
-  ctx.fillStyle = pal.acc; ctx.fillRect(P, y, 80, 6);
-  y += 70;
-  top.forEach((s, i) => {
-    ctx.fillStyle = pal.acc; ctx.font = `700 40px "JetBrains Mono", ${FONT}`; ctx.fillText(String(i + 1), P, y);
-    ctx.fillStyle = pal.ink; ctx.font = `600 34px ${FONT}`;
-    for (const l of items[i]) { ctx.fillText(l, P + 70, y); y += 48; }
-    y += 30;
+  canvas.height = footer + 210;
+
+  function text(value, x, y, font, color = ink, align = "left", maxWidth = width) {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.fillText(value, x, y, maxWidth);
+  }
+  function rule(y, color = css("rule"), height = 2) {
+    ctx.fillStyle = color;
+    ctx.fillRect(P, y, width, height);
+  }
+
+  ctx.fillStyle = css("bg");
+  ctx.fillRect(0, 0, W, canvas.height);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(P + 26, 87, 25, 0, Math.PI * 2);
+  ctx.moveTo(P + 37, 87);
+  ctx.ellipse(P + 26, 87, 11, 25, 0, 0, Math.PI * 2);
+  ctx.moveTo(P + 1, 87);
+  ctx.lineTo(P + 51, 87);
+  ctx.stroke();
+  text("今日世界", P + 70, 106, `800 52px ${sans}`);
+  text(date, W - P, 81, `600 29px ${sans}`, ink, "right");
+  text(`北京时间 ${bjTime(ed.generated)}`, W - P, 119, `500 26px ${sans}`, muted, "right");
+  rule(146, ink, 4);
+  rule(157, ink, 1);
+  lead.forEach((line, i) => text(line, P, 240 + i * 76, headlineFont));
+
+  text(items.length === 5 ? "今日五件大事" : "今日要闻", P, listStart - 23, `700 32px ${sans}`, accent);
+  text(perspective, W - P, listStart - 23, `600 30px ${sans}`, muted, "right");
+  let y = listStart;
+  items.forEach(({ lines, category, meta }, i) => {
+    rule(y, i ? css("rule") : ink);
+    text(String(i + 1).padStart(2, "0"), P, y + 58, `700 42px ${mono}`, accent);
+    for (const line of lines) {
+      text(line, P + 84, y + 58, titleFont, ink, "left", width - 84);
+      y += 52;
+    }
+    ctx.fillStyle = css("c-" + category) || muted;
+    ctx.beginPath();
+    ctx.arc(P + 93, y + 37, 9, 0, Math.PI * 2);
+    ctx.fill();
+    text(meta, P + 118, y + 47, `500 28px ${sans}`, muted, "left", width - 118);
+    y += 78;
   });
-  // 页脚
-  const fy = H - 200;
-  ctx.fillStyle = pal.rule; ctx.fillRect(P, fy, W - P * 2, 2);
-  ctx.fillStyle = pal.ink; ctx.font = `700 34px ${FONT}`; ctx.fillText("world.acity.me", P, fy + 84);
-  ctx.fillStyle = pal.mut; ctx.font = `500 26px ${FONT}`; ctx.fillText("交互地球 · 每日四期 · A 股与全球市场", P, fy + 130);
-  const q = 140, qx = W - P - q, qy = fy + 30, pad = 10, cell = (q - pad * 2) / QR_N;
-  ctx.fillStyle = "#fff"; ctx.fillRect(qx, qy, q, q);
+
+  if (markets.length) {
+    rule(y, ink);
+    text("市场快览", P, y + 53, `700 32px ${sans}`, accent);
+    const col = width / markets.length;
+    markets.forEach(({ name, change_pct }, i) => {
+      const x = P + (i + .5) * col;
+      const direction = dir(change_pct);
+      text(name, x, y + 104, `500 27px ${sans}`, css("ink-2"), "center", col - 10);
+      text(pct(change_pct), x, y + 151, `700 34px ${mono}`, direction === "flat" ? muted : css(direction), "center", col - 10);
+    });
+  }
+
+  rule(footer, ink, 4);
+  text("world.acity.me", P, footer + 95, `700 42px ${mono}`);
+  text("每日四期  ·  扫码阅读今日世界", P, footer + 147, `500 28px ${sans}`, muted);
+  const cell = 5, pad = 4 * cell, size = QR_N * cell + 2 * pad;
+  const left = W - P - size, topY = footer + 22;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(left, topY, size, size);
   ctx.fillStyle = "#000";
-  for (let r = 0; r < QR_N; r++) for (let c = 0; c < QR_N; c++) if ((QR_ROWS[r] >> (QR_N - 1 - c)) & 1) ctx.fillRect(qx + pad + c * cell, qy + pad + r * cell, Math.ceil(cell), Math.ceil(cell));
+  QR_ROWS.forEach((row, r) => {
+    for (let c = 0; c < QR_N; c++) {
+      if ((row >> (QR_N - 1 - c)) & 1) ctx.fillRect(left + pad + c * cell, topY + pad + r * cell, cell, cell);
+    }
+  });
+
+  return [date, bjTime(ed.generated), perspective, headline, ...top.map((s, i) => s.title + " " + items[i].meta),
+    ...markets.map((m) => m.name + pct(m.change_pct)), "world.acity.me"].join(" · ");
 }
 
 /* ---------- 更新日志 ---------- */

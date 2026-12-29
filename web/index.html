@@ -53,7 +53,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
         <span>搜索</span><kbd>⌘K</kbd>
       </button>
-      <button type="button" class="ib" id="shareBtn" aria-label="分享" title="分享"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 8 12 3.5 16.5 8"/><path d="M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+      <button type="button" class="ib" id="shareBtn" aria-label="分享" aria-haspopup="dialog" title="生成今日简报图 PNG 或复制链接"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 8 12 3.5 16.5 8"/><path d="M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
       <button type="button" class="ib" id="themeBtn" aria-label="切换深浅色" title="切换深浅色"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg></button>
       <button type="button" class="ib hide-s" id="changelogBtn" aria-label="更新日志" title="更新日志"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11M8 12h11M8 17h7"/><circle cx="4.5" cy="7" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17" r="1"/></svg></button>
       <button type="button" class="coffee" id="sponsorBtn" aria-label="请作者喝杯咖啡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h11v5.5a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4z"/><path d="M15.5 10.5h1a2.5 2.5 0 0 1 0 5h-1"/></svg><span>请喝咖啡</span></button>
@@ -191,18 +191,28 @@
   <div class="m-b" id="archiveBody"></div>
 </dialog>
 
+<dialog class="modal" id="diffDlg" aria-labelledby="diffH" aria-describedby="diffDates">
+  <header class="m-h">
+    <div><h2 id="diffH">较上期变化</h2><p id="diffDates"></p></div>
+    <button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+  </header>
+  <div class="m-b" id="diffBody" aria-live="polite"></div>
+</dialog>
+
 <dialog class="modal" id="shareDlg" aria-labelledby="shareH">
-  <header class="m-h"><h2 id="shareH">分享今日世界</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
+  <header class="m-h"><h2 id="shareH">生成今日简报图 PNG</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>
   <div class="m-b share-b">
     <canvas id="poster" hidden></canvas>
     <img id="posterImg" class="poster" alt="今日世界分享海报">
+  </div>
+  <footer>
     <div class="share-acts">
-      <a class="btn primary" id="posterDl" download="今日世界.png" href="#">保存海报</a>
+      <a class="btn primary" id="posterDl" download="今日世界.png" href="#">下载 PNG</a>
       <button type="button" class="btn" id="copyLink">复制链接</button>
       <button type="button" class="btn" id="nativeShare" hidden>系统分享</button>
     </div>
-    <p class="note">手机上可长按海报保存或转发。</p>
-  </div>
+    <p class="note" id="shareNote" role="status">手机上可长按海报保存或转发。</p>
+  </footer>
 </dialog>
 
 <dialog class="modal small" id="sponsorDlg" aria-labelledby="sponsorH">

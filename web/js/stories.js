@@ -1,6 +1,6 @@
 // 要闻：首屏五件大事、全部要闻网格、事件详情、主线。全部是纯函数，输出 HTML 字符串。
 
-import { esc, num, CAT, STATUS, STATUS_LONG, trendIcon, ago, bjDateTime, editionLabel, sentence, editionSlot, bjDate } from "./util.js";
+import { esc, num, pct, CAT, STATUS, STATUS_LONG, trendIcon, ago, bjDateTime, editionLabel, sentence, editionSlot, bjDate } from "./util.js";
 
 export const storyMap = (ed) => new Map((ed?.stories || []).map((s) => [s.id, s]));
 
@@ -50,12 +50,16 @@ function locateButton(s, label = "") {
   return `<button type="button" class="story-locate" data-locate="${s.id}" aria-label="在地图上定位${esc(place)}" title="在地图上定位${esc(place)}">${ICON.pin}${esc(label)}</button>`;
 }
 
-export function heroHTML(ed, lens) {
+export function briefContent(ed, lens) {
   const ids = topIds(ed, lens);
   const map = storyMap(ed);
   const headline = lens === "china" && ed.headline_china ? ed.headline_china : ed.headline;
-  const items = ids.map((id, i) => {
-    const s = map.get(id);
+  return { headline: headline || "", top: ids.map((id) => map.get(id)) };
+}
+
+export function heroHTML(ed, lens) {
+  const { headline, top } = briefContent(ed, lens);
+  const items = top.map((s, i) => {
     return `<li><button type="button" class="top-item" data-story="${s.id}" data-hl="${s.id}">
       <span class="top-n">${i + 1}</span>
       <span class="top-body"><span class="top-t">${esc(s.title)}</span>
@@ -63,17 +67,49 @@ export function heroHTML(ed, lens) {
       ${s.img?.src ? `<span class="top-pic">${imgTag(s.img, "88px")}</span>` : ""}
     </button>${locateButton(s)}</li>`;
   }).join("");
-  return { headline: esc(headline || ""), items };
+  return { headline: esc(headline), items };
 }
 
-export function deltaHTML(ed, isLatest) {
+export function deltaHTML(ed, isLatest, hasPrevious) {
   const d = delta(ed);
-  if (!d) return "";
+  const compare = hasPrevious ? `<button type="button" id="diffBtn" aria-haspopup="dialog">较上期变化${ICON.down}</button>` : "";
+  if (!d) return compare;
   const prev = isLatest ? "较上一期" : "相对其上一期";
-  return `<span class="dl-lbl">${prev}</span>
+  return `${compare || `<span class="dl-lbl">${prev}</span>`}
     <button type="button" class="dl dl-new" data-filter="new"><b>${d.new}</b> 新增</button>
     <button type="button" class="dl dl-developing" data-filter="developing"><b>${d.developing}</b> 有进展</button>
     <button type="button" class="dl dl-ongoing" data-filter="ongoing"><b>${d.ongoing}</b> 持续</button>`;
+}
+
+export function editionDiffHTML(ed, previous) {
+  // id 只在版内有效。同一个 event_key 也可能对应多条报道，逐条配对以保留差额。
+  const remaining = [...previous.stories];
+  const added = [], rising = [];
+  for (const story of ed.stories) {
+    const index = remaining.findIndex((old) => story.event_key && old.event_key
+      ? story.event_key === old.event_key : story.title.trim() === old.title.trim());
+    if (index < 0) {
+      added.push(story);
+      continue;
+    }
+    const [old] = remaining.splice(index, 1);
+    const trend = story.scores?.heat_trend;
+    const before = num(old.scores?.heat), after = num(story.scores?.heat);
+    const increased = before != null && after != null && after > before;
+    if (trend === "up" || (!trend && increased)) rising.push(story);
+  }
+
+  const groups = [["new", "本期新增", added], ["up", "热度升温", rising], ["out", "退出本期", remaining]];
+  return groups.map(([kind, label, stories]) => {
+    const rows = stories.map((s) => {
+      const title = `${catTag(s)}<b>${esc(s.title)}</b>`;
+      if (kind === "out") return `<li class="diff-row">${title}</li>`;
+      const change = kind === "up" ? num(s.scores?.heat_delta_pct) : null;
+      const heat = change > 0 ? `<span class="num">${pct(change, 1)}</span>` : "";
+      return `<li><button type="button" class="diff-row" data-diff-story="${s.id}">${title}${heat}${ICON.down}</button></li>`;
+    }).join("");
+    return `<section data-diff="${kind}"><h3>${label}<span class="num">${stories.length}</span></h3>${rows ? `<ul>${rows}</ul>` : ""}</section>`;
+  }).join("");
 }
 
 export const FILTERS = [

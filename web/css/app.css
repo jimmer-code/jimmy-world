@@ -159,6 +159,8 @@ button, summary { touch-action: manipulation; user-select: none; -webkit-user-se
 .delta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 18px 0 6px; font-size: 13px; }
 .delta:empty { display: none; }
 .dl-lbl { color: var(--muted); margin-right: 2px; }
+#diffBtn { display: inline-flex; align-items: center; min-height: 36px; color: var(--accent); font-weight: 650; touch-action: manipulation; }
+#diffBtn svg, .diff-row svg { flex: none; transform: rotate(-90deg); stroke: currentColor; stroke-width: 1.8; fill: none; }
 .dl { display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink-2); }
 .dl b { font-family: var(--mono); font-size: 14px; color: var(--ink); }
 button.dl:hover { border-color: var(--ink-2); }
@@ -633,9 +635,49 @@ button.dl:hover { border-color: var(--ink-2); }
 .ar-t small { font-size: 12px; color: var(--muted); }
 .ar-latest { font-style: normal; font-size: 11px; color: var(--accent); font-weight: 700; }
 .ar-h { color: var(--ink-2); line-height: 1.6; }
-.share-b { display: grid; gap: 14px; justify-items: center; }
-.poster { width: min(100%, 360px); height: auto; border-radius: 10px; border: 1px solid var(--rule); box-shadow: var(--shadow); }
+#shareDlg, #diffDlg, #shareDlg::backdrop, #diffDlg::backdrop { overscroll-behavior: contain; overflow: hidden; }
+:is(#shareDlg, #diffDlg) .ib { width: 44px; height: 44px; }
+:is(#shareDlg, #diffDlg) :is(button, a) { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+:is(#shareDlg, #diffDlg) .m-b { overscroll-behavior: contain; }
+#shareDlg { width: min(428px, calc(100% - 24px)); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.share-b { padding: 14px 16px; background: var(--panel-2); }
+.poster { width: 100%; max-height: max(420px, 100dvh - 250px); object-fit: contain; filter: drop-shadow(0 3px 6px rgba(30, 25, 15, .1)); }
+#shareDlg footer { padding: 14px 10px; text-align: center; border-top: 1px solid var(--rule-2); overflow-wrap: anywhere; }
 .share-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.share-acts .btn { min-height: 44px; padding-inline: 12px; }
+
+/* 跨期要闻 */
+#diffDlg {
+  margin: 0 0 0 auto; width: min(560px, 100%); max-width: 100%;
+  height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  animation-name: slide;
+}
+#diffDates { color: var(--muted); font-size: 13px; margin-top: 3px; }
+#diffBody { padding: 2px 22px calc(24px + env(safe-area-inset-bottom)); }
+#diffBody h3 { display: flex; gap: 8px; align-items: center; padding: 18px 0 8px; font-size: 16px; border-bottom: 1px solid var(--rule); }
+#diffBody .num { font-size: 13px; color: var(--accent); }
+#diffBody [data-diff="out"] .num { color: var(--muted); }
+#diffBody li + li { border-top: 1px solid var(--rule-2); }
+.diff-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 9px 0; line-height: 1.5; color: var(--ink-2); }
+.diff-row .cat { flex: none; }
+.diff-row b { flex: 1; font-weight: 500; overflow-wrap: anywhere; }
+button.diff-row b { color: var(--ink); font-weight: 600; }
+.diff-row svg { color: var(--muted); }
+@media (hover: hover) and (pointer: fine) {
+  button.diff-row:hover b, button.diff-row:hover svg { color: var(--accent); }
+  #diffBtn:hover { text-decoration: underline; text-underline-offset: 4px; }
+}
+@media (max-width: 560px) {
+  #diffDlg { animation-name: rise; }
+  #diffDlg .m-h { padding-block: 10px; padding-left: 16px; }
+  #diffBody { padding-inline: 16px; }
+  #diffBody h3 { padding-block: 12px 5px; }
+  .diff-row { gap: 6px; min-height: 44px; padding-block: 8px; }
+  .diff-row .cat { font-size: 0; gap: 0; }
+  .delta:has(#diffBtn) { column-gap: 5px; }
+  .delta:has(#diffBtn) .dl { padding-inline: 7px; }
+}
 .sponsor-b { display: grid; gap: 14px; justify-items: center; text-align: center; font-size: 14px; color: var(--ink-2); }
 .sponsor-b img { width: 240px; height: 240px; border-radius: 12px; background: #fff; object-fit: contain; }
 .cl-v + .cl-v { margin-top: 20px; }

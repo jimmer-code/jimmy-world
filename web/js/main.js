@@ -3,7 +3,7 @@
 import { $, esc, editionLabel, track, bjDateTime, reducedMotion, flashTo } from "./util.js";
 import { loadLatest, loadIndex, loadEdition, getJSON, createPoller, marketWait, calendarWait } from "./data.js";
 import { createGlobe } from "./globe.js";
-import { heroHTML, deltaHTML, filtersHTML, gridHTML, detailHTML, threadsHTML, storyMap, filterStories, topIds, editionMeta } from "./stories.js";
+import { heroHTML, deltaHTML, editionDiffHTML, filtersHTML, gridHTML, detailHTML, threadsHTML, storyMap, filterStories, topIds, editionMeta } from "./stories.js";
 import { tickerHTML, bindTicker, ashareHTML, ashareSectorsHTML, usHTML, worldHTML, commoditiesHTML, fxHTML, worldFills, worldTip, marketIsLive } from "./markets.js";
 import { bindChartTips } from "./charts.js";
 import { fedHTML, hawkHTML, usMacroHTML, yieldsHTML, calendarHTML } from "./macro.js";
@@ -46,9 +46,10 @@ function renderHeader() {
   const ed = state.ed;
   const [d, slot] = editionLabel(ed).split(" ");
   $("edLabel").innerHTML = `<span class="l-long">${esc(d)} ${esc(slot || "")}</span><span class="l-short">${esc(d.replace(/(\d+)月(\d+)日/, "$1/$2"))} ${esc((slot || "").replace("版", ""))}</span>`;
-  const i = state.index.findIndex((e) => e.id === ed.id);
-  $("edPrev").disabled = i < 0 || i >= state.index.length - 1;
-  $("edNext").disabled = i <= 0;
+  const previous = adjacentEdition(1);
+  $("edPrev").disabled = !previous;
+  $("edNext").disabled = !adjacentEdition(-1);
+  $("delta").innerHTML = deltaHTML(ed, isLatest(), !!previous);
   $("edPick").disabled = !state.index.length;
   const arch = !isLatest();
   $("archivedBar").hidden = !arch;
@@ -62,7 +63,6 @@ function renderHero() {
   $("headline").innerHTML = h.headline;
   $("topList").innerHTML = h.items;
   if (focusMap.current) focusMap.markRows();
-  $("delta").innerHTML = deltaHTML(ed, isLatest());
   $("moreLink").textContent = `全部 ${ed.stories.length} 条要闻 · ${(ed.threads || []).length} 条主线 ↓`;
   for (const b of document.querySelectorAll("[data-lens]")) b.setAttribute("aria-selected", String(b.dataset.lens === state.lens));
 }
@@ -159,6 +159,8 @@ async function showEdition(id, { push = true } = {}) {
   try {
     const ed = id === state.latest?.id ? state.latest : await loadEdition(id);
     if (request !== editionRequest) return;
+    $("diffDlg").close();
+    $("shareDlg").close();
     focusMap.clear();
     state.ed = ed;
     state.filter = "all";
@@ -170,10 +172,31 @@ async function showEdition(id, { push = true } = {}) {
   }
 }
 
-function stepEdition(dir) {
+function adjacentEdition(dir) {
   const i = state.index.findIndex((e) => e.id === state.ed.id);
-  const next = state.index[i + dir];
+  return i < 0 ? null : state.index[i + dir];
+}
+
+function stepEdition(dir) {
+  const next = adjacentEdition(dir);
   if (next) showEdition(next.id);
+}
+
+async function showDiff() {
+  const current = state.ed, previous = adjacentEdition(1);
+  if (!previous) return;
+  const dlg = $("diffDlg"), body = $("diffBody");
+  $("diffDates").textContent = `${bjDateTime(previous.generated)} → ${bjDateTime(current.generated)} · 北京时间`;
+  body.textContent = "正在读取上期要闻…";
+  open(dlg, "edition-diff");
+  body.scrollTop = 0;
+  const ed = await loadEdition(previous.id).catch(() => null);
+  if (!dlg.open || state.ed !== current) return;
+  if (ed?.id !== previous.id || !Array.isArray(ed.stories)) {
+    body.innerHTML = '上期加载失败，<button type="button" class="linkish" data-retry>重新加载</button>';
+    return;
+  }
+  body.innerHTML = editionDiffHTML(current, ed);
 }
 
 /* ---------- 详情 ---------- */
@@ -279,8 +302,15 @@ function toast(msg, { action = null, ms = 2600 } = {}) {
   return () => { if (content.isConnected) t.hidden = true; };
 }
 
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("链接已复制"); } catch { toast(text, { ms: 6000 }); }
+async function copy(text, status) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (status) status.textContent = "链接已复制";
+    else toast("链接已复制");
+  } catch {
+    if (status) status.textContent = text;
+    else toast(text, { ms: 6000 });
+  }
 }
 
 const shareUrl = (withStory) => {
@@ -401,7 +431,7 @@ $("edPrev").addEventListener("click", () => stepEdition(1));
 $("edNext").addEventListener("click", () => stepEdition(-1));
 $("toLatest").addEventListener("click", () => showEdition(state.latest.id));
 
-for (const id of ["archiveDlg", "shareDlg", "sponsorDlg", "changelogDlg", "lightDlg"]) bindDialog($(id));
+for (const id of ["archiveDlg", "diffDlg", "shareDlg", "sponsorDlg", "changelogDlg", "lightDlg"]) bindDialog($(id));
 bindChartTips($("macro"));
 bindNav(document.querySelector(".hero"), $("toTop"), [...document.querySelectorAll(".secnav a")]);
 
@@ -411,20 +441,34 @@ $("edPick").addEventListener("click", () => {
   $("archiveBody").querySelector(".on")?.scrollIntoView({ block: "center" });
 });
 
+$("delta").addEventListener("click", (e) => {
+  if (e.target.closest("#diffBtn")) showDiff();
+});
+$("diffBody").addEventListener("click", (e) => {
+  if (e.target.closest("[data-retry]")) showDiff();
+  const row = e.target.closest("[data-diff-story]");
+  if (!row) return;
+  $("diffDlg").close();
+  focusMap.navigate({ kind: "story", id: Number(row.dataset.diffStory) });
+});
+
+const shareHint = $("shareNote").textContent;
 $("shareBtn").addEventListener("click", async () => {
   if (!state.ed) return;
   await document.fonts?.ready;
   const cv = $("poster");
-  drawPoster(cv, state.ed, state.lens, isDark());
+  $("posterImg").alt = drawPoster(cv, state.ed, state.lens);
   // 微信 WebView 长按 <canvas> 不出「保存图片」，所以把海报放进 <img> 展示
   $("posterImg").src = $("posterDl").href = cv.toDataURL("image/png");
-  $("posterDl").download = `今日世界-${state.ed.id}.png`;
+  $("posterDl").download = `今日世界-${state.ed.id}-${state.lens}.png`;
+  $("shareNote").textContent = shareHint;
   $("nativeShare").hidden = !navigator.share;
   open($("shareDlg"), "share");
+  $("shareDlg").querySelector(".share-b").scrollTop = 0;
 });
-$("copyLink").addEventListener("click", () => { copy(shareUrl(false)); track("share-copy"); });
+$("copyLink").addEventListener("click", () => { copy(shareUrl(false), $("shareNote")); track("share-copy"); });
 $("nativeShare").addEventListener("click", () => {
-  navigator.share?.({ title: "今日世界", text: state.ed.headline, url: shareUrl(false) }).catch(() => {});
+  navigator.share?.({ title: "今日世界", text: $("headline").textContent, url: shareUrl(false) }).catch(() => {});
   track("share-native");
 });
 $("posterDl").addEventListener("click", () => track("share-poster"));

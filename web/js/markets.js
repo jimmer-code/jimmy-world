@@ -134,6 +134,22 @@ function usdQuotes(fx) {
     });
 }
 
+// 海报只取版次快照，避免把盘中快轨带入历史简报。
+export function briefMarkets(ed) {
+  const { ashare, markets, fx } = ed.data || {};
+  const indices = [...(ashare?.indices || []), ...(markets?.indices || [])];
+  const commodities = markets?.commodities || [];
+  const pick = (items, id) => items.find((item) => item.id === id && num(item.change_pct) != null);
+  const cny = usdQuotes(fx).find((item) => item.code === "CNY" && num(item.change_pct) != null);
+  return [
+    pick(indices, "sse") || pick(indices, "csi300"),
+    pick(indices, "spx") || pick(indices, "ndx"),
+    cny && { name: "美元/人民币", change_pct: cny.change_pct },
+    pick(commodities, "gold") || pick(commodities, "gold_cny"),
+    pick(commodities, "brent") || pick(commodities, "wti"),
+  ].filter(Boolean);
+}
+
 export function fxHTML(ed) {
   const fx = ed?.data?.fx;
   if (!fx) return "";
