@@ -66,7 +66,7 @@ export function usMacroHTML(ed) {
       const c = num(i.change);
       const sp = (i.spark || []).map(num).filter((v) => v != null);
       const tip = `${i.name} ${fmt(i.value, 2)}${i.unit || ""}（${(i.period || "").slice(0, 7)}）\n前值 ${fmt(i.prev, 2)}${i.unit || ""}${c == null ? "" : ` · 变动 ${c > 0 ? "+" : ""}${fmt(c, 2)}`}${sp.length > 1 ? `\n近 ${sp.length} 期区间 ${fmt(Math.min(...sp), 2)}–${fmt(Math.max(...sp), 2)}` : ""}`;
-      return `<a class="mac" href="${esc(i.url || "#")}" target="_blank" rel="noopener noreferrer" data-tip="${esc(tip)}">
+      return `<a class="mac" data-keywords="${esc([i.id, i.series].join(" "))}" href="${esc(i.url || "#")}" target="_blank" rel="noopener noreferrer" data-tip="${esc(tip)}">
         <span class="mac-n">${esc(i.name)}</span>
         <span class="mac-v num">${fmt(i.value, Math.abs(i.value) >= 100 ? 1 : i.unit === "%" ? 1 : 1)}<small>${esc(i.unit || "")}</small></span>
         <span class="mac-c num muted">${c == null ? "" : `${c > 0 ? "+" : c < 0 ? "−" : "±"}${Math.abs(c).toFixed(Math.abs(c) < 1 ? 2 : 1)}`} · ${esc((i.period || "").slice(0, 7))}</span>
@@ -85,7 +85,7 @@ export function yieldsHTML(ed) {
   const ten = (raw) => raw.curve.find((c) => c[0] === "10Y")?.[2];
   const note = ed.data_notes?.yields || ed.data?.derived_facts?.us_yield_curve?.text || "";
   return `<div class="pane-h"><h3>国债收益率曲线</h3><span class="sess">10 年期</span></div>
-    <div class="yc-legend">${list.map((l) => `<span class="${l.cls}"><i></i>${l.full} <b class="num">${fmt(ten(l.raw), 2)}%</b><small>${esc(l.raw.date?.slice(5) || "")}</small></span>`).join("")}</div>
+    <div class="yc-legend">${list.map((l) => `<span class="${l.cls}" data-country="${l.full}"><i></i>${l.full} <b class="num">${fmt(ten(l.raw), 2)}%</b><small>${esc(l.raw.date?.slice(5) || "")}</small></span>`).join("")}</div>
     ${curves(list)}
     ${note ? `<p class="note">${esc(note)}</p>` : ""}`;
 }
@@ -109,13 +109,13 @@ export function calendarHTML(ed, live, now = Date.now()) {
     const time = e.time_bj?.slice(11, 16) || "";
     const day = e.time_bj?.slice(5, 10).replace("-", "/") || "";
     if (kind === "eco") {
-      return `<li class="cal-i ${esc(st)}"><time><b>${esc(time)}</b><small>${esc(day)}</small></time>
+      return `<li class="cal-i ${esc(st)}" data-keywords="${esc(e.country)}" data-label="${esc(e.title)}"><time><b>${esc(time)}</b><small>${esc(day)}</small></time>
         <div class="cal-b"><div class="cal-t"><span class="flag">${esc(e.country_zh || e.country || "")}</span>${esc(e.title)}${e.impact ? `<i class="imp imp-${esc(e.impact)}">${imp[e.impact] || ""}</i>` : ""}</div>
         <div class="cal-v"><span>实际 <b class="num">${esc(e.actual ?? "—")}</b></span><span>预期 <b class="num">${esc(e.forecast ?? "—")}</b></span><span>前值 <b class="num">${esc(e.previous ?? "—")}</b></span>${e.surprise_zh ? `<span class="sur sur-${esc(e.surprise || "")}">${esc(e.surprise_zh)}</span>` : ""}</div></div>
         <span class="cal-s">${STATUS[st] || ""}</span></li>`;
     }
     const label = kind === "earn" ? `${esc(e.name || e.symbol || "")} 财报` : `${esc(e.name || e.speaker || "")} 讲话`;
-    return `<li class="cal-i ${esc(st)}"><time><b>${esc(time)}</b><small>${esc(day)}</small></time><div class="cal-b"><div class="cal-t"><span class="flag">${kind === "earn" ? "财报" : "美联储"}</span>${label}</div>${e.title ? `<div class="cal-v">${esc(e.title)}</div>` : ""}</div><span class="cal-s">${STATUS[st] || ""}</span></li>`;
+    return `<li class="cal-i ${esc(st)}" data-keywords="${esc(e.symbol)}" data-label="${label}"><time><b>${esc(time)}</b><small>${esc(day)}</small></time><div class="cal-b"><div class="cal-t"><span class="flag">${kind === "earn" ? "财报" : "美联储"}</span>${label}</div>${e.title ? `<div class="cal-v">${esc(e.title)}</div>` : ""}</div><span class="cal-s">${STATUS[st] || ""}</span></li>`;
   }).join("") : `<li class="empty">${esc(cal?.window_label || "未来 24 小时")}暂无重要数据与财报。</li>`;
   return `<div class="pane-h"><h3>日程 <small>北京时间</small></h3><span class="sess${live ? " live" : ""}">${live ? "实时更新" : esc(cal?.window_label || "")}</span></div><ol class="cal">${body}</ol>`;
 }

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#f3f0e8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -49,6 +49,10 @@
     </div>
     <span class="live-pill" id="livePill" hidden></span>
     <div class="acts">
+      <button type="button" class="ib" id="searchBtn" aria-label="搜索本期情报" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k" title="搜索本期情报 (⌘K / Ctrl+K)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
+        <span>搜索</span><kbd>⌘K</kbd>
+      </button>
       <button type="button" class="ib" id="shareBtn" aria-label="分享" title="分享"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 8 12 3.5 16.5 8"/><path d="M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
       <button type="button" class="ib" id="themeBtn" aria-label="切换深浅色" title="切换深浅色"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg></button>
       <button type="button" class="ib hide-s" id="changelogBtn" aria-label="更新日志" title="更新日志"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11M8 12h11M8 17h7"/><circle cx="4.5" cy="7" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17" r="1"/></svg></button>
@@ -86,6 +90,7 @@
           <button type="button" class="ib" data-zoom="reset" aria-label="回到全球" title="回到全球"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
         </div>
         <div class="g-legend" id="legend"></div>
+        <div class="g-focus" id="mapFocus" role="region" aria-label="地图聚焦" aria-live="polite" hidden></div>
         <div class="gtip" role="status" hidden></div>
         <div class="ghint" hidden>按住 Ctrl（Mac 为 ⌘）再滚动以缩放</div>
       </div>
@@ -111,7 +116,7 @@
   </section>
 
   <section class="sec" id="threads" aria-labelledby="threadsH">
-    <header class="sec-h"><h2 id="threadsH">事件主线</h2><p class="sec-sub">跨期追踪的长线故事，展开可看此前各期的进展。</p></header>
+    <header class="sec-h"><h2 id="threadsH">事件主线</h2><p class="sec-sub">展开追踪进展，点击地名在地图上定位。</p></header>
     <div class="threads" id="threadList"></div>
   </section>
 
@@ -178,6 +183,8 @@
 <aside class="detail" id="detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden></aside>
 
 <div class="toast" id="toast" role="status" hidden></div>
+
+<dialog id="searchDlg" aria-label="情报检索"></dialog>
 
 <dialog class="modal" id="archiveDlg" aria-labelledby="archiveH">
   <header class="m-h"><h2 id="archiveH">往期版次</h2><button type="button" class="ib" data-close aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></header>

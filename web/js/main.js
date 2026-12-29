@@ -7,8 +7,8 @@ import { heroHTML, deltaHTML, filtersHTML, gridHTML, detailHTML, threadsHTML, st
 import { tickerHTML, bindTicker, ashareHTML, ashareSectorsHTML, usHTML, worldHTML, commoditiesHTML, fxHTML, worldFills, worldTip, marketIsLive } from "./markets.js";
 import { bindChartTips } from "./charts.js";
 import { fedHTML, hawkHTML, usMacroHTML, yieldsHTML, calendarHTML } from "./macro.js";
-import { MODES, layerFor, legendHTML, chokeHTML, quakeHTML } from "./layers.js";
-import { bindDialog, open, archiveHTML, drawPoster, changelogHTML, openLightbox, bindNav } from "./panels.js";
+import { bindMapFocus, MODES, layerFor, legendHTML, chokeHTML, quakeHTML } from "./layers.js";
+import { bindSearch, bindDialog, open, archiveHTML, drawPoster, changelogHTML, openLightbox, bindNav } from "./panels.js";
 
 const LS = { lens: "jw.lens", theme: "jw.theme" };
 const store = {
@@ -18,13 +18,15 @@ const store = {
 
 const state = {
   ed: null, latest: null, index: [], lens: store.get(LS.lens) === "china" ? "china" : "world",
-  filter: "all", mode: "news", sel: null, seq: [], countries: null,
+  filter: "all", mode: "news", sel: null, seq: [],
 };
 const isLatest = () => !!state.ed && !!state.latest && state.ed.id === state.latest.id;
 
 const root = document.documentElement;
 const DEFAULT_FOOT_SRC = $("footSrc")?.textContent || "";
 let globe = null; // d3 就绪后在 start() 里创建
+let focusMap;
+const refreshSearch = bindSearch((result) => focusMap.navigate(result));
 const ticker = bindTicker($("tickerBox"));
 
 /* ---------- 快轨 ---------- */
@@ -32,7 +34,9 @@ const market = createPoller("data/market-live.json", marketWait, () => renderLiv
 const calendar = createPoller("data/calendar-live.json", calendarWait, () => renderCalendar());
 
 function syncPollers() {
-  if (isLatest()) { market.start(); calendar.start(); } else { market.stop(); calendar.stop(); }
+  // 早期只有版次内的汇率和国债，缺少对应的快轨文件。
+  if (isLatest() && state.ed.data?.markets) market.start(); else market.stop();
+  if (isLatest() && state.ed.data?.calendar) calendar.start(); else calendar.stop();
   renderLive();
   renderCalendar();
 }
@@ -57,6 +61,7 @@ function renderHero() {
   $("edMeta").textContent = editionMeta(ed);
   $("headline").innerHTML = h.headline;
   $("topList").innerHTML = h.items;
+  if (focusMap.current) focusMap.markRows();
   $("delta").innerHTML = deltaHTML(ed, isLatest());
   $("moreLink").textContent = `全部 ${ed.stories.length} 条要闻 · ${(ed.threads || []).length} 条主线 ↓`;
   for (const b of document.querySelectorAll("[data-lens]")) b.setAttribute("aria-selected", String(b.dataset.lens === state.lens));
@@ -76,13 +81,14 @@ function renderGlobe() {
   if (!state.ed) return;
   const { items, fills } = layerFor(state.mode, state.ed, state.lens, globe.colors());
   globe.setLayer(state.mode, items, fills);
-  globe.select(state.mode === "news" ? state.sel : null);
+  globe.select(state.sel ?? focusMap.current?.id ?? null);
 }
 
 function renderNews() {
   const ed = state.ed;
   $("filters").innerHTML = filtersHTML(ed, state.filter);
   $("grid").innerHTML = gridHTML(ed, state.filter);
+  if (focusMap.current) focusMap.markRows();
   const deep = ed.stats?.deep_stories;
   $("newsSub").textContent = `${ed.stories.length} 条事件${deep ? `，其中 ${deep} 条深度` : ""} · 来自 ${ed.stats?.feeds || "多"} 个信源的 ${ed.stats?.headlines || ""} 条报道 · 按重要度排序`;
 }
@@ -103,11 +109,13 @@ function renderLive() {
   const on = isLatest() && marketIsLive(live);
   pill.hidden = !on;
   if (on) pill.textContent = "实时";
+  refreshSearch(state.ed);
 }
 
 function renderCalendar() {
   if (!state.ed) return;
   setPane("paneCal", calendarHTML(state.ed, isLatest() ? calendar.doc : null));
+  refreshSearch(state.ed);
 }
 
 function renderData() {
@@ -143,18 +151,22 @@ function render() {
 }
 
 /* ---------- 版次 ---------- */
+let editionRequest = 0;
 async function showEdition(id, { push = true } = {}) {
+  const request = ++editionRequest;
   if (state.ed?.id === id) return;
   closeStory({ silent: true });
   try {
     const ed = id === state.latest?.id ? state.latest : await loadEdition(id);
+    if (request !== editionRequest) return;
+    focusMap.clear();
     state.ed = ed;
     state.filter = "all";
     render();
     if (push) setHash();
     track("switch-edition", { id, latest: isLatest() });
   } catch {
-    toast("这一期加载失败，请稍后重试");
+    if (request === editionRequest) toast("这一期加载失败，请稍后重试");
   }
 }
 
@@ -173,6 +185,7 @@ function openStory(id, { seq = null, from = "" } = {}) {
   if (!s) return;
   if (seq) state.seq = seq;
   if (!state.seq.includes(id)) state.seq = filterStories(state.ed, "all").map((x) => x.id);
+  if (focusMap.current) focusMap.clear();
   state.sel = id;
   if (detail.hidden) lastFocus = document.activeElement;
   detail.innerHTML = detailHTML(state.ed, s, state.seq);
@@ -233,22 +246,21 @@ async function applyHash() {
 /* ---------- 地球控制 ---------- */
 function setMode(mode, { silent = false } = {}) {
   if (state.mode === mode) return;
+  if (focusMap.current) focusMap.clear();
   state.mode = mode;
   renderModes();
   renderGlobe();
   if (!silent) track("globe-mode", { mode });
 }
 
-function scrollToGlobe() {
-  const g = $("globe");
-  const r = g.getBoundingClientRect();
-  if (r.top < 0 || r.bottom > innerHeight) g.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
-}
-
 /* ---------- 主题 ---------- */
 function applyTheme(t) {
   if (t) root.dataset.theme = t;
-  globe.refreshTheme();
+  for (const tag of document.querySelectorAll('meta[name="theme-color"]')) {
+    tag.content = getComputedStyle(root).getPropertyValue("--bg").trim();
+  }
+  globe?.refreshTheme();
+  if (state.ed) renderGlobe();
 }
 const prefersDark = matchMedia("(prefers-color-scheme: dark)");
 prefersDark.addEventListener("change", () => { if (!root.dataset.theme) applyTheme(); });
@@ -263,6 +275,8 @@ function toast(msg, { action = null, ms = 2600 } = {}) {
   if (action) t.querySelector("button").onclick = () => { t.hidden = true; action.fn(); };
   clearTimeout(toastTimer);
   if (ms) toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+  const content = t.firstElementChild;
+  return () => { if (content.isConnected) t.hidden = true; };
 }
 
 async function copy(text) {
@@ -283,7 +297,7 @@ document.addEventListener("click", (e) => {
   const t = e.target;
   if (t.closest(".d-pic img")) { openLightbox($("lightDlg"), t.closest(".d-pic img")); return; }
   const jump = t.closest("[data-jump]");
-  if (jump) { flashTo(document.querySelector(jump.dataset.jump) || document.querySelector(jump.dataset.jump.split(" ")[0])); return; }
+  if (jump) { flashTo(document.querySelector(jump.dataset.jump)); return; }
   const act = t.closest("[data-act]");
   if (act) {
     const a = act.dataset.act;
@@ -291,6 +305,15 @@ document.addEventListener("click", (e) => {
     else if (a === "prev") stepStory(-1);
     else if (a === "next") stepStory(1);
     else if (a === "copy-story") copy(shareUrl(true));
+    return;
+  }
+  const locate = t.closest("[data-locate], [data-choke], [data-quake]");
+  if (locate) {
+    closeStory();
+    const { locate: storyId, choke, quake } = locate.dataset;
+    const kind = storyId != null ? "story" : choke != null ? "choke" : "quake";
+    focusMap.locate(kind, Number(storyId ?? choke ?? quake));
+    if (choke != null) track("focus-choke", { name: state.ed.data.chokepoints[choke].name });
     return;
   }
   const story = t.closest("[data-story]");
@@ -312,18 +335,17 @@ document.addEventListener("click", (e) => {
     track("lens", { lens: state.lens });
     return;
   }
-  const filter = t.closest("[data-filter]");
+  const filter = t.closest("[data-filter], [data-related]");
   if (filter) {
-    state.filter = filter.dataset.filter;
+    state.filter = filter.dataset.filter ?? `thread:${filter.dataset.related}`;
     renderNews();
-    if (filter.closest("#delta")) $("news").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
+    if (filter.closest("#delta, #mapFocus, #threads")) $("news").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
     track("filter", { f: state.filter });
     return;
   }
   const thread = t.closest("[data-thread]");
   if (thread) {
-    closeStory();
-    flashTo(document.getElementById(`th-${thread.dataset.thread}`), { block: "start" });
+    focusMap.navigate({ kind: "thread", id: thread.dataset.thread });
     return;
   }
   const mode = t.closest("[data-mode]");
@@ -331,24 +353,13 @@ document.addEventListener("click", (e) => {
   const zoom = t.closest("[data-zoom]");
   if (zoom) {
     const z = zoom.dataset.zoom;
-    if (z === "reset") globe.reset(); else globe.zoom(z === "in" ? 1.5 : 1 / 1.5);
-    return;
-  }
-  const cp = t.closest("[data-choke]");
-  if (cp) {
-    const c = state.ed.data.chokepoints[Number(cp.dataset.choke)];
-    setMode("ships");
-    scrollToGlobe();
-    globe.flyTo(c.lng, c.lat, 3);
-    track("focus-choke", { name: c.name });
-    return;
-  }
-  const qk = t.closest("[data-quake]");
-  if (qk) {
-    const q = state.ed.data.quakes[Number(qk.dataset.quake)];
-    setMode("quakes");
-    scrollToGlobe();
-    globe.flyTo(q.lng, q.lat, 3);
+    if (z === "reset") {
+      focusMap.clear();
+      if (/^(country|thread):/.test(state.filter)) {
+        state.filter = "all";
+        renderNews();
+      }
+    } else globe.zoom(z === "in" ? 1.5 : 1 / 1.5);
     return;
   }
   const edBtn = t.closest("[data-edition]");
@@ -367,7 +378,7 @@ $("topList").addEventListener("pointerleave", () => globe.highlight(null));
 
 scrim.addEventListener("click", () => closeStory());
 document.addEventListener("keydown", (e) => {
-  if (detail.hidden || e.target.closest("input, textarea, dialog")) return;
+  if (detail.hidden || e.ctrlKey || e.metaKey || e.target.closest("input, textarea, dialog")) return;
   if (e.key === "Escape") closeStory();
   else if (e.key === "Enter" && e.target.matches(".d-img")) openLightbox($("lightDlg"), e.target);
   else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); stepStory(1); }
@@ -377,6 +388,7 @@ document.addEventListener("keydown", (e) => {
 $("viewBtn").addEventListener("click", () => {
   const next = globe.view === "globe" ? "flat" : "globe";
   globe.setView(next);
+  focusMap.fly();
   $("viewBtn").setAttribute("aria-label", next === "globe" ? "切换平面图" : "切换 3D 地球");
   $("viewBtn").classList.toggle("on", next === "flat");
   track("globe-view", { view: next });
@@ -490,7 +502,7 @@ async function boot() {
   render();
   const { s } = parseHash();
   if (s != null) openStory(s, { from: "link" });
-  geoP.then((geo) => { globe.setGeo(geo); }).catch(() => {});
+  geoP.then((geo) => { globe.setGeo(geo); refreshSearch(state.ed, geo); }).catch(() => {});
   // 等深面与城市不阻塞首屏
   const bathySrc = root.dataset.bathySrc || "data/bathy.json";
   const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 600));
@@ -506,16 +518,18 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 
 function start() {
   globe = createGlobe($("globe"), {
-    onPick(it) {
-      if (it.kind === "story") openStory(it.id, { from: "globe" });
-      const list = it.kind === "choke" ? ["paneCP", "choke", "航运"] : it.kind === "quake" ? ["paneQK", "quake", "地震"] : null;
-      if (list) return `<button type="button" class="gtip-act" data-jump="#${list[0]} [data-${list[1]}='${it.idx}']">在${list[2]}列表中查看 ↓</button>`;
+    onPick(it, label) {
+      if (it.kind === "country") focusMap.country(it);
+      else if (label) openStory(it.id, { from: "globe" });
+      else focusMap.locate(it.kind, it.idx ?? it.id, false);
     },
     onHover(kind, props) {
       if (kind !== "country" || !state.ed) return "";
       return worldTip(worldFills(state.ed).byIso.get(props.iso), props.zh);
     },
   });
+  focusMap = bindMapFocus(globe, state, { setMode, renderNews, closeStory, toast });
+  if (root.dataset.theme) applyTheme();
   $("autoBtn").setAttribute("aria-pressed", String(globe.auto));
   boot();
 }

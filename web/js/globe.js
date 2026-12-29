@@ -4,7 +4,7 @@
 // 离开视口或页面隐藏时停止绘制。颜色全部读 CSS 变量。
 
 import { reducedMotion } from "./util.js";
-import { twilight, makeStars, drawStars, drawStage, drawFlatHalo, drawShade, cityIndex, drawLights, clipTitle, boxHit, circHit, slots, photoSlots, picLoader, drawPill, drawPhotoCard } from "./layers.js";
+import { mapColors, twilight, makeStars, drawStars, drawStage, drawFlatHalo, drawShade, cityIndex, drawLights, clipTitle, boxHit, circHit, slots, photoSlots, picLoader, drawPill, drawPhotoCard } from "./layers.js";
 
 const TAU = Math.PI * 2;
 const MIN_K = 0.85, MAX_K = 9;
@@ -34,19 +34,11 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     lab: new Map(), labHits: [], fading: false, lastDraw: 0, drawMs: 0, ui: [], uiT: -1e9,
   };
 
+  const flatScale = () => Math.min(s.w / 5.6, s.h / 2.9);
   const proj = () => (s.view === "globe" ? ortho : flat);
 
   function readColors() {
-    const cs = getComputedStyle(host);
-    const v = (n) => cs.getPropertyValue(n).trim();
-    s.col = {
-      ocean: v("--g-ocean"), ocean2: v("--g-ocean-2"), ocean3: v("--g-ocean-3"), land: v("--g-land"), border: v("--g-border"),
-      grat: v("--g-grat"), night: v("--g-night"), rim: v("--g-rim"), atm: v("--g-atm"), hi: v("--g-hi"), lo: v("--g-lo"),
-      shadow: v("--g-shadow"), ring: v("--g-ring"), lights: v("--g-lights"), space: v("--g-stars") === "1", ink: v("--ink"), paper: v("--bg"),
-      up: v("--up"), down: v("--down"), flat: v("--muted"), accent: v("--accent"), sel: v("--g-sel"),
-      panel: v("--panel"), rule: v("--rule"), sans: v("--sans") || "sans-serif",
-      cat: Object.fromEntries(["conflict", "politics", "economy", "tech", "disaster", "society", "science"].map((c) => [c, v(`--c-${c}`)])),
-    };
+    s.col = mapColors(host);
     textW.cache.clear();
     s.stars = s.col.space ? makeStars(s.w, s.h) : null;
     s.dirty = true;
@@ -54,8 +46,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
 
   function fit() {
     const r = host.getBoundingClientRect();
+    const prevScale = flatScale();
     s.w = Math.max(1, Math.round(r.width));
     s.h = Math.max(1, Math.round(r.height));
+    if (prevScale && s.view === "flat") s.pan = s.pan.map((v) => v * flatScale() / prevScale);
     s.dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(s.w * s.dpr);
     canvas.height = Math.round(s.h * s.dpr);
@@ -69,10 +63,11 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   function configure() {
     const p = proj();
     if (s.view === "globe") {
-      const base = Math.min(s.w, s.h) * 0.46;
+      // 窄屏顶、底两组控件占据球缘，给高纬度标记留出触控空间。
+      const base = Math.min(s.w, s.h) * (s.w < 440 ? 0.41 : 0.46);
       p.scale(base * s.k).translate([s.w / 2 + s.pan[0], s.h / 2 + s.pan[1]]).rotate([s.rot[0], s.rot[1], 0]);
     } else {
-      const base = Math.min(s.w / 5.6, s.h / 2.9);
+      const base = flatScale();
       p.scale(base * s.k).translate([s.w / 2 + s.pan[0], s.h / 2 + s.pan[1]]).rotate([s.rot[0], 0, 0]);
     }
     return p;
@@ -120,8 +115,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
         }
       }
       ctx.strokeStyle = c.border; ctx.lineWidth = 0.5; ctx.stroke(land);
-      if (s.hover?.kind === "country") {
-        ctx.beginPath(); path(s.hover.feature); ctx.strokeStyle = c.ink; ctx.lineWidth = 1.2; ctx.stroke();
+      const selected = s.countries.features.find((f) => f.properties.iso === s.sel);
+      const outline = selected || s.hover?.feature;
+      if (outline) {
+        ctx.beginPath(); path(outline); ctx.strokeStyle = c.ink; ctx.lineWidth = 1.2; ctx.stroke();
       }
     }
 
@@ -153,7 +150,8 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     s.hits = [];
     const anchors = [], obst = [];
     const zoomBoost = Math.sqrt(Math.min(s.k, 4));
-    const list = [...items].sort((a, b) => (a.z || 0) - (b.z || 0));
+    const priority = (item) => item.id === s.sel ? Infinity : item.z || 0;
+    const list = [...items].sort((a, b) => priority(a) - priority(b));
     const pulse = reducedMotion() ? 0.5 : (now % 2000) / 2000;
     for (const it of list) {
       if (!visibleAt(p, it.lng, it.lat)) continue;
@@ -172,7 +170,9 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       ctx.fillStyle = color; ctx.globalAlpha = it.alpha ?? 0.9; ctx.fill(); ctx.globalAlpha = 1;
       ctx.lineWidth = isSel || isHl ? 2 : 1; ctx.strokeStyle = isSel || isHl ? c.sel : c.paper; ctx.stroke();
       if (isSel) {
-        ctx.beginPath(); ctx.arc(x, y, r + 5, 0, TAU); ctx.strokeStyle = c.sel; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, r + 6, 0, TAU);
+        ctx.strokeStyle = c.panel; ctx.lineWidth = 4; ctx.stroke();
+        ctx.strokeStyle = c.sel; ctx.lineWidth = 1.8; ctx.stroke();
       }
       if (it.label) {
         ctx.font = `600 ${it.label.length > 1 ? 10 : 11}px "JetBrains Mono", ui-monospace, monospace`;
@@ -181,7 +181,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       }
       s.hits.push({ it, x, y, r: Math.max(r, 7) + 3 });
       if (mode !== "news") continue;
-      if (it.label) obst.push({ x, y, r: r + 2 });
+      if (it.label || isSel) obst.push({ x, y, r: r + (isSel ? 8 : 2) });
       if (it.pri >= 0 || it.id === s.sel) anchors.push({ it, x, y, r, fade: limbFade(p, it) });
     }
     drawLabels(anchors, obst, now);
@@ -208,7 +208,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     if (now - s.uiT < 800) return s.ui;
     s.uiT = now;
     const hr = host.getBoundingClientRect();
-    s.ui = [...host.querySelectorAll(".g-modes, .g-ctrl, .g-legend")].map((e) => e.getBoundingClientRect())
+    s.ui = [...host.querySelectorAll(".g-modes, .g-ctrl, .g-legend, .g-focus")].map((e) => e.getBoundingClientRect())
       .filter((r) => r.width && r.height).map((r) => ({ x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height }));
     return s.ui;
   }
@@ -294,6 +294,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     s.lab = next;
   }
 
+  let idleTimer;
   function frame(now) {
     s.raf = 0;
     if (!s.visible || document.hidden) return;
@@ -304,15 +305,17 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     let active = false;
     if (s.anim) {
       const a = s.anim;
-      const t = Math.min(1, (now - a.t0) / a.dur);
+      const t = Math.max(0, Math.min(1, (now - a.t0) / a.dur));
       const e = d3.easeCubicInOut(t);
       const r = a.interp(e);
       s.rot = [-r[0], -r[1]];
       s.k = a.k0 + (a.k1 - a.k0) * e;
-      s.pan = [a.pan0[0] * (1 - e), a.pan0[1] * (1 - e)];
+      // Natural Earth 的纵向投影非线性，按目标纬度的实际投影值居中。
+      const y = s.view === "flat" ? d3.geoNaturalEarth1Raw(0, a.lat * Math.PI / 180)[1] * flatScale() * a.k1 : 0;
+      s.pan = [a.pan0[0] * (1 - e), a.pan0[1] * (1 - e) + y * e];
       if (t >= 1) s.anim = null;
       active = true;
-    } else if (s.auto && s.view === "globe" && now - s.lastInput > IDLE_MS && s.sel == null && !tip?.classList.contains("pin")) {
+    } else if (s.auto && s.view === "globe" && now - s.lastInput > IDLE_MS && s.sel == null) {
       s.rot[0] += (AUTO_DEG_PER_S * dt) / 1000;
       active = true;
     }
@@ -324,6 +327,10 @@ export function createGlobe(host, { onPick, onHover } = {}) {
       s.dirty = false;
     }
     if (active || hasPulse || s.dragging || s.fading) schedule();
+    else if (s.auto && s.view === "globe" && s.sel == null) {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(schedule, Math.max(0, IDLE_MS - (now - s.lastInput)));
+    }
   }
 
   function schedule() {
@@ -397,7 +404,7 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   }
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !tip?.classList.contains("pin")) { s.hover = null; hideTip(); redraw(); } });
+  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { s.hover = null; hideTip(); redraw(); } });
 
   // 滚轮默认留给页面滚动：按住 Ctrl/⌘，或刚与地球交互过（4 秒内）才缩放
   let hintTimer = 0;
@@ -419,30 +426,33 @@ export function createGlobe(host, { onPick, onHover } = {}) {
   function hitItem(xy, pad = 0) {
     for (let i = s.labHits.length - 1; i >= 0; i--) {
       const { it, b, photo } = s.labHits[i];
-      if (xy[0] >= b.x && xy[0] <= b.x + b.w && xy[1] >= b.y && xy[1] <= b.y + b.h) return { it, photo };
+      if (xy[0] >= b.x && xy[0] <= b.x + b.w && xy[1] >= b.y && xy[1] <= b.y + b.h) return { it, photo, label: true };
     }
     let best = null, bd = Infinity;
     for (const h of s.hits) {
       const d = Math.hypot(h.x - xy[0], h.y - xy[1]);
+      if (h.it.id === s.sel && d <= h.r - 3) return h;
       if (d <= Math.max(h.r, pad) && d < bd) { best = h; bd = d; }
     }
     return best;
   }
 
   function hitCountry(xy) {
-    if (!s.countries || !s.layer.fills) return null;
+    if (!s.countries) return null;
     const ll = proj().invert(xy);
-    if (!ll || !Number.isFinite(ll[0])) return null;
+    if (!ll || !ll.every(Number.isFinite)) return null;
+    const [x, y] = proj()(ll);
+    if (Math.hypot(x - xy[0], y - xy[1]) > 1) return null;
     if (s.view === "globe" && !visibleAt(proj(), ll[0], ll[1])) return null;
-    return s.countries.features.find((f) => s.layer.fills.has(f.properties.iso) && d3.geoContains(f, ll)) || null;
+    return s.countries.features.find((f) => d3.geoContains(f, ll)) || null;
   }
 
   function hoverAt(xy) {
-    if (tip?.classList.contains("pin")) return; // 已钉住的信息卡不随悬停改变，点空白处收起
+    if (s.anim) return;
     const h = hitItem(xy);
     let next = null;
     if (h) next = { kind: "item", item: h.it };
-    else {
+    else if (s.layer.fills) {
       const f = hitCountry(xy);
       if (f) next = { kind: "country", feature: f };
     }
@@ -450,41 +460,33 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     s.hover = next;
     canvas.style.cursor = next ? "pointer" : "grab";
     // 照片卡自带标题，不再弹提示
-    if (next && !h?.photo) showTip(xy, next.kind === "item" ? next.item.tip : onHover?.("country", next.feature.properties));
+    if (next && !h?.photo && h?.it.id !== s.sel) showTip(xy, next.kind === "item" ? next.item.tip : onHover?.("country", next.feature.properties));
     else hideTip();
     if (changed) redraw();
   }
 
-  // 非要闻点（航运 / 地震 / 股市国家）点按后钉住信息卡，onPick 可返回附加操作 HTML
   function pickAt(xy, type) {
-    const h = hitItem(xy, type === "mouse" ? 0 : 14);
-    if (h) {
-      const extra = onPick?.(h.it);
-      if (h.it.kind !== "story") showTip(xy, h.it.tip + (extra || ""), true);
-      return;
-    }
-    const f = hitCountry(xy);
-    if (f) {
-      s.hover = { kind: "country", feature: f };
-      showTip(xy, onHover?.("country", f.properties), true);
-      redraw();
-      return;
-    }
+    const hit = hitItem(xy, type === "mouse" ? 0 : 16);
     hideTip();
+    if (hit) return onPick(hit.it, hit.label);
+    const country = hitCountry(xy);
+    if (country) {
+      const [lng, lat] = proj().invert(xy);
+      onPick({ kind: "country", ...country.properties, lng, lat });
+    }
   }
 
-  function showTip(xy, html, pin = false) {
+  function showTip(xy, html) {
     if (!tip || !html) return hideTip();
     tip.innerHTML = html;
     tip.hidden = false;
-    tip.classList.toggle("pin", pin);
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     let x = xy[0] + 14, y = xy[1] + 14;
     if (x + tw > s.w - 8) x = xy[0] - tw - 14;
     if (y + th > s.h - 8) y = xy[1] - th - 14;
     tip.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
   }
-  function hideTip() { if (tip) { tip.hidden = true; tip.classList.remove("pin"); } }
+  function hideTip() { if (tip) tip.hidden = true; }
 
   /* ---------- 可见性 ---------- */
   new ResizeObserver(() => { fit(); redraw(); }).observe(host);
@@ -509,27 +511,20 @@ export function createGlobe(host, { onPick, onHover } = {}) {
     get view() { return s.view; },
     setAuto(on) { s.auto = on; s.lastInput = 0; redraw(); },
     get auto() { return s.auto; },
-    select(id) { s.sel = id; redraw(); },
+    select(id) { s.sel = id; s.hover = null; s.uiT = -1e9; hideTip(); redraw(); },
     highlight(id) { s.hl = id; redraw(); },
     zoom(f) { s.anim = null; s.k = clampK(s.k * f); s.lastInput = performance.now(); redraw(); },
     flyTo(lng, lat, k = 2.2) {
-      if (s.view === "flat") {
-        s.rot = [-lng, 0]; s.k = Math.min(k, 3); s.pan = [0, (-lat / 90) * Math.min(s.w / 5.6, s.h / 2.9) * s.k * 1.1];
-        redraw();
-        return;
-      }
       const from = [-s.rot[0], -s.rot[1]];
-      const to = [lng, Math.max(-60, Math.min(60, lat))];
+      const to = [lng, lat];
       const dist = d3.geoDistance(from, to);
-      s.anim = { t0: performance.now(), dur: reducedMotion() ? 1 : 500 + dist * 380, interp: d3.geoInterpolate(from, to), k0: s.k, k1: k, pan0: [...s.pan] };
+      s.anim = { t0: performance.now(), dur: reducedMotion() ? 1 : 420 + dist * 180, interp: d3.geoInterpolate(from, to), k0: s.k, k1: k, pan0: [...s.pan], lat };
       s.lastInput = performance.now();
       schedule();
     },
     reset() {
-      s.sel = null;
-      if (s.view === "flat") { s.k = 1; s.pan = [0, 0]; s.rot = [-105, -22]; redraw(); return; }
-      s.anim = { t0: performance.now(), dur: reducedMotion() ? 1 : 900, interp: d3.geoInterpolate([-s.rot[0], -s.rot[1]], [105, 22]), k0: s.k, k1: 1, pan0: [...s.pan] };
-      schedule();
+      this.select(null);
+      this.flyTo(105, s.view === "flat" ? 0 : 22, 1);
     },
     refreshTheme() { readColors(); redraw(); },
     colors: () => s.col,

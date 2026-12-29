@@ -1,9 +1,22 @@
 // 地球图层数据与配套列表：要闻、股市、航运咽喉、地震；以及底图氛围层（星空、舞台、晨昏、球面明暗、城市灯火）。
 
-import { esc, fmt, CAT, STATUS, ago, bjDateTime, num } from "./util.js";
+import { $, esc, fmt, CAT, STATUS, ago, bjDateTime, num, pct, flashTo, reducedMotion } from "./util.js";
 import { spark } from "./charts.js";
-import { topIds } from "./stories.js";
+import { topIds, storyMap, filterStories, ICON } from "./stories.js";
 import { worldFills } from "./markets.js";
+
+export function mapColors(host) {
+  const cs = getComputedStyle(host);
+  const v = (n) => cs.getPropertyValue(n).trim();
+  return {
+    ocean: v("--g-ocean"), ocean2: v("--g-ocean-2"), ocean3: v("--g-ocean-3"), land: v("--g-land"), border: v("--g-border"),
+    grat: v("--g-grat"), night: v("--g-night"), rim: v("--g-rim"), atm: v("--g-atm"), hi: v("--g-hi"), lo: v("--g-lo"),
+    shadow: v("--g-shadow"), ring: v("--g-ring"), lights: v("--g-lights"), space: v("--g-stars") === "1", ink: v("--ink"), paper: v("--bg"),
+    up: v("--up"), down: v("--down"), flat: v("--muted"), accent: v("--accent"), sel: v("--g-sel"),
+    panel: v("--panel"), rule: v("--rule"), sans: v("--sans") || "sans-serif",
+    cat: Object.fromEntries(["conflict", "politics", "economy", "tech", "disaster", "society", "science"].map((c) => [c, v(`--c-${c}`)])),
+  };
+}
 
 export const MODES = [
   ["news", "要闻"],
@@ -70,11 +83,11 @@ export function layerFor(mode, ed, lens, col) {
 }
 
 export function legendHTML(mode, ed) {
-  if (mode === "news") return `<span class="lg-t">圆点颜色 = 类别，数字 = 今日排名，外圈脉动 = 紧急，点照片或标题看详情</span>`;
+  if (mode === "news") return `<span class="lg-t">点国家或圆点聚焦，点标题看详情 · 数字为今日排名</span>`;
   if (mode === "stocks") return `<span class="lg-t">各国主要股指涨跌</span><span class="lg-ramp"><i class="down"></i>跌<i class="flat"></i>平<i class="up"></i>涨</span>`;
   if (mode === "ships") {
     const c = ed.data?.chokepoints?.[0];
-    return `<span class="lg-t">28 条航运咽喉 7 日均通行量 vs 前四周</span><span class="lg-ramp"><i class="lg-c-conflict"></i>下降 15%+<i class="lg-c-tech"></i>持平<i class="lg-c-science"></i>上升 15%+</span>${c ? `<small>IMF PortWatch · 截至 ${esc(c.asof)}</small>` : ""}`;
+    return `<span class="lg-t">${ed.data.chokepoints.length} 条航运咽喉 7 日均通行量 vs 前四周</span><span class="lg-ramp"><i class="lg-c-conflict"></i>下降 15%+<i class="lg-c-tech"></i>持平<i class="lg-c-science"></i>上升 15%+</span>${c ? `<small>IMF PortWatch · 截至 ${esc(c.asof)}</small>` : ""}`;
   }
   return `<span class="lg-t">近 24 小时 M4.5+ 地震 · ${(ed.data?.quakes || []).length} 次</span><span class="lg-ramp"><i class="lg-c-conflict"></i>浅源<i class="lg-c-disaster"></i>中源<i class="lg-c-politics"></i>深源</span>`;
 }
@@ -98,6 +111,122 @@ export function quakeHTML(ed, now = Date.now()) {
   return `<div class="pane-h"><h3>地震</h3><span class="sess">USGS · 近 24 小时 M4.5+</span></div>
     <p class="note">按震级排序 · 共 ${q.length} 次，点击在地球上定位。</p>
     <ul class="qk-list">${q.map(({ x, i }) => `<li><button type="button" data-quake="${i}"><b class="qk-m num${x.mag >= 6 ? " big" : ""}">${fmt(x.mag, 1)}</b><span class="qk-p">${esc(x.place_zh || x.place)}</span><span class="muted">${fmt(x.depth, 0)} km · ${ago(x.time, now)}</span></button></li>`).join("")}</ul>`;
+}
+
+// 地图与列表共用版次内的原始 ID。航运与地震列表各自排序，不能按 DOM 顺序定位。
+export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, toast }) {
+  const bar = $("mapFocus");
+  let point = null, dismissNotice;
+
+  function markRows() {
+    for (const entry of document.querySelectorAll("[data-locate], [data-choke], [data-quake]")) {
+      const { locate, choke, quake } = entry.dataset;
+      const id = locate != null ? Number(locate) : choke != null ? "cp" + choke : "qk" + quake;
+      if (id === point?.id) entry.setAttribute("aria-current", "location");
+      else entry.removeAttribute("aria-current");
+    }
+  }
+
+  function clear() {
+    point = null;
+    markRows();
+    dismissNotice?.();
+    bar.hidden = true;
+    bar.replaceChildren();
+    $("legend").hidden = false;
+    globe.reset();
+  }
+
+  function fly() {
+    if (!point) return;
+    globe.select(point.id);
+    globe.flyTo(point.lng, point.lat, point.zoom);
+  }
+
+  function show(item, title, info, actions, zoom) {
+    dismissNotice?.();
+    point = { id: item.id, lng: item.lng, lat: item.lat, zoom, title };
+    bar.innerHTML = `<div><strong>${esc(title)}</strong><span>${esc(info)}</span></div>
+      ${actions}<button type="button" class="ib" data-zoom="reset" aria-label="清除聚焦，回到全球" title="回到全球">${ICON.x}</button>`;
+    $("legend").hidden = true;
+    bar.hidden = false;
+    markRows();
+    fly();
+  }
+
+  function country(item) {
+    const { iso, zh } = item;
+    const count = filterStories(state.ed, `country:${iso}`).length;
+    const asset = worldFills(state.ed).byIso.get(iso);
+    const info = asset ? `${asset.name} ${fmt(asset.price, 2)}  ${pct(asset.change_pct)}` : `本期 ${count} 条相关要闻`;
+    const panel = iso === "CHN" ? "#paneA" : iso === "USA" ? "#paneUS" : "#paneG";
+    const target = panel === "#paneG" ? `#paneG [data-keywords~="${CSS.escape(iso)}"]` : panel;
+    const market = asset && document.querySelector(target + ":not([hidden])")
+      ? `<button data-jump="${esc(target)}">行情</button>` : "";
+    const news = count ? `<button data-filter="country:${esc(iso)}">看要闻</button>` : "";
+    show({ ...item, id: iso }, zh || iso, info, market + news, 1.65);
+  }
+
+  function storyRow(id) {
+    if (!$("grid").querySelector(`[data-story="${id}"]`)) {
+      state.filter = "all";
+      renderNews();
+    }
+    return $("grid").querySelector(`[data-story="${id}"]`)?.closest(".card, li");
+  }
+
+  function locate(kind, id, scroll = true) {
+    const isStory = kind === "story", ship = kind === "choke";
+    const item = isStory ? storyMap(state.ed).get(id) : state.ed.data[ship ? "chokepoints" : "quakes"][id];
+    if (!item || num(item.lat) == null || num(item.lng) == null) return false;
+    setMode(isStory ? "news" : ship ? "ships" : "quakes");
+    if (isStory) {
+      const related = state.ed.threads?.some((t) => t.id === item.thread) ? `<button data-related="${esc(item.thread)}">同主线</button>` : "";
+      show(item, item.place || item.country || "要闻", item.title,
+        `<button data-show-story="${id}">看要闻</button>${related}`, 1.85);
+    } else {
+      const name = ship ? item.name_zh || item.name : item.place_zh || item.place;
+      const info = ship ? `日均 ${fmt(item.week, 1)} 艘 · 前四周 ${fmt(item.base, 1)} 艘` :
+        `M${fmt(item.mag, 1)} · 深度 ${fmt(item.depth, 0)} km · ${bjDateTime(item.time)}`;
+      show({ ...item, id: (ship ? "cp" : "qk") + id }, name, info,
+        `<button data-jump="[data-${kind}='${id}']">查看列表</button>`, 3);
+    }
+    if (scroll) {
+      bar.querySelector("button").focus({ preventScroll: true });
+      $("globe").scrollIntoView({ behavior: reducedMotion() ? "instant" : "smooth", block: "nearest" });
+    }
+    return true;
+  }
+
+  function navigate({ kind, id, target }) {
+    closeStory();
+    if (kind === "thread") {
+      const thread = $("th-" + id);
+      if (!thread) return;
+      thread.open = true;
+      thread.querySelector("summary").focus({ preventScroll: true });
+      flashTo(thread, { block: "start", scrollEl: thread.querySelector("summary") });
+    } else if (kind === "story") {
+      const row = storyRow(id);
+      row?.querySelector("[data-story]").focus({ preventScroll: true });
+      flashTo(row);
+      if (locate(kind, id, false)) {
+        dismissNotice = toast("已定位到" + point.title, {
+          action: { label: "查看地图", fn: () => locate(kind, id) },
+        });
+      }
+    } else if (kind === "data") {
+      flashTo(target);
+    } else {
+      locate(kind, id);
+    }
+  }
+
+  bar.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-show-story]");
+    if (button) flashTo(storyRow(Number(button.dataset.showStory)));
+  });
+  return { clear, fly, country, locate, navigate, markRows, get current() { return point; } };
 }
 
 /* ---------- 底图氛围层：纯 Canvas 绘制函数，由 globe.js 每帧调用；颜色 c 来自 CSS 变量 ---------- */

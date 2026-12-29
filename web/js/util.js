@@ -112,14 +112,17 @@ export function track(name, data) {
 
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// 平滑滚到目标并短暂高亮（scrollEl 缺省为 el 本身）
-export function flashTo(el, { scrollEl = el, block = "center" } = {}) {
+// 长距离滚动结束后再强调目标。较早的浏览器返回 undefined，会在下一微任务强调。
+let lastFlash = null, flashTimer;
+export async function flashTo(el, { scrollEl = el, block = "center" } = {}) {
   if (!el) return;
-  scrollEl.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block });
-  el.classList.remove("flash");
-  void el.offsetWidth;
+  clearTimeout(flashTimer);
+  lastFlash?.classList.remove("flash");
+  lastFlash = el;
+  await scrollEl.scrollIntoView({ behavior: reducedMotion() ? "instant" : "smooth", block });
+  if (lastFlash !== el || !el.isConnected) return;
   el.classList.add("flash");
-  setTimeout(() => el.classList.remove("flash"), 1800);
+  flashTimer = setTimeout(() => el.classList.remove("flash"), 1800);
 }
 
 export function sentence(text, max = 80) {

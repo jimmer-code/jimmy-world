@@ -40,13 +40,13 @@ export function tickerHTML(ed, live, now = Date.now()) {
   for (const c of pick(m.commodities, ["brent", "gold", "gold_cny", "copper"])) out.push(tickItem(c.name, c.price, c.change_pct, 2, "paneCom"));
   for (const c of m.crypto || []) out.push(tickItem(c.name, c.price, c.change_pct, 0, "paneCom"));
   if (m.dxy) out.push(tickItem(m.dxy.name, m.dxy.price, m.dxy.change_pct, 2, "paneCom"));
-  const cny = (ed?.data?.fx?.usd || []).find((x) => x.code === "CNY");
+  const cny = usdQuotes(ed?.data?.fx).find((x) => x.code === "CNY");
   if (cny) out.push(tickItem("美元/人民币", cny.rate, cny.change_pct, 4, "paneFX"));
   return out.join("");
 }
 
 function idxTile(i, { span = null } = {}) {
-  return `<div class="ix ${dir(i.change_pct)}">
+  return `<div class="ix ${dir(i.change_pct)}" data-asset="${esc(i.id)}">
     <div class="ix-h"><span>${esc(i.name)}</span>${chg(i.change_pct)}</div>
     <div class="ix-p num">${fmt(i.price, 2)}</div>
     ${i.spark ? spark(i.spark, { w: 160, h: 34, baseline: i.prev_close, span }) : ""}
@@ -99,35 +99,57 @@ export function usHTML(ed, live, now = Date.now()) {
     <div class="ix-row ix-3">${idx.map((i) => idxTile(i, { span: us?.span })).join("")}</div>`;
 }
 
-const assetRow = (name, price, c, digits, unit = "") => `<li><span class="g-n">${esc(name)}</span><span class="num">${fmt(price, digits)}${unit ? `<small>${esc(unit)}</small>` : ""}</span>${chg(c)}</li>`;
+function assetRow(asset, digits, unit = "") {
+  const { id, symbol, iso, region, name, price, change_pct } = asset;
+  return `<li data-asset="${esc(id)}" data-keywords="${esc([symbol, iso, region].join(" "))}"><span class="g-n">${esc(name)}</span><span class="num">${fmt(price, digits)}${unit ? `<small>${esc(unit)}</small>` : ""}</span>${chg(change_pct)}</li>`;
+}
 
 export function worldHTML(ed) {
   const m = ed?.data?.markets;
   const world = (m?.world || []).filter((w) => w.iso !== "CHN" && w.iso !== "USA");
   if (!world.length) return "";
   return `<div class="pane-h"><h3>全球股市</h3><span class="sess">${m.asof ? `${bjDateTime(m.asof)} 快照 · 地球「股市」图层同源` : ""}</span></div>
-    <ul class="g-list g-world">${world.map((w) => assetRow(w.name, w.price, w.change_pct, 2)).join("")}</ul>`;
+    <ul class="g-list g-world">${world.map((w) => assetRow(w, 2)).join("")}</ul>`;
 }
 
 export function commoditiesHTML(ed) {
   const m = ed?.data?.markets;
   if (!m?.commodities?.length && !m?.crypto?.length) return "";
   return `<div class="pane-h"><h3>大宗商品与加密</h3><span class="sess">收盘价 / 结算价</span></div>
-    <ul class="g-list">${(m.commodities || []).map((c) => assetRow(c.name, c.price, c.change_pct, 2, c.unit)).join("")}
-      ${(m.crypto || []).map((c) => assetRow(c.name, c.price, c.change_pct, 0, c.unit)).join("")}
-      ${m.dxy ? assetRow(m.dxy.name, m.dxy.price, m.dxy.change_pct, 2) : ""}</ul>`;
+    <ul class="g-list">${(m.commodities || []).map((c) => assetRow(c, 2, c.unit)).join("")}
+      ${(m.crypto || []).map((c) => assetRow(c, 0, c.unit)).join("")}
+      ${m.dxy ? assetRow(m.dxy, 2) : ""}</ul>`;
+}
+
+function usdQuotes(fx) {
+  if (fx?.usd?.length) return fx.usd;
+  if (!fx?.rate) return [];
+  const names = new Intl.DisplayNames("zh-CN", { type: "currency" });
+  return Object.entries(fx.rate).filter(([code, rate]) => /^[A-Z]{3}$/.test(code) && num(rate) > 0)
+    .map(([code, rate]) => {
+      // 旧版 change 表示本币兑美元的区间涨跌，换成与报价一致的美元兑本币口径。
+      const change = num(fx.change?.[code]);
+      const change_pct = change != null && change > -100 ? -100 * change / (100 + change) : null;
+      return { code, name: names.of(code), rate, change_pct };
+    });
 }
 
 export function fxHTML(ed) {
   const fx = ed?.data?.fx;
   if (!fx) return "";
-  const usd = fx.usd || [];
+  const usd = usdQuotes(fx);
   const cny = fx.cny || [];
-  return `<div class="pane-h"><h3>汇率</h3><span class="sess">${esc(usd[0]?.date || fx.to || "")}</span></div>
-    <div class="fx-cols">
-      <div><h4>1 单位外币合人民币</h4><ul class="g-list">${cny.map((c) => `<li><span class="g-n">${c.per > 1 ? c.per : ""}${esc(c.name)}</span><span class="num">${fmt(c.rate, 4)}</span>${chg(c.change_pct)}</li>`).join("")}</ul></div>
-      <div><h4>1 美元合</h4><ul class="g-list">${usd.map((c) => `<li><span class="g-n">${esc(c.name)}</span><span class="num">${fmt(c.rate, c.rate > 100 ? 2 : 4)}</span>${chg(c.change_pct)}</li>`).join("")}</ul></div>
-    </div>`;
+  if (!usd.length && !cny.length) return "";
+  const date = fx.usd?.length ? usd[0].date || fx.to : [fx.from, fx.to].filter(Boolean).join(" – ");
+  function column(rows, base, label) {
+    if (!rows.length) return "";
+    return `<div><h4>${label}</h4><ul class="g-list${!cny.length ? " g-world" : ""}">${rows.map((c) => {
+      const digits = base === "USD" && c.rate > 100 ? 2 : 4;
+      return `<li data-base="${base}" data-code="${esc(c.code)}"><span class="g-n">${c.per > 1 ? esc(c.per) : ""}${esc(c.name)}</span><span class="num">${fmt(c.rate, digits)}</span>${chg(c.change_pct)}</li>`;
+    }).join("")}</ul></div>`;
+  }
+  return `<div class="pane-h"><h3>汇率</h3><span class="sess">${esc(date)}</span></div>
+    <div class="${cny.length ? "fx-cols" : ""}">${column(cny, "CNY", "外币合人民币")}${column(usd, "USD", "1 美元合")}</div>`;
 }
 
 // 地球「股市」图层：国家填色 + 提示
@@ -223,7 +245,8 @@ export function bindTicker(box) {
     const pane = document.getElementById(it.dataset.pane);
     const target = pane && !pane.hidden ? pane : document.getElementById("markets");
     const row = pane && [...pane.querySelectorAll(".ix, li")].find((r) => r.querySelector(".ix-h span, .g-n")?.textContent.trim() === it.dataset.name);
-    flashTo(row || target);
+    const fx = pane?.querySelector('[data-base="USD"][data-code="CNY"]');
+    flashTo(row || fx || target);
   });
 
   // 鼠标拖动；触屏交给原生横滑
