@@ -177,12 +177,27 @@ function block(title, text, cls = "") {
   return text ? `<section class="d-blk ${cls}"><h3>${title}</h3><p>${esc(text)}</p></section>` : "";
 }
 
+function readMinutes(report) {
+  if (!report?.sections?.length) return 0;
+  const n = report.chars || (report.lead || "").length + report.sections.reduce((a, x) => a + (x.heading || "").length + (x.body || "").length, 0);
+  return Math.max(1, Math.round(n / 450));
+}
+
+function reportHTML(report) {
+  if (!report?.sections?.length) return "";
+  const paras = (t) => String(t || "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("");
+  const lead = report.lead ? `<div class="d-lead">${paras(report.lead)}</div>` : "";
+  const secs = report.sections.map((sec) => `<section class="d-sec"><h3>${esc(sec.heading)}</h3>${paras(sec.body)}</section>`).join("");
+  return `<div class="d-report">${lead}${secs}</div>`;
+}
+
 export function detailHTML(ed, s, seq) {
   const map = storyMap(ed);
   const th = s.thread ? (ed.threads || []).find((t) => t.id === s.thread) : null;
   const rel = (ed.links || []).filter((l) => l.a === s.id || l.b === s.id).map((l) => ({ o: map.get(l.a === s.id ? l.b : l.a), l })).filter((x) => x.o);
   const KIND = { cause: "因果", same_thread: "同一主线", market: "市场联动", response: "回应" };
   const pos = seq.indexOf(s.id);
+  const mins = readMinutes(s.report);
   const sources = (s.sources || []).map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer nofollow"><b>${esc(x.name)}</b><span>${esc(x.title)}</span></a>${x.published_at ? `<time>${bjDateTime(x.published_at)}</time>` : ""}</li>`).join("");
   return `<div class="d-top">
       <button type="button" class="ib" data-act="close-detail" aria-label="关闭">${ICON.x}</button>
@@ -194,11 +209,11 @@ export function detailHTML(ed, s, seq) {
       <button type="button" class="ib" data-act="copy-story" aria-label="复制链接">${ICON.link}</button>
     </div>
     <div class="d-scroll">
-      ${s.img?.src ? `<figure class="d-pic">${imgTag(s.img, "(max-width: 640px) 100vw, 560px", "d-img")}${s.img.credit ? `<figcaption>图源 ${esc(s.img.credit)}</figcaption>` : ""}</figure>` : ""}
+      ${s.img?.src ? `<figure class="d-pic">${imgTag(s.img, "(max-width: 640px) 100vw, 660px", "d-img")}${s.img.credit ? `<figcaption>图源 ${esc(s.img.credit)}</figcaption>` : ""}</figure>` : ""}
       <div class="d-body">
-        <div class="d-m">${statusTag(s)}${catTag(s)}<span>${esc(s.place || s.country || "全球")}</span>${trend(s)}${locateButton(s, "地图定位")}</div>
+        <div class="d-m">${statusTag(s)}${catTag(s)}<span>${esc(s.place || s.country || "全球")}</span>${mins ? `<span class="d-rt">深度 · 约 ${mins} 分钟</span>` : ""}${trend(s)}${locateButton(s, "地图定位")}</div>
         <h2 id="detailTitle">${esc(s.title)}</h2>
-        <p class="d-brief">${esc(s.brief)}</p>
+        ${mins ? reportHTML(s.report) : `<p class="d-brief">${esc(s.brief)}</p>`}
         ${block("为什么重要", s.why, "why")}
         ${block("市场反应", s.market_reaction, "mkt")}
         ${block("接下来看", s.watch_next, "next")}
@@ -206,6 +221,29 @@ export function detailHTML(ed, s, seq) {
         ${rel.length ? `<section class="d-blk"><h3>关联事件</h3><ul class="d-rel">${rel.map(({ o, l }) => `<li><button type="button" data-story="${o.id}"><i>${KIND[l.kind] || "关联"}</i><b>${esc(o.title)}</b><span>${esc(l.reason || "")}</span></button></li>`).join("")}</ul></section>` : ""}
         <section class="d-blk"><h3>报道来源 <small>${s.sources_unique || (s.sources || []).length} 家媒体 · 共 ${s.n || (s.sources || []).length} 篇</small></h3><ul class="d-src">${sources}</ul></section>
         <p class="d-foot">首次出现 ${bjDateTime(s.first_seen || s.first_published_at)} · 最近更新 ${bjDateTime(s.published_at)}（北京时间）</p>
+      </div>
+    </div>`;
+}
+
+export function threadDetailHTML(ed, t) {
+  const map = storyMap(ed);
+  const stories = (t.story_ids || []).map((id) => map.get(id)).filter(Boolean);
+  const history = (t.history || []).filter((h) => h?.edition && h.edition !== ed.id && h.note?.trim());
+  const mins = readMinutes(t.report);
+  const rel = stories.map((s) => `<li><button type="button" data-story="${s.id}"><i>${CAT[s.cat] || "要闻"}</i><b>${esc(s.title)}</b><span>${esc(sentence(s.brief, 80))}</span></button></li>`).join("");
+  const hist = history.map((h) => `<li><time>${histLabel(h.edition)}</time><p>${esc(h.note)}</p></li>`).join("");
+  return `<div class="d-top">
+      <button type="button" class="ib" data-act="close-detail" aria-label="关闭">${ICON.x}</button>
+      <span class="d-pos">主线深度专题</span>
+      <span style="width:34px"></span>
+    </div>
+    <div class="d-scroll">
+      <div class="d-body">
+        <div class="d-m"><span>事件主线</span><span>${stories.length} 条关联要闻</span>${mins ? `<span class="d-rt">约 ${mins} 分钟</span>` : ""}</div>
+        <h2 id="detailTitle">${esc(t.name)}</h2>
+        ${mins ? reportHTML(t.report) : `<p class="d-brief">${esc(t.note)}</p>`}
+        ${rel ? `<section class="d-blk"><h3>本期关联要闻</h3><ul class="d-rel">${rel}</ul></section>` : ""}
+        ${hist ? `<section class="d-blk"><h3>往期演化</h3><ol class="d-hist">${hist}</ol></section>` : ""}
       </div>
     </div>`;
 }
@@ -223,11 +261,13 @@ export function threadsHTML(ed) {
       <div class="th-meta"><time>${histLabel(h.edition)}</time><span>此前</span></div>
       <p>${esc(h.note)}</p>
     </li>`).join("");
+    const mins = readMinutes(t.report);
     return `<details class="thread" id="th-${esc(t.id)}">
       <summary><strong>${esc(t.name)}</strong><span class="th-preview">${esc(t.note)}</span><span class="th-n">${stories.length} 条要闻</span>${ICON.down}</summary>
       <ol class="th-line">
         <li class="th-node th-current">
           <div class="th-meta"><time>${histLabel(ed.id)}</time><b>本期进展</b>
+            ${mins ? `<button type="button" class="th-read" data-thread-report="${esc(t.id)}">深度专题 · 约 ${mins} 分钟</button>` : ""}
             ${stories.length ? `<button type="button" data-related="${esc(t.id)}">查看相关要闻</button>` : ""}
           </div>
           ${t.note ? `<p>${esc(t.note)}</p>` : ""}

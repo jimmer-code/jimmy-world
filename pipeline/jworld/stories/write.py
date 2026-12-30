@@ -418,16 +418,16 @@ def _enrich_deep_items(items: Sequence[dict], cands: Sequence[dict], groups: Seq
         if sid >= len(groups):
             continue
         source_ids = sorted({i for c in groups[sid]["cands"] for i in cands[c]["ids"]})
-        for index in source_ids[:4]:
+        for index in source_ids[:6]:
             item = items[index]
             url = str(item.get("url") or "").strip()
-            if url and url not in seen and len(str(item.get("summary") or "")) < 240:
+            if url and url not in seen and len(str(item.get("summary") or "")) < 600:
                 seen.add(url)
                 jobs.append((item, url))
     if not jobs:
         return
-    with cf.ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
-        futures = {pool.submit(fetch_article_snippet, url, 1200, 8.0): item for item, url in jobs}
+    with cf.ThreadPoolExecutor(max_workers=min(10, len(jobs))) as pool:
+        futures = {pool.submit(fetch_article_snippet, url, 2600, 8.0): item for item, url in jobs}
         for future, item in ((future, item) for future, item in futures.items()):
             try:
                 text = future.result()

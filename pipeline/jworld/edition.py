@@ -292,8 +292,14 @@ def build_edition(
         "version": version, "id": edition, "edition_type": edition_type or config.edition_kind(edition),
         "generated": generated, "stats": edition_stats, "model": model, "headline": headline,
         "top": list(top), "stories": [dict(story) for story in stories], "links": [dict(link) for link in links],
-        "threads": [{"id": t["id"], "name": t["name"], "note": t["note"], "story_ids": list(t["story_ids"]),
-                     "history": list(t.get("history", []))} for t in threads],
+        "threads": [
+            {
+                "id": t["id"], "name": t["name"], "note": t["note"], "story_ids": list(t["story_ids"]),
+                "history": list(t.get("history", [])),
+                **({"report": t["report"]} if t.get("report") else {}),
+            }
+            for t in threads
+        ],
         "data": data, "data_notes": data_notes,
     }
     if hot is not None:

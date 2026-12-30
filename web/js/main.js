@@ -3,7 +3,7 @@
 import { $, esc, editionLabel, track, bjDateTime, reducedMotion, flashTo } from "./util.js";
 import { loadLatest, loadIndex, loadEdition, getJSON, createPoller, marketWait, calendarWait } from "./data.js";
 import { createGlobe } from "./globe.js";
-import { heroHTML, deltaHTML, editionDiffHTML, filtersHTML, gridHTML, detailHTML, threadsHTML, storyMap, filterStories, topIds, editionMeta } from "./stories.js";
+import { heroHTML, deltaHTML, editionDiffHTML, filtersHTML, gridHTML, detailHTML, threadDetailHTML, threadsHTML, storyMap, filterStories, topIds, editionMeta } from "./stories.js";
 import { tickerHTML, bindTicker, ashareHTML, ashareSectorsHTML, usHTML, worldHTML, commoditiesHTML, fxHTML, worldFills, worldTip, marketIsLive } from "./markets.js";
 import { bindChartTips } from "./charts.js";
 import { fedHTML, hawkHTML, usMacroHTML, yieldsHTML, calendarHTML } from "./macro.js";
@@ -212,6 +212,7 @@ function openStory(id, { seq = null, from = "" } = {}) {
   if (focusMap.current) focusMap.clear();
   state.sel = id;
   if (detail.hidden) lastFocus = document.activeElement;
+  detail.classList.toggle("detail-wide", !!s.report?.sections?.length);
   detail.innerHTML = detailHTML(state.ed, s, state.seq);
   detail.hidden = false;
   scrim.hidden = false;
@@ -224,6 +225,22 @@ function openStory(id, { seq = null, from = "" } = {}) {
   if (s.lat != null && s.lng != null) globe.flyTo(s.lng, s.lat, 1.8);
   setHash();
   track("open-story", { id, cat: s.cat, from });
+}
+
+function openThreadReport(id) {
+  const th = (state.ed?.threads || []).find((t) => t.id === id);
+  if (!th) return;
+  if (detail.hidden) lastFocus = document.activeElement;
+  state.sel = null;
+  detail.classList.toggle("detail-wide", !!th.report?.sections?.length);
+  detail.innerHTML = threadDetailHTML(state.ed, th);
+  detail.hidden = false;
+  scrim.hidden = false;
+  setBgInert(true);
+  root.classList.add("detail-open");
+  detail.querySelector(".d-scroll").scrollTop = 0;
+  detail.querySelector('[data-act="close-detail"]').focus({ preventScroll: true });
+  track("open-thread-report", { id });
 }
 
 function closeStory({ silent = false } = {}) {
@@ -374,6 +391,11 @@ document.addEventListener("click", (e) => {
     renderNews();
     if (filter.closest("#delta, #mapFocus, #threads")) $("news").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
     track("filter", { f: state.filter });
+    return;
+  }
+  const threadReport = t.closest("[data-thread-report]");
+  if (threadReport) {
+    openThreadReport(threadReport.dataset.threadReport);
     return;
   }
   const thread = t.closest("[data-thread]");

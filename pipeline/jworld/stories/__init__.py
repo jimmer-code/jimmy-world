@@ -35,6 +35,7 @@ from ..llm import LLMClient
 from ..validate import apply_severity
 from ..validation.rules import find_ungrounded_figures
 from .context import StageMeta, StoryMetaStore, _log, _seconds, is_analysis_story, is_opinion_title
+from .deep import write_deep_reports
 from .dedupe import _core_grams, _dedupe_rep, _same_slot, dedupe_stories, merge_story, slot_overlap
 from .prompts import SYS_C, SYS_C_DEEP, SYS_CAUSE, SYS_D, SYS_FILL
 from .rank import (
@@ -243,6 +244,9 @@ def build(
             _apply_fill(story, filled.get(story["id"], {}))
     name_thread_causes(client, stories, list(dict.fromkeys([*top, *top_china[:5]])))  # 行情卡点明同主线的政策起因
     apply_severity(stories)  # 语义化紧急程度，与 imp 解耦，urgent 每版封顶 3 件
+    deep_started = time.time()
+    write_deep_reports(client, stories, threads, items, layers=layers, prev=prev)
+    timings["deep"] = time.time() - deep_started
     headline = ensure_headline(client, str(meta.get("headline") or ""), stories, top=top, layers=layers)
     headline_china = ensure_headline(
         client, str(meta.get("headline_china") or ""), stories, top=top_china[:5], layers=layers,
