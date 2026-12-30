@@ -37,13 +37,23 @@ export function bindNav(hero, btn, links) {
     track("to-top");
   });
   const byId = new Map(links.map((a) => [a.hash.slice(1), a]));
+  const ids = [...byId.keys()];
   const seen = new Map();
+  const setCurrent = (cur) => {
+    for (const [id, a] of byId) if (id === cur) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
+  };
+  const sync = () => {
+    const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24;
+    const last = atBottom ? [...ids].reverse().find((id) => { const el = document.getElementById(id); return el && !el.hidden; }) : null;
+    setCurrent(last || ids.find((id) => seen.get(id)) || null);
+  };
   const io = new IntersectionObserver((ens) => {
     for (const en of ens) seen.set(en.target.id, en.isIntersecting);
-    const cur = [...byId.keys()].find((id) => seen.get(id));
-    for (const [id, a] of byId) if (id === cur) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
+    sync();
   }, { rootMargin: "-30% 0px -60% 0px" });
-  for (const id of byId.keys()) { const el = document.getElementById(id); if (el) io.observe(el); }
+  for (const id of ids) { const el = document.getElementById(id); if (el) io.observe(el); }
+  window.addEventListener("scroll", sync, { passive: true });
+  for (const [id, a] of byId) a.addEventListener("click", () => setCurrent(id));
 }
 
 /* ---------- 往期 ---------- */

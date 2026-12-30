@@ -201,6 +201,7 @@ async function showDiff() {
 
 /* ---------- 详情 ---------- */
 const detail = $("detail"), scrim = $("scrim");
+const setBgInert = (on) => { for (const el of document.querySelectorAll("body > :not(#detail, #scrim, #toast, dialog)")) el.inert = on; };
 let lastFocus = null;
 
 function openStory(id, { seq = null, from = "" } = {}) {
@@ -214,6 +215,7 @@ function openStory(id, { seq = null, from = "" } = {}) {
   detail.innerHTML = detailHTML(state.ed, s, state.seq);
   detail.hidden = false;
   scrim.hidden = false;
+  setBgInert(true);
   root.classList.add("detail-open");
   detail.querySelector(".d-scroll").scrollTop = 0;
   if (from !== "link") detail.querySelector('[data-act="close-detail"]').focus({ preventScroll: true });
@@ -228,6 +230,7 @@ function closeStory({ silent = false } = {}) {
   if (detail.hidden) return;
   detail.hidden = true;
   scrim.hidden = true;
+  setBgInert(false);
   root.classList.remove("detail-open");
   state.sel = null;
   globe.select(null);
@@ -409,6 +412,14 @@ $("topList").addEventListener("pointerleave", () => globe.highlight(null));
 scrim.addEventListener("click", () => closeStory());
 document.addEventListener("keydown", (e) => {
   if (detail.hidden || e.ctrlKey || e.metaKey || e.target.closest("input, textarea, dialog")) return;
+  if (e.key === "Tab") {
+    const f = [...detail.querySelectorAll('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+    if (f.length && ((e.shiftKey && e.target === f[0]) || (!e.shiftKey && e.target === f.at(-1)))) {
+      e.preventDefault();
+      (e.shiftKey ? f.at(-1) : f[0]).focus();
+    }
+    return;
+  }
   if (e.key === "Escape") closeStory();
   else if (e.key === "Enter" && e.target.matches(".d-img")) openLightbox($("lightDlg"), e.target);
   else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); stepStory(1); }
@@ -572,7 +583,7 @@ function start() {
       return worldTip(worldFills(state.ed).byIso.get(props.iso), props.zh);
     },
   });
-  focusMap = bindMapFocus(globe, state, { setMode, renderNews, closeStory, toast });
+  focusMap = bindMapFocus(globe, state, { setMode, openStory, closeStory });
   if (root.dataset.theme) applyTheme();
   $("autoBtn").setAttribute("aria-pressed", String(globe.auto));
   boot();

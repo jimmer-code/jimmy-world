@@ -114,9 +114,9 @@ export function quakeHTML(ed, now = Date.now()) {
 }
 
 // 地图与列表共用版次内的原始 ID。航运与地震列表各自排序，不能按 DOM 顺序定位。
-export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, toast }) {
+export function bindMapFocus(globe, state, { setMode, openStory, closeStory }) {
   const bar = $("mapFocus");
-  let point = null, dismissNotice;
+  let point = null;
 
   function markRows() {
     for (const entry of document.querySelectorAll("[data-locate], [data-choke], [data-quake]")) {
@@ -130,7 +130,6 @@ export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, to
   function clear() {
     point = null;
     markRows();
-    dismissNotice?.();
     bar.hidden = true;
     bar.replaceChildren();
     $("legend").hidden = false;
@@ -144,7 +143,6 @@ export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, to
   }
 
   function show(item, title, info, actions, zoom) {
-    dismissNotice?.();
     point = { id: item.id, lng: item.lng, lat: item.lat, zoom, title };
     bar.innerHTML = `<div><strong>${esc(title)}</strong><span>${esc(info)}</span></div>
       ${actions}<button type="button" class="ib" data-zoom="reset" aria-label="清除聚焦，回到全球" title="回到全球">${ICON.x}</button>`;
@@ -165,14 +163,6 @@ export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, to
       ? `<button data-jump="${esc(target)}">行情</button>` : "";
     const news = count ? `<button data-filter="country:${esc(iso)}">看要闻</button>` : "";
     show({ ...item, id: iso }, zh || iso, info, market + news, 1.65);
-  }
-
-  function storyRow(id) {
-    if (!$("grid").querySelector(`[data-story="${id}"]`)) {
-      state.filter = "all";
-      renderNews();
-    }
-    return $("grid").querySelector(`[data-story="${id}"]`)?.closest(".card, li");
   }
 
   function locate(kind, id, scroll = true) {
@@ -207,14 +197,7 @@ export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, to
       thread.querySelector("summary").focus({ preventScroll: true });
       flashTo(thread, { block: "start", scrollEl: thread.querySelector("summary") });
     } else if (kind === "story") {
-      const row = storyRow(id);
-      row?.querySelector("[data-story]").focus({ preventScroll: true });
-      flashTo(row);
-      if (locate(kind, id, false)) {
-        dismissNotice = toast("已定位到" + point.title, {
-          action: { label: "查看地图", fn: () => locate(kind, id) },
-        });
-      }
+      openStory(id, { from: "search" });
     } else if (kind === "data") {
       flashTo(target);
     } else {
@@ -224,7 +207,7 @@ export function bindMapFocus(globe, state, { setMode, renderNews, closeStory, to
 
   bar.addEventListener("click", (event) => {
     const button = event.target.closest("[data-show-story]");
-    if (button) flashTo(storyRow(Number(button.dataset.showStory)));
+    if (button) openStory(Number(button.dataset.showStory), { from: "globe" });
   });
   return { clear, fly, country, locate, navigate, markRows, get current() { return point; } };
 }
